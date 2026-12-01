@@ -98,6 +98,12 @@ namespace Engine::Rhi {
     }
 
     BufferAllocation::~BufferAllocation() {
+        // The pending-write list holds raw pointers to allocations, and this slot is how it
+        // learns that one is gone. Without the clear the next submission would dereference
+        // freed memory - which is exactly what a scene torn down mid-process does.
+        if (m_track_slot) {
+            *m_track_slot = nullptr;
+        }
         Destroy();
     }
 

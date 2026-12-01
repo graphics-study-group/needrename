@@ -2,7 +2,6 @@
 
 #include <SDL3/SDL.h>
 
-
 #include <Physics/Collision/ConvexCollisionDetector.h>
 #include <Physics/Collision/SpatialHashBroadDetector.h>
 #include <Physics/PhysicsDispatch.h>
@@ -40,23 +39,12 @@ namespace {
     };
     static_assert(sizeof(AccumJointPush) == 28);
 
-    // The single-workgroup sweep (`joint_color_sweep.comp`) is deferred. It binds
-    // 18 storage buffers, which exceeds the browser's 16-binding limit, so it is
-    // neither compiled nor created yet and the per-color dispatch path is the only
-    // joint solver. Its push-constant layout and workgroup-width test return with it.
-
     struct ContactEntryPush { // entries/contact_entries.comp
         uint32_t entry_capacity;
         uint32_t body_count;
         uint32_t shape_slot_count;
     };
     static_assert(sizeof(ContactEntryPush) == 12);
-
-    struct ClearEntryValuesPush { // clear_entry_values.comp
-        uint32_t entry_capacity;  // channel stride
-        uint32_t num_channels;
-    };
-    static_assert(sizeof(ClearEntryValuesPush) == 8);
 } // namespace
 
 namespace Engine {
@@ -93,7 +81,6 @@ namespace Engine {
 
         // ---- Compute kernels (device-owned, acquired by PrepareStep) ----
         Rhi::ComputeKernel *clear_int_kernel = nullptr;
-        Rhi::ComputeKernel *clear_values_kernel = nullptr;
         Rhi::ComputeKernel *clear_hinge_kernel = nullptr;
         Rhi::ComputeKernel *clear_fixed_kernel = nullptr;
         Rhi::ComputeKernel *snapshot_kernel = nullptr;
@@ -227,7 +214,6 @@ namespace Engine {
             };
 
             clear_int_kernel = load("solver/XPBDSolver/clear_int_buffer.comp.spv", "XPBD Clear Int");
-            clear_values_kernel = load("solver/XPBDSolver/clear_entry_values.comp.spv", "XPBD ClearEntryValues");
 
             // The hinge and fixed lagrange multipliers hold floats and are cleared
             // by their own shaders (each zeroes both of its type's buffers) rather
@@ -286,7 +272,6 @@ namespace Engine {
         config.max_cells_per_shape = 8;
         config.max_global_shape_count = 128;
         config.fallback_all_pairs_threshold = 8;
-        config.joint_sweep_max_color_width = 64u;
         return config;
     }
 
@@ -323,9 +308,7 @@ namespace Engine {
         // quantity the Coulomb bound applies to is the vector sum, not the sum of magnitudes.
         // 48 bytes: float + vec4 + vec4, padded to the vec4 alignment.
         m_impl->EnsureBuffer(
-            m_impl->gpu_contact_impulse,
-            static_cast<size_t>(m_impl->max_contact_point) * 48u,
-            "XPBD ContactImpulse"
+            m_impl->gpu_contact_impulse, static_cast<size_t>(m_impl->max_contact_point) * 48u, "XPBD ContactImpulse"
         );
         m_impl->EnsureBuffer(
             m_impl->gpu_pre_contact_linear_vel, static_cast<size_t>(body_count) * sizeof(glm::vec4), "XPBD PreLin"
@@ -438,7 +421,9 @@ namespace Engine {
         // A snapshot dispatch copies one scene column into a solver-owned one, so
         // its two bindings and its geometry are the same at every call site.
         auto snapshot = [this, &encoder, body_wg, body_count](const Rhi::ComputeBuffer &src, Rhi::ComputeBuffer &dst) {
-            m_impl->snapshot_kernel->Dispatch(encoder, {{"SrcBuffer", src}, {"DstBuffer", dst}}, body_wg, 1, 1, body_count);
+            m_impl->snapshot_kernel->Dispatch(
+                encoder, {{"SrcBuffer", src}, {"DstBuffer", dst}}, body_wg, 1, 1, body_count
+            );
         };
 
         // The clear writes one element per element of the range, so its geometry
@@ -446,19 +431,6 @@ namespace Engine {
         auto dispatch_clear = [this, &encoder](Rhi::ComputeBuffer &tgt, uint32_t elem_count) {
             m_impl->clear_int_kernel->Dispatch(encoder, {{"Target", tgt}}, (elem_count + 63u) / 64u, 1, 1, elem_count);
         };
-
-        // Count-bounded clear of the contact group's per-iteration value buffer:
-        // only the slots below that substep's entry count are written.  The
-        // dispatch geometry follows the group's entry *capacity*, because the
-        // shader bounds its writes by the count it is given and the contact
-        // count is only known on the GPU.
-        auto dispatch_clear_values =
-            [this, &encoder](Rhi::ComputeBuffer &values, Rhi::ComputeBuffer &entry_count, uint32_t capacity) {
-                const ClearEntryValuesPush push{capacity, kNumChannels};
-                const uint32_t wg = (kNumChannels * capacity + 63u) / 64u;
-                m_impl->clear_values_kernel->Dispatch(encoder, {{"Values", values}, {"EntryCount", entry_count}}, wg, 1, 1, push
-                );
-            };
 
         if (m_bound_scene->IsSimulationEnabled()) {
             const uint32_t substep_count = std::max(1u, m_impl->config.num_substep_perstep);
@@ -481,7 +453,8 @@ namespace Engine {
                 barrier();
 
                 {
-                    m_impl->integrate_kernel->Dispatch(encoder,
+                    m_impl->integrate_kernel->Dispatch(
+                        encoder,
                         {{"RigidBodyAlive", *gpu.rigid_body_alive},
                          {"RigidBodyCenterPosition", *gpu.rigid_body_center_world_position},
                          {"RigidBodyCenterRotation", *gpu.rigid_body_center_world_rotation},
@@ -506,7 +479,8 @@ namespace Engine {
                 barrier();
 
                 if (shape_count > 1u && gpu.shape_world_position != nullptr) {
-                    m_impl->update_shape_world_pose_kernel->Dispatch(encoder,
+                    m_impl->update_shape_world_pose_kernel->Dispatch(
+                        encoder,
                         {{"ShapeAlive", *gpu.shape_alive},
                          {"ShapeLocalTransforms", *gpu.shape_local_transforms},
                          {"RigidBodyCenterPosition", *gpu.rigid_body_center_world_position},
@@ -541,7 +515,8 @@ namespace Engine {
                 // reduction binds those directly.
                 {
                     const ContactEntryPush push{contact_cap, body_count, shape_count};
-                    m_impl->contact_entries_kernel->Dispatch(encoder,
+                    m_impl->contact_entries_kernel->Dispatch(
+                        encoder,
                         {{"CollisionIds", *narrow.collision_ids},
                          {"CollisionCount", *narrow.collision_count},
                          {"ShapeLocalTransforms", *gpu.shape_local_transforms},
@@ -584,7 +559,8 @@ namespace Engine {
                 dispatch_clear(*m_impl->contact_out_vel, out_elems);
                 barrier();
                 {
-                    m_impl->clear_hinge_kernel->Dispatch(encoder,
+                    m_impl->clear_hinge_kernel->Dispatch(
+                        encoder,
                         {{"HingeAxisLagrange", *m_impl->gpu_hinge_axis_lagrange},
                          {"HingeAnchorLagrange", *m_impl->gpu_hinge_anchor_lagrange}},
                         std::max(1u, (s.hinge_joints + 255u) / 256u),
@@ -595,7 +571,8 @@ namespace Engine {
                 }
                 barrier();
                 {
-                    m_impl->clear_fixed_kernel->Dispatch(encoder,
+                    m_impl->clear_fixed_kernel->Dispatch(
+                        encoder,
                         {{"FixedRotationLagrange", *m_impl->gpu_fixed_rotation_lagrange},
                          {"FixedPositionLagrange", *m_impl->gpu_fixed_position_lagrange}},
                         std::max(1u, (s.fixed_joints + 255u) / 256u),
@@ -614,22 +591,25 @@ namespace Engine {
                     // joints write the corrected poses of their two bodies
                     // directly. No accumulation, reduction or apply pass exists
                     // and the correction is never divided by a contribution
-                    // count.
-                    //
-                    // Each color gets its own dispatch, whose workgroup count
-                    // follows the color's joint count. The single-workgroup
-                    // `joint_color_sweep.comp` fast path is deferred: it exceeds
-                    // the browser's 16 storage-buffer limit, so the kernel is not
-                    // created and the per-color path is the only joint solver for
-                    // now.
+                    // count. One dispatch per color, in the established
+                    // fixed-then-hinge order.
                     if (s.fixed_colors > 0u || s.hinge_colors > 0u) {
+                        // Both types index the shared ids table: a fixed color's range is
+                        // already local to the table's start, while a hinge color's range
+                        // is local to the hinge slice, which begins at the fixed range
+                        // table's final value — the number of alive fixed ids, not the
+                        // fixed descriptor capacity.
+                        const uint32_t hinge_ids_base = gpu.fixed_joint_color_ranges[s.fixed_colors];
+
                         for (uint32_t color = 0; color < s.fixed_colors; ++color) {
                             const uint32_t color_offset = gpu.fixed_joint_color_ranges[color];
                             const uint32_t color_count = gpu.fixed_joint_color_ranges[color + 1u] - color_offset;
                             if (color_count == 0u) continue;
 
                             barrier();
-                            const AccumJointPush push{m_impl->push_gravity_dt, color_count, color_offset, s.fixed_joints};
+                            const AccumJointPush push{
+                                m_impl->push_gravity_dt, color_count, color_offset, s.fixed_joints
+                            };
                             m_impl->accum_fixed_kernel->Dispatch(
                                 encoder,
                                 {{"FixedJoints", *gpu.gpu_fixed_joints},
@@ -642,7 +622,7 @@ namespace Engine {
                                  {"RigidBodyMass", *gpu.rigid_body_mass},
                                  {"RigidBodyInverseInertia", *gpu.rigid_body_inverse_inertia},
                                  {"RigidBodyIsKinematic", *gpu.rigid_body_is_kinematic},
-                                 {"JointColorIds", *gpu.gpu_fixed_joint_color_ids}},
+                                 {"JointColorIds", *gpu.gpu_joint_color_ids}},
                                 (color_count + 63u) / 64u,
                                 1,
                                 1,
@@ -651,12 +631,15 @@ namespace Engine {
                         }
 
                         for (uint32_t color = 0; color < s.hinge_colors; ++color) {
-                            const uint32_t color_offset = gpu.hinge_joint_color_ranges[color];
-                            const uint32_t color_count = gpu.hinge_joint_color_ranges[color + 1u] - color_offset;
+                            const uint32_t color_offset = hinge_ids_base + gpu.hinge_joint_color_ranges[color];
+                            const uint32_t color_count =
+                                gpu.hinge_joint_color_ranges[color + 1u] - gpu.hinge_joint_color_ranges[color];
                             if (color_count == 0u) continue;
 
                             barrier();
-                            const AccumJointPush push{m_impl->push_gravity_dt, color_count, color_offset, s.hinge_joints};
+                            const AccumJointPush push{
+                                m_impl->push_gravity_dt, color_count, color_offset, s.hinge_joints
+                            };
                             m_impl->accum_hinge_kernel->Dispatch(
                                 encoder,
                                 {{"HingeJoints", *gpu.gpu_hinge_joints},
@@ -669,7 +652,7 @@ namespace Engine {
                                  {"RigidBodyMass", *gpu.rigid_body_mass},
                                  {"RigidBodyInverseInertia", *gpu.rigid_body_inverse_inertia},
                                  {"RigidBodyIsKinematic", *gpu.rigid_body_is_kinematic},
-                                 {"JointColorIds", *gpu.gpu_hinge_joint_color_ids}},
+                                 {"JointColorIds", *gpu.gpu_joint_color_ids}},
                                 (color_count + 63u) / 64u,
                                 1,
                                 1,
@@ -678,9 +661,13 @@ namespace Engine {
                         }
                     }
 
-                    dispatch_clear_values(*m_impl->contact.values, *m_impl->contact.entry_count, contact_cap);
+                    // The accumulate pass initializes the entry slots it owns, so no
+                    // standalone scratch clear is recorded here. The barrier is still
+                    // needed: the contact pass reads the body poses every joint
+                    // dispatch above just wrote.
                     barrier();
-                    m_impl->accum_pos_kernel->Dispatch(encoder,
+                    m_impl->accum_pos_kernel->Dispatch(
+                        encoder,
                         {{"CollisionIds", *narrow.collision_ids},
                          {"ContactGeometries", *narrow.contact_geometry},
                          {"CollisionCount", *narrow.collision_count},
@@ -729,7 +716,8 @@ namespace Engine {
 
                 // ====== PostPosition: update velocities from pose ======
                 barrier();
-                m_impl->update_vel_kernel->Dispatch(encoder,
+                m_impl->update_vel_kernel->Dispatch(
+                    encoder,
                     {{"RigidBodyAlive", *gpu.rigid_body_alive},
                      {"RigidBodyCenterPosition", *gpu.rigid_body_center_world_position},
                      {"RigidBodyCenterRotation", *gpu.rigid_body_center_world_rotation},
@@ -748,14 +736,13 @@ namespace Engine {
                 for (uint32_t iter = 0; iter < vel_iters; ++iter) {
                     barrier();
                     // Same value buffer as the position phase.  That phase has
-                    // finished (its values were consumed by the last apply), and
-                    // this clear erases them before the velocity scatter, so no
+                    // finished (its values were consumed by the last apply), and this
+                    // pass initializes its own slots before scattering, so no
                     // position-phase value can reach the velocity reduction.
-                    dispatch_clear_values(*m_impl->contact.values, *m_impl->contact.entry_count, contact_cap);
-                    barrier();
                     {
                         const AccumVelocityPush push{m_impl->push_gravity_dt, contact_cap};
-                        m_impl->accum_vel_kernel->Dispatch(encoder,
+                        m_impl->accum_vel_kernel->Dispatch(
+                            encoder,
                             {{"CollisionIds", *narrow.collision_ids},
                              {"ContactGeometries", *narrow.contact_geometry},
                              {"CollisionCount", *narrow.collision_count},
@@ -788,7 +775,8 @@ namespace Engine {
                         body_count
                     );
                     barrier();
-                    m_impl->apply_vel_kernel->Dispatch(encoder,
+                    m_impl->apply_vel_kernel->Dispatch(
+                        encoder,
                         {{"RigidBodyAlive", *gpu.rigid_body_alive},
                          {"RigidBodyIsKinematic", *gpu.rigid_body_is_kinematic},
                          {"RigidBodyLinearVelocity", *gpu.rigid_body_linear_velocity},
@@ -828,7 +816,8 @@ namespace Engine {
         // barrier that makes the poses it reads visible.
         DispatchBarrier(encoder);
 
-        m_impl->model_matrix_kernel->Dispatch(encoder,
+        m_impl->model_matrix_kernel->Dispatch(
+            encoder,
             {{"RigidBodyAlive", *gpu.rigid_body_alive},
              {"RigidBodyCenterPosition", *gpu.rigid_body_center_world_position},
              {"RigidBodyCenterRotation", *gpu.rigid_body_center_world_rotation},
