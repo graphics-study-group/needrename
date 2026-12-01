@@ -20,9 +20,10 @@ The solver now loads the following shaders (replacing the single placeholder):
 - `solver/common/model_matrix.comp.spv`
 - `solver/XPBDSolver/accumulate_hinge_position.comp.spv` (one hinge color, direct write)
 - `solver/XPBDSolver/accumulate_fixed_position.comp.spv` (one fixed color, direct write)
-- `solver/XPBDSolver/joint_color_sweep.comp.spv` (every fixed and hinge color in one workgroup)
 - `solver/XPBDSolver/clear_hinge_lagrange.comp.spv`
 - `solver/XPBDSolver/clear_fixed_lagrange.comp.spv`
+
+The joint sweep SHALL NOT exist: `joint_color_sweep.comp.spv` and its WGSL and interface-description artifacts SHALL NOT be produced, loaded, or pipelined, and the per-color kernels are the only joint solve shaders.
 
 There SHALL be no joint entry-pass shader: `entries/hinge_entries.comp.spv` and `entries/fixed_entries.comp.spv` SHALL NOT exist, because joints are solved from their descriptors through the color bucket index list rather than through a sorted entry list.
 
@@ -34,7 +35,7 @@ The `step.comp` placeholder SHALL be a no-op.
 
 The `SumByKey` reduce shaders (`algorithm/sum_by_key.comp.spv` and its count-source variant `algorithm/sum_by_key_push.comp.spv`) SHALL be loaded by the `SumByKey` algorithm class rather than directly by the solver, matching how `RadixSort` loads its own shaders. The count source selects the variant: the buffer-count form reads a GPU-produced count from a bound buffer, and the value-count form takes a CPU-known count from its push-constant block.
 
-The joint color passes SHALL share one implementation of the constraint math with the single-workgroup sweep: the per-joint hinge and fixed evaluation SHALL live in a shared GLSL include, so a joint evaluated by one color dispatch and the same joint evaluated inside the sweep compute the same correction.
+The per-joint hinge and fixed constraint evaluation SHALL live in a shared GLSL include, so both per-color joint kernels evaluate a joint through the same code.
 
 #### Scenario: First Step call loads SPIR-V from disk
 
@@ -57,8 +58,9 @@ The joint color passes SHALL share one implementation of the constraint math wit
 #### Scenario: Joint shader SPIR-V files are loaded alongside contact shaders
 
 - **WHEN** the solver initializes its pipelines
-- **THEN** the two per-color joint shaders, the single-workgroup joint color sweep shader and the two joint lagrange clear shaders are loaded from the same directory as the contact shaders
+- **THEN** the two per-color joint shaders and the two joint lagrange clear shaders are loaded from the same directory as the contact shaders
 - **AND** a compute pipeline is created for each
+- **AND** no `joint_color_sweep.comp.spv` is loaded, produced, or pipelined
 
 #### Scenario: No permutation inversion shader is loaded
 
@@ -76,7 +78,11 @@ The joint color passes SHALL share one implementation of the constraint math wit
 #### Scenario: Counted clear shader is loaded alongside the flat clear shader
 
 - **WHEN** the solver initializes its pipelines and a WebGPU physics shader build completes
-- **THEN** the former counted-clear loading path is absent and neither entry-value clear shader is produced
+- **THEN** `clear_entry_values.comp.spv`, its push variant, its WGSL, and its interface description are absent, and only `clear_int_buffer.comp.spv` remains loaded among flat clears
+- **AND** both contact accumulate shaders have pipelines that initialize their own entry slots
+
+- **WHEN** the solver initializes its pipelines and a WebGPU physics shader build completes
+- **THEN** `clear_entry_values.comp.spv`, its push variant, its WGSL, and its interface description are absent
 - **AND** both contact accumulate shaders have pipelines that initialize their own entry slots
 - **AND** `clear_int_buffer.comp.spv` remains loaded separately for flat clears
 
@@ -85,29 +91,3 @@ The joint color passes SHALL share one implementation of the constraint math wit
 - **WHEN** the solver needs the model matrix shader
 - **THEN** it loads `solver/common/model_matrix.comp.spv` from `<resolved physics SPIR-V root>`
 - **AND** no `solver/XPBDSolver/model_matrix.comp.spv` is loaded or produced
-
-## ADDED Requirements
-
-### Requirement: Joint sweep artifacts satisfy browser synchronization and binding contracts
-
-The physics shader build SHALL produce SPIR-V, WGSL, and interface-description artifacts for `joint_color_sweep.comp` through the normal per-source pipeline; it SHALL NOT remain in a deferred-source list. The generated WGSL SHALL express each inter-color transition with storage synchronization and workgroup execution synchronization, and Tint validation SHALL succeed without a handwritten WGSL replacement or generic SPIR-V barrier rewrite.
-
-Every physics shader enabled for the browser SHALL declare at most 16 storage buffers. The joint sweep SHALL use shared color IDs and offsets bindings at slots 14 and 15 and SHALL NOT declare the four former per-type color bindings.
-
-#### Scenario: Joint sweep builds for WebGPU
-
-- **WHEN** a WebGPU physics shader target is built
-- **THEN** `joint_color_sweep.comp.spv`, its WGSL, and its interface description are produced
-- **AND** conversion and WGSL validation succeed
-
-#### Scenario: Inter-color synchronization survives conversion
-
-- **WHEN** the generated joint sweep WGSL is inspected
-- **THEN** each fixed and hinge color transition contains storage synchronization followed by workgroup execution synchronization
-- **AND** no unsupported `OpMemoryBarrier` conversion failure occurs
-
-#### Scenario: Browser storage-binding audit passes
-
-- **WHEN** the enabled physics shader interfaces are audited for the browser
-- **THEN** each declares at most 16 storage buffers
-- **AND** the joint sweep declares exactly two shared color metadata buffers at bindings 14 and 15

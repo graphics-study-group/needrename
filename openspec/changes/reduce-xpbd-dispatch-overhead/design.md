@@ -2,7 +2,7 @@
 
 See proposal.md - Why. `XPBDGpuSolver` currently records a counted `ClearEntryValues` dispatch before every contact position and velocity accumulation. Its per-contact shaders then skip writes for every non-contributing guard, relying on that clear to make unread slots inert. Removing the clear therefore requires a write-semantics change in the accumulate shaders, not just deletion of solver calls.
 
-The joint solver already defines two numerically equivalent modes: one dispatch per color for large colors and one single-workgroup sweep for small scenes. The sweep source exists but is excluded from the build. It binds 18 storage buffers and uses `memoryBarrierBuffer()`, which produces an `OpMemoryBarrier` that the pinned Tint version rejects. Four color metadata buffers are owned and uploaded by `PhysicsScene`; its CPU-side fixed and hinge ranges are also used to record per-color offsets.
+The joint solver currently defines two numerically equivalent modes: one dispatch per color for all scenes, and one single-workgroup sweep for small scenes. The sweep was built to cut dispatch latency, but its binding-budget solution — one concatenated `fixed.ids || hinge.ids` table pair — is the only reason the per-color path's hinge indexing is derived across types (`hinge_ids_base = JointColorOffsets[fixed_color_count]`). Keeping two modes means maintaining that indirection for both. The per-color path is the architecturally clean one: per-type tables, per-type local offsets, no cross-type coupling.
 
 This change follows `optimize-webgpu-submission-path` so its dispatch-count and timing measurements have a stable backend baseline.
 
@@ -10,15 +10,15 @@ This change follows `optimize-webgpu-submission-path` so its dispatch-count and 
 
 **Goals:**
 
-- Preserve the solver's constraint order and numerical behavior while eliminating redundant dispatch work.
-- Make both joint modes consume one compact set of color metadata under the browser's 16-storage-buffer limit.
-- Restore the sweep as a normal SPIR-V/WGSL artifact with explicit workgroup-scope synchronization.
-- Verify both modes and the contact initialization through native and browser correctness paths.
+- Preserve the solver's constraint order and numerical behavior while eliminating redundant dispatch work in the contact path.
+- Keep exactly one joint solve mode: per-color dispatches with per-type color metadata and local indexing.
+- Verify the contact initialization and the per-color joint path through native and browser correctness paths.
 
 **Non-Goals:**
 
 - No reduction/sort algorithm redesign, global multi-workgroup barrier, persistent solver kernel, or elevated device limit.
-- No change to substep, position-iteration, velocity-iteration, coloring, or large-color fallback policy.
+- No change to substep, position-iteration, velocity-iteration, coloring algorithm, or large-color fallback policy.
+- No coloring-guarantee upgrade (e.g. Misra–Gries bounded coloring); the existing greedy first-fit stays, and such an upgrade is a candidate for a later change.
 - No requirement for bit-identical floating-point output across GPUs or dispatch implementations.
 - No permanent performance tooling or universal millisecond target.
 
@@ -36,80 +36,58 @@ Remove `clear_values_kernel`, its loading, the push structure used only by that 
 
 *Alternative: a fused multi-buffer clear.* Rejected because it retains dispatch overhead and another resource-layout contract without reducing the writes that accumulation already owns.
 
-### D2. PhysicsScene publishes two concatenated color tables
+### D2. PhysicsScene publishes per-type color id tables
 
-Keep `m_fixed_joint_colors` and `m_hinge_joint_colors` unchanged on the CPU. Replace the four GPU color buffers with scene-owned `m_gpu_joint_color_ids` and `m_gpu_joint_color_offsets`, exposed through `PhysicsGpuBuffers` as shared pointers.
+Keep `m_fixed_joint_colors` and `m_hinge_joint_colors` unchanged on the CPU. Replace the shared concatenated GPU tables with scene-owned `m_gpu_fixed_joint_color_ids` and `m_gpu_hinge_joint_color_ids`, exposed through `PhysicsGpuBuffers` as shared pointers. The per-color range tables stay CPU-side and reach the shaders through the existing per-color push constants; no GPU offsets table exists.
 
-On `colors_rebuilt`, construct two temporary vectors:
+On `colors_rebuilt`, upload each type's id list into its own buffer from the corresponding CPU span. Reserve exact sizes, ensure grow-only GPU capacity, and upload once per table. An empty type keeps a valid one-element sentinel allocation. Rebuild and upload both tables after any Ensure reallocation.
 
-```text
-ids     = fixed.ids || hinge.ids
-offsets = fixed.offsets || hinge.offsets
-```
+*Alternative: keep the sweep and give each mode its own tables.* Rejected: two metadata layouts for the same data, one of which exists only to satisfy the sweep's binding budget, is the coupling this change removes.
 
-Reserve exact sizes, append complete ranges, ensure grow-only GPU capacity, and upload each table once. Empty segments are appended as their actual empty IDs range or one-entry `{0}` offsets range. When both ID segments are empty, use the existing one-element sentinel allocation convention; do not append per-segment ID sentinels. Rebuild and upload both complete tables after any Ensure reallocation.
+### D3. Per-color indexing is local to each type
 
-The CPU ranges exposed for dispatch geometry remain the independent fixed and hinge spans. They are refreshed with the buckets and are not cached across a scene GPU synchronization.
+Fixed dispatches index `fixed_ids[color_offset + i]` with `color_offset = fixed_ranges[color]`. Hinge dispatches index `hinge_ids[color_offset + i]` with `color_offset = hinge_ranges[color]`. No base derivation from the other type's ranges exists anywhere: the `hinge_ids_base = gpu.fixed_joint_color_ranges[s.fixed_colors]` computation is deleted, and the per-color shaders are unchanged in behavior because they never read cross-type bases.
 
-*Alternative: upload four segments into shared buffers.* Correct but easier to get wrong around empty segments and partial reallocation; topology-only concatenation is preferable to per-frame optimization. Retaining six buffers was rejected because it duplicates persistent data and upload paths.
+Both per-color shaders already bind exactly one ids buffer per type, so per-type tables restore their natural binding shape. Buffer counts stay within the browser's 16-storage-buffer budget without any concatenation.
 
-### D3. Shared-table indexing uses elements and existing constants
+### D4. Delete the sweep path end to end
 
-Let `Cf = fixed_color_count`, `F = offsets[Cf]`, and `B = Cf + 1`. `F` is the alive fixed-ID count, not the fixed descriptor slot capacity.
+Remove, in one coherent step:
 
-The sweep reads fixed ranges directly from `offsets[c]` and `offsets[c + 1]`. For hinge color `c`, it reads local ranges from `offsets[B + c]` and `offsets[B + c + 1]`, then indexes `ids[F + i]`. Its bindings 14 and 15 become `JointColorIds` and `JointColorOffsets`; bindings 16 and 17 disappear. The other 14 storage bindings and the 32-byte `JointSweepPush` layout stay unchanged, with a compile-time size assertion.
+- `joint_color_sweep.comp` and its produced artifacts (the build globs shader sources, so deletion removes it from the build).
+- The `accum_sweep_kernel` member, its load, and its pipeline creation.
+- `JointSweepPush` and its compile-time size assertion.
+- The sweep mode selection (`use_sweep`, `widest_color`, and the `joint_sweep_max_color_width` config field) and the sweep dispatch branch, making the per-color loops unconditional.
+- The concatenation upload path and the shared `JointColorIds`/`JointColorOffsets` buffers.
 
-The per-color shaders remain unchanged. Fixed dispatch offsets remain `fixed_ranges[color]`. Hinge dispatch offsets become `fixed_ranges[s.fixed_colors] + hinge_ranges[color]`. Both bind the full shared IDs buffer at descriptor offset zero, avoiding storage-binding alignment requirements that a tightly packed descriptor subrange would incur.
+The joint solve then records `(fixed_colors + hinge_colors)` dispatches per position iteration, in the established fixed-then-hinge color order. For the reference scene with defaults (2 substeps × 50 position iterations, 1 fixed + 4 hinge colors) this is 500 joint dispatches per step; the sweep's 40 hinge dispatches return to 400 per-color dispatches and the full step goes from about 740 back to about 1100 dispatches. This regression is accepted: command processing dominates on both backends, and the removed mode's dispatch saving did not justify the architectural cost.
 
-### D4. Restore the existing mode selection and workgroup barrier semantics
+*Alternative: keep the sweep with per-type tables at 16 bindings.* Feasible (the sweep's alive-mask bindings are redundant and can be dropped), but rejected per the stated direction: one mode, no concatenated metadata, no sweep-specific barrier semantics to maintain.
 
-Load and create the sweep kernel alongside the per-color kernels. When the existing `joint_sweep_max_color_width` policy selects sweep mode and every fixed and hinge color fits, record one sweep dispatch per position iteration. That workgroup walks fixed colors first and hinge colors second in the established order. Otherwise, execute the existing per-color loops without changing dispatch geometry or barriers.
+### D5. Verify the remaining path, not the removed one
 
-Replace the two `memoryBarrierBuffer(); barrier();` pairs with a source-level workgroup-scope control barrier followed by the existing execution barrier:
+Land contact initialization first and run existing contact regressions with targeted early-out cases.
 
-```glsl
-#extension GL_KHR_memory_scope_semantics : require
+The former sweep/per-color equivalence test becomes a per-color joint regression: keep its fixtures (joint chain, mixed fixed/hinge, dead fixed slots, a color wide enough to exercise large-color handling, kinematic anchor) but drop the dual-mode comparison. The regression runs the single remaining path for at least 30 steps on Vulkan and desktop WebGPU and checks that motion actually occurs and results stay finite and stable. Retain the actuator stand regression as an end-to-end check.
 
-controlBarrier(
-    gl_ScopeWorkgroup,
-    gl_ScopeWorkgroup,
-    gl_StorageSemanticsBuffer,
-    gl_SemanticsAcquireRelease
-);
-barrier();
-```
+The finite browser joint smoke keeps its mixed-joint fixture but targets the per-color kernels: explicit numerical pass/fail, WebGPU validation errors surfaced, and the 16-storage-buffer pipeline contract checked on the per-color pipelines rather than on a sweep.
 
-The pinned Tint accepts the resulting `OpControlBarrier` and emits `storageBarrier(); workgroupBarrier();`. Keep every invocation in the outer color loops and retain guarded work blocks so all barriers are reached uniformly. Do not enable the Vulkan memory model, modify generic SPIR-V rewriting, upgrade Tint, or maintain handwritten WGSL.
-
-Remove the sweep from `PHYSICS_GLSL_DEFERRED` and remove obsolete deferred-artifact cleanup once normal per-source outputs own its lifetime.
-
-*Alternative: a multi-workgroup color loop with shader barriers.* Invalid for portable WebGPU because those barriers synchronize only one workgroup; the existing per-color fallback remains the correct large-color path.
-
-### D5. Verify indexing and numerical equivalence independently
-
-First land contact initialization and run existing contact regressions with targeted early-out cases. Then migrate shared tables while still using only per-color mode, proving that fallback indexing alone preserves behavior. Finally enable the sweep and its barrier conversion.
-
-Port the deferred `xpbd_joint_sweep_equivalence_test` to portable command-buffer creation, copy, submit/wait, and readback interfaces. Compare sweep-enabled and per-color scenes over at least 30 steps, checking that motion actually occurs. Cover mixed fixed+hinge joints, dead fixed descriptors so `F != fixed_joint_count`, fixed-only, hinge-only, no-joint, and a large color that forces fallback. Run this coverage on Vulkan and desktop WebGPU, and retain the actuator stand regression as an end-to-end check.
-
-Add a finite browser joint smoke using the same mixed-joint fixture. It must execute the sweep, report an explicit numerical pass/fail, and surface WebGPU validation errors; a screenshot alone is not acceptance. Browser storage-interface inspection or pipeline creation must also confirm the 16-buffer budget.
-
-In the reference scene, removing 120 clear dispatches and replacing 400 hinge-color dispatches with 40 sweeps gives an expected total near 740 rather than 1220. Treat that count as the structural target; record native Release timings after the count is confirmed.
+In the reference scene, removing 120 clear dispatches and reverting the sweep's 40 hinge dispatches to 400 per-color dispatches gives about 1100 from the previous 1220 baseline. Treat that count as the explicitly accepted structural target; record native Release timings after the count is confirmed.
 
 ## Risks / Trade-offs
 
 - [An early return bypasses slot initialization] → Place initialization immediately after count/capacity guards and test every invalid/dead/kinematic/zero-impulse path with scratch pre-filled to non-zero values.
 - [Initialization accidentally resets substep multipliers] → Restrict the helper to the seven scratch channels and run friction/restitution regressions across multiple substeps.
-- [Hinge indexing uses descriptor capacity instead of alive fixed IDs] → Derive and test `F` from the final fixed range with dead fixed descriptors present.
-- [Shared-table rebuild leaves stale or partial data] → Concatenate and upload complete tables on every color rebuild, including after buffer reallocation, and test topology changes.
-- [A sweep barrier is non-uniform or has the wrong memory scope] → Preserve uniform outer loops, inspect generated WGSL for both barrier forms, and compare every step against per-color mode.
-- [Single-workgroup sweep loses parallelism on large scenes] → Keep the existing width-based fallback; this change ports the mode rather than extending its applicability.
+- [Dispatch-count regression hurts frame time] → Accepted and documented (~1100/step). Command processing dominates; if it matters later, a well-defined large-scene path is a separate change, not a second mode living beside this one.
+- [Per-type table rebuild leaves stale or partial data] → Upload complete per-type tables on every color rebuild, including after buffer reallocation, and test topology changes.
+- [Removing the sweep changes numerics] → It cannot: the sweep was verified equivalent to the per-color path it replaces, so removing it restores the original per-color semantics exactly.
 - [Native tests pass but the browser exceeds baseline limits] → Audit interface descriptions and run the finite browser smoke without requesting elevated limits.
 - [Extra zero stores cost more than the removed clear] → The stores replace the same live-slot writes previously done by the clear; confirm the dispatch reduction and native phase timing before accepting the result.
 
 ## Migration Plan
 
 1. Add contact initialization, remove the standalone clear, and verify contact numerical regressions and dispatch counts.
-2. Introduce shared GPU color tables and migrate only per-color indexing; verify Vulkan and desktop WebGPU fallback behavior before enabling sweep.
-3. Change sweep bindings and indexing, apply source-level workgroup barriers, restore normal shader baking, and enable the existing mode selection.
-4. Restore portable equivalence tests and add the finite browser smoke. Roll back sweep enablement independently if necessary; shared tables remain valid for per-color mode.
-5. Run the standard Vulkan and desktop WebGPU suites, browser correctness, and native Release PhysicsApp measurement. Confirm approximately 740 reference dispatches and no solver-quality regression.
+2. Replace the concatenated tables with per-type id tables and delete the cross-type base derivation; verify per-color behavior is unchanged on Vulkan and desktop WebGPU.
+3. Delete the sweep shader, kernel, push block, mode selection, and dispatch branch; verify the build no longer produces sweep artifacts and per-color dispatches are unconditional.
+4. Repurpose the equivalence test into a per-color regression, re-target the browser smoke and storage audit, and update comments and docs.
+5. Run the standard Vulkan and desktop WebGPU suites, browser correctness, and native Release PhysicsApp measurement. Confirm the accepted ~1100 reference dispatches and no solver-quality regression.
