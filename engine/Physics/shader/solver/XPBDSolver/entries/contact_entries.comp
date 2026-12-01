@@ -16,8 +16,9 @@
 // drops them, because the solver passes `body_count` as its `max_key_value` and
 // `key >= max_key_value` is never written out.  No body state (alive /
 // kinematic / mass) is read here — whether a body actually receives a
-// contribution is decided by accumulate_contact_position.comp, and an unwritten
-// slot stays inert because the value buffer is cleared before every iteration.
+// contribution is decided by accumulate_contact_position.comp, and a slot that
+// is not scattered stays inert because the accumulate invocation that owns it
+// zeroes it first.
 //
 // CONTRACT: the payload array carries each slot's own id, and it must be written
 // on **every** dispatch, not only when the entry list changes.  The radix sort

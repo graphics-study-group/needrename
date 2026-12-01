@@ -7,9 +7,10 @@
 // Velocity shares the SAME contact topology as the position solve: the contact
 // entry list was built and sorted once for this substep, and velocity
 // iterations reuse that sorted (key, slot) list.  Each contribution is
-// scattered into the shared contact value buffer at its own slot index; the
-// value buffer is cleared before every velocity iteration, so a contact that
-// does not contribute writes nothing.
+// scattered into the shared contact value buffer at its own slot index; each
+// invocation initializes the two slots it owns before evaluating the contact, so
+// a contact that does not contribute (and no position-phase value) reaches the
+// velocity reduction.
 //
 // The normal and the tangential part are two SEPARATE constraint directions:
 // w(d) varies with direction through |r x d|^2 = |r|^2 - (r . d)^2, so each is
@@ -124,6 +125,15 @@ void main() {
     // capacity (entry_capacity / 2, two entry slots per contact point).
     if (cidx >= params.entry_capacity / 2u) return;
 
+    // Initialize the two slots this contact owns before any contact-specific guard
+    // can return: a contributing side overwrites its zeros through the scatter
+    // below, and every early exit leaves two inert zero records. The position
+    // phase's values are therefore never visible to this phase's reduction.
+    const uint slot_a = contact_slot(cidx, 0u);
+    const uint slot_b = contact_slot(cidx, 1u);
+    zero_slot(slot_a, params.entry_capacity);
+    zero_slot(slot_b, params.entry_capacity);
+
     uvec2 pair = collision_ids.v[cidx];
     uint shape_a = pair.x, shape_b = pair.y;
     if (shape_a >= shape_local.v.length() || shape_b >= shape_local.v.length()) return;
@@ -133,9 +143,6 @@ void main() {
     uint body_count = rigid_body_alive.v.length();
     if (body_a >= body_count || body_b >= body_count) return;
     if (rigid_body_alive.v[body_a] == 0u || rigid_body_alive.v[body_b] == 0u) return;
-
-    const uint slot_a = contact_slot(cidx, 0u);
-    const uint slot_b = contact_slot(cidx, 1u);
 
     bool kinematic_a = (rigid_body_is_kinematic.v[body_a] != 0u);
     bool kinematic_b = (rigid_body_is_kinematic.v[body_b] != 0u);
