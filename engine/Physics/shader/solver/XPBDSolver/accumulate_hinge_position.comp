@@ -51,13 +51,13 @@ layout(set = 0, binding = 9) readonly buffer RigidBodyIsKinematic    { uint v[];
 #include "common/xpbd_joint_solve.glsl"
 
 // ---- This color's slice of the bucket index list ----
-layout(set = 0, binding = 10) readonly buffer JointColorIds { uint v[]; } joint_color_ids;
+layout(set = 0, binding = 10) readonly buffer HingeJointColorIds { uint v[]; } joint_color_ids;
 
 // ---- Per-dispatch constants (push constant, recorded by the solver) ----
 layout(push_constant) uniform XpbdPush {
     vec4 gravity_dt;      // w = substep_dt
     uint color_count;     // joints in this color
-    uint color_offset;    // first index of this color's slice in JointColorIds
+    uint color_offset;    // first index of this color's slice in HingeJointColorIds
     uint joint_capacity;  // joint descriptor slot count
 } params;
 

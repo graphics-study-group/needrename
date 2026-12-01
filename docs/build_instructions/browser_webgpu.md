@@ -67,6 +67,25 @@ the file:
 | `?frames=N` | run N frames and stop (the physics example runs until the page closes otherwise) |
 | `?warmup=N` | (physics example) step the solver N times before the first presented frame |
 | `?cam=N` | (physics example) shift the camera by N units; a capture that reflects it is a fresh capture |
+| `?joints=1` | (physics example) run the joint smoke instead of the stack: a mixed fixed-and-hinge fixture that reports a numerical verdict |
+
+A physics page logs `physics example: frame N, probe z ..., moved ... m` every 60 frames; that line is
+the evidence that the simulation is advancing, independently of what the picture looks like.
+
+The joint smoke (`?joints=1`) is the browser's joint-correctness path. It builds a static anchor with a
+two-link hinge pendulum and one body fixed to its tip — both joint types are present, so the solver
+runs its per-color kernels in the fixed-then-hinge order — and at the end of the run reports:
+
+```text
+joint smoke: frames 120, hinge radius error 0.00002 m, hinge tip error 0.00001 m, fixed offset error 0.00000 m, link travelled 1.6972 m
+joint smoke: storage audit PASS, 40 shaders, widest 16 of 16 buffers (accumulate_contact_velocity.comp.iface.json), per-color kernels 11/11 buffers
+joint smoke: PASS (joints held yes, chain moved yes, storage budget yes)
+```
+
+The first line is the constraint error the joints exist to hold plus the motion that makes the
+measurement meaningful. The second walks the baked interface descriptions in `spirv/` and checks every
+physics shader against the browser's 16-storage-buffer budget, and that both per-color joint kernels
+were found. The last line is the verdict, and the page exits non-zero on a failure.
 
 ## Capture and verify
 

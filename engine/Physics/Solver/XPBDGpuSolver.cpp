@@ -34,7 +34,7 @@ namespace {
     struct AccumJointPush { // accumulate_{hinge,fixed}_position.comp
         glm::vec4 gravity_dt;
         uint32_t color_count;    // joints in this color
-        uint32_t color_offset;   // first index of the color's slice in JointColorIds
+        uint32_t color_offset;   // first index of the color's slice in its type's ids table
         uint32_t joint_capacity; // joint descriptor slot count
     };
     static_assert(sizeof(AccumJointPush) == 28);
@@ -594,13 +594,9 @@ namespace Engine {
                     // count. One dispatch per color, in the established
                     // fixed-then-hinge order.
                     if (s.fixed_colors > 0u || s.hinge_colors > 0u) {
-                        // Both types index the shared ids table: a fixed color's range is
-                        // already local to the table's start, while a hinge color's range
-                        // is local to the hinge slice, which begins at the fixed range
-                        // table's final value — the number of alive fixed ids, not the
-                        // fixed descriptor capacity.
-                        const uint32_t hinge_ids_base = gpu.fixed_joint_color_ranges[s.fixed_colors];
-
+                        // Each type indexes its own ids table with its own local
+                        // range value; no dispatch derives anything from the other
+                        // type's ranges.
                         for (uint32_t color = 0; color < s.fixed_colors; ++color) {
                             const uint32_t color_offset = gpu.fixed_joint_color_ranges[color];
                             const uint32_t color_count = gpu.fixed_joint_color_ranges[color + 1u] - color_offset;
@@ -622,7 +618,7 @@ namespace Engine {
                                  {"RigidBodyMass", *gpu.rigid_body_mass},
                                  {"RigidBodyInverseInertia", *gpu.rigid_body_inverse_inertia},
                                  {"RigidBodyIsKinematic", *gpu.rigid_body_is_kinematic},
-                                 {"JointColorIds", *gpu.gpu_joint_color_ids}},
+                                 {"FixedJointColorIds", *gpu.gpu_fixed_joint_color_ids}},
                                 (color_count + 63u) / 64u,
                                 1,
                                 1,
@@ -631,7 +627,7 @@ namespace Engine {
                         }
 
                         for (uint32_t color = 0; color < s.hinge_colors; ++color) {
-                            const uint32_t color_offset = hinge_ids_base + gpu.hinge_joint_color_ranges[color];
+                            const uint32_t color_offset = gpu.hinge_joint_color_ranges[color];
                             const uint32_t color_count =
                                 gpu.hinge_joint_color_ranges[color + 1u] - gpu.hinge_joint_color_ranges[color];
                             if (color_count == 0u) continue;
@@ -652,7 +648,7 @@ namespace Engine {
                                  {"RigidBodyMass", *gpu.rigid_body_mass},
                                  {"RigidBodyInverseInertia", *gpu.rigid_body_inverse_inertia},
                                  {"RigidBodyIsKinematic", *gpu.rigid_body_is_kinematic},
-                                 {"JointColorIds", *gpu.gpu_joint_color_ids}},
+                                 {"HingeJointColorIds", *gpu.gpu_hinge_joint_color_ids}},
                                 (color_count + 63u) / 64u,
                                 1,
                                 1,

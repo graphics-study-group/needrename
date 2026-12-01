@@ -94,13 +94,11 @@ namespace Engine {
             const Rhi::ComputeBuffer *gpu_fixed_joint_alive{};
             const Rhi::ComputeBuffer *gpu_hinge_joints{};
             const Rhi::ComputeBuffer *gpu_hinge_joint_alive{};
-            /// Joint colour metadata, shared by both dispatch modes: the alive fixed joint
-            /// slots followed by the alive hinge joint slots, and the two per-type range
-            /// tables one after the other. One pair of buffers, not one pair per type,
-            /// which is what keeps the single-workgroup sweep inside the browser's
-            /// storage-buffer budget.
-            const Rhi::ComputeBuffer *gpu_joint_color_ids{};
-            const Rhi::ComputeBuffer *gpu_joint_color_offsets{};
+            /// Joint colour metadata, one ids buffer per joint type. Each table holds
+            /// only its own type's alive joint slots, and per-color ranges stay CPU-side
+            /// data carried by the per-color push constants, so no offsets buffer exists.
+            const Rhi::ComputeBuffer *gpu_fixed_joint_color_ids{};
+            const Rhi::ComputeBuffer *gpu_hinge_joint_color_ids{};
 
             uint32_t rigid_body_slot_count{0};
             uint32_t shape_slot_count{0};
@@ -110,10 +108,9 @@ namespace Engine {
             uint32_t hinge_joint_color_count{0};
 
             /// Per-color slice starts on the CPU, so the solver can bound each
-            /// color's dispatch without reading the offsets buffer back. Each span
-            /// is local to its own type: the fixed range starts at the beginning of
-            /// the shared tables, and a hinge color's global element offset is the
-            /// final fixed range value plus its local range value.
+            /// color's dispatch without reading any buffer back. Each span is local
+            /// to its own type's ids table: a color's dispatch offset is just its
+            /// range value, with no cross-type base.
             /// Size is `*_joint_color_count + 1`.
             std::span<const uint32_t> fixed_joint_color_ranges{};
             std::span<const uint32_t> hinge_joint_color_ranges{};
@@ -209,14 +206,12 @@ namespace Engine {
         std::unique_ptr<Rhi::ComputeBuffer> m_gpu_fixed_joint_alive{};
         std::unique_ptr<Rhi::ComputeBuffer> m_gpu_hinge_joints{};
         std::unique_ptr<Rhi::ComputeBuffer> m_gpu_hinge_joint_alive{};
-        /// Concatenated CPU mirrors of the colour buckets above: `ids` is the fixed
-        /// list followed by the hinge list, `offsets` is the fixed range table
-        /// followed by the hinge range table. Rebuilt with the buckets and uploaded
-        /// as one pair of tables.
-        std::vector<uint32_t> m_joint_color_ids_cpu{};
-        std::vector<uint32_t> m_joint_color_offsets_cpu{};
-        std::unique_ptr<Rhi::ComputeBuffer> m_gpu_joint_color_ids{};
-        std::unique_ptr<Rhi::ComputeBuffer> m_gpu_joint_color_offsets{};
+        /// Per-type CPU mirrors of the colour buckets above: each ids list is
+        /// rebuilt with its buckets and uploaded into its own buffer.
+        std::vector<uint32_t> m_fixed_joint_color_ids_cpu{};
+        std::vector<uint32_t> m_hinge_joint_color_ids_cpu{};
+        std::unique_ptr<Rhi::ComputeBuffer> m_gpu_fixed_joint_color_ids{};
+        std::unique_ptr<Rhi::ComputeBuffer> m_gpu_hinge_joint_color_ids{};
 
         std::vector<uint32_t> m_shape_filter_data{};
 

@@ -108,10 +108,10 @@ namespace Engine {
         m_gpu_fixed_joint_alive.reset();
         m_gpu_hinge_joints.reset();
         m_gpu_hinge_joint_alive.reset();
-        m_gpu_joint_color_ids.reset();
-        m_gpu_joint_color_offsets.reset();
-        m_joint_color_ids_cpu.clear();
-        m_joint_color_offsets_cpu.clear();
+        m_gpu_fixed_joint_color_ids.reset();
+        m_gpu_hinge_joint_color_ids.reset();
+        m_fixed_joint_color_ids_cpu.clear();
+        m_hinge_joint_color_ids_cpu.clear();
 
         m_shape_filter_data.clear();
 
@@ -303,8 +303,8 @@ namespace Engine {
             m_gpu_fixed_joint_alive.get(),
             m_gpu_hinge_joints.get(),
             m_gpu_hinge_joint_alive.get(),
-            m_gpu_joint_color_ids.get(),
-            m_gpu_joint_color_offsets.get(),
+            m_gpu_fixed_joint_color_ids.get(),
+            m_gpu_hinge_joint_color_ids.get(),
             m_gpu_rigid_body_slot_count,
             m_gpu_shape_slot_count,
             static_cast<uint32_t>(m_fixed_joints.size()),
@@ -464,46 +464,29 @@ namespace Engine {
         }
 
         // The color buckets are pure CPU data derived from the graph, so they
-        // are uploaded only on the frame that rebuilt them. Both types publish into
-        // one pair of tables — the fixed ids followed by the hinge ids, and the fixed
-        // range table followed by the hinge range table — so each dispatch mode binds
-        // one pair whatever mix of types the scene has. An empty list still gets a
-        // size-1 buffer so the bindings stay valid, and its CPU sentinel is uploaded
-        // as an empty ids range or a one-entry `{0}` offsets range.
+        // are uploaded only on the frame that rebuilt them. Each type publishes
+        // its ids into its own buffer; per-color ranges stay CPU-side and reach
+        // the shaders through the per-color push constants. An empty list still
+        // gets a size-1 buffer so the binding stays valid.
         if (colors_rebuilt) {
-            m_joint_color_ids_cpu.clear();
-            m_joint_color_ids_cpu.reserve(m_fixed_joint_colors.ids.size() + m_hinge_joint_colors.ids.size());
-            m_joint_color_ids_cpu.insert(
-                m_joint_color_ids_cpu.end(), m_fixed_joint_colors.ids.begin(), m_fixed_joint_colors.ids.end()
+            m_fixed_joint_color_ids_cpu.assign(
+                m_fixed_joint_colors.ids.begin(), m_fixed_joint_colors.ids.end()
             );
-            m_joint_color_ids_cpu.insert(
-                m_joint_color_ids_cpu.end(), m_hinge_joint_colors.ids.begin(), m_hinge_joint_colors.ids.end()
-            );
-
-            m_joint_color_offsets_cpu.clear();
-            m_joint_color_offsets_cpu.reserve(
-                m_fixed_joint_colors.offsets.size() + m_hinge_joint_colors.offsets.size()
-            );
-            m_joint_color_offsets_cpu.insert(
-                m_joint_color_offsets_cpu.end(),
-                m_fixed_joint_colors.offsets.begin(),
-                m_fixed_joint_colors.offsets.end()
-            );
-            m_joint_color_offsets_cpu.insert(
-                m_joint_color_offsets_cpu.end(),
-                m_hinge_joint_colors.offsets.begin(),
-                m_hinge_joint_colors.offsets.end()
+            m_hinge_joint_color_ids_cpu.assign(
+                m_hinge_joint_colors.ids.begin(), m_hinge_joint_colors.ids.end()
             );
 
             EnsureBuffer<uint32_t>(
-                m_gpu_joint_color_ids, allocator, m_joint_color_ids_cpu.size(), "Physics JointColorIds"
+                m_gpu_fixed_joint_color_ids, allocator, m_fixed_joint_color_ids_cpu.size(),
+                "Physics FixedJointColorIds"
             );
             EnsureBuffer<uint32_t>(
-                m_gpu_joint_color_offsets, allocator, m_joint_color_offsets_cpu.size(), "Physics JointColorOffsets"
+                m_gpu_hinge_joint_color_ids, allocator, m_hinge_joint_color_ids_cpu.size(),
+                "Physics HingeJointColorIds"
             );
 
-            submission.EnqueueBufferSubmission(*m_gpu_joint_color_ids, MakeSpan(m_joint_color_ids_cpu));
-            submission.EnqueueBufferSubmission(*m_gpu_joint_color_offsets, MakeSpan(m_joint_color_offsets_cpu));
+            submission.EnqueueBufferSubmission(*m_gpu_fixed_joint_color_ids, MakeSpan(m_fixed_joint_color_ids_cpu));
+            submission.EnqueueBufferSubmission(*m_gpu_hinge_joint_color_ids, MakeSpan(m_hinge_joint_color_ids_cpu));
         }
     }
 

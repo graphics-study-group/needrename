@@ -432,10 +432,10 @@ int main() {
     // ── Scenario C: joints but no contacts ────────────────────────────────
     // A kinematic post with a dynamic box hinged out to the side, plus a free
     // body far away from everything: the substep has a hinge joint and **zero**
-    // contacts (so the contact entry count is zero and the counted clear writes
-    // nothing).  The hinged box must stay at its anchor radius, and the free body
-    // must fall exactly as gravity dictates — any phantom contact contribution
-    // would move one of them.
+    // contacts (so the contact entry count is zero and no accumulate invocation
+    // initializes a slot).  The hinged box must stay at its anchor radius, and the
+    // free body must fall exactly as gravity dictates — any phantom contact
+    // contribution would move one of them.
     {
         PhysicsSystem physics;
         Fixture f(*rsys, physics, 1u);
