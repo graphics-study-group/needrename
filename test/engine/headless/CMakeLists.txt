@@ -39,6 +39,12 @@ anro_add_test(xpbd_contact_slot_init_test FOLDER tests/engine/headless)
 # runs representative joint topologies for 30 steps, so it registers for every backend.
 anro_add_test(xpbd_joint_color_regression_test FOLDER tests/engine/headless)
 
+# Same WebGPU Debug policy as the app tests below: Dawn's debug validation makes each
+# blocking wait cost a fraction of a second, which this 30-step run pays 30+ times.
+if (ENGINE_RHI_BACKEND_WEBGPU)
+    set_tests_properties(xpbd_joint_color_regression_test PROPERTIES DISABLED "$<CONFIG:Debug>")
+endif()
+
 anro_add_test(new_rendergraph_test FOLDER tests/engine/headless)
 
 # Uses a hand-opened Vulkan command buffer to drive the physics façade, so it is a Vulkan test.
