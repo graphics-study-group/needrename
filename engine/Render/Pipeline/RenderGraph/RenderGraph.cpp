@@ -1,8 +1,17 @@
 #include "RenderGraph.h"
 
-#include "Render/Resource/MemoryAccessHelper.hpp"
-#include "RenderGraphStruct.hpp"
+#include <SDL3/SDL.h>
 
+#if defined(ENGINE_RHI_BACKEND_VULKAN)
+// The graph records its own barriers as Vulkan transitions on the Vulkan backend. On the other
+// one the same lists are built and used for ordering, but there is no transition to emit.
+#include "Rhi/Backend/Vulkan/MemoryAccessHelper.hpp"
+#include "Rhi/Backend/Vulkan/VulkanHandles.h"
+#include "Rhi/Backend/Vulkan/VulkanImageUtils.h"
+#endif
+
+#include "RenderGraphStruct.hpp"
+#include "Rhi/Texture/ImageUtils.h"
 namespace Engine {
     struct RenderGraph::impl {
         std::vector<RenderGraphCompiledPass> passes{};
@@ -14,27 +23,24 @@ namespace Engine {
             std::tuple<const RenderTargetTexture *, Rhi::MemoryAccessTypeImageBits, Rhi::MemoryAccessTypeImageBits>>
             pre_barrier_info{}, post_barrier_info{};
 
-        vk::ImageMemoryBarrier2 GetImageBarrier(
+        Rhi::ImageBarrier GetImageBarrier(
             const RenderTargetTexture &t, Rhi::MemoryAccessTypeImageBits src, Rhi::MemoryAccessTypeImageBits dst
         ) {
-            return vk::ImageMemoryBarrier2{
-                vk::PipelineStageFlagBits2::eAllCommands,
-                GetAccessFlags({src}),
-                vk::PipelineStageFlagBits2::eAllCommands,
-                GetAccessFlags({dst}),
-                GetImageLayout({src}),
-                GetImageLayout({dst}),
-                vk::QueueFamilyIgnored,
-                vk::QueueFamilyIgnored,
-                t.GetImage(),
-                vk::ImageSubresourceRange{
-                    Rhi::GetVkAspect(t.GetTextureDescription().format),
-                    0,
-                    vk::RemainingMipLevels,
-                    0,
-                    vk::RemainingArrayLayers
-                }
-            };
+            Rhi::ImageBarrier barrier{};
+            barrier.image = t.GetImage();
+            // A depth or stencil attachment transitions through its own aspect; the
+            // colour aspect leaves it in a layout the pass cannot read.
+            const Rhi::ImageFormat format = t.GetTextureDescription().format;
+            barrier.aspect = Rhi::HasDepthAspect(format) ? Rhi::ImageAspect::Depth : Rhi::ImageAspect::Color;
+            barrier.base_mip = 0;
+            // Zero in the description means "every level", so the barrier names the
+            // remaining range rather than a count of zero.
+            barrier.mip_count = std::numeric_limits<uint32_t>::max();
+            barrier.base_layer = 0;
+            barrier.layer_count = std::numeric_limits<uint32_t>::max();
+            barrier.from = {src};
+            barrier.to = {dst};
+            return barrier;
         }
     };
 
@@ -95,29 +101,39 @@ namespace Engine {
         return *pimpl->pripr_ptr;
     }
 
-    void RenderGraph::Record(uint32_t pass, vk::CommandBuffer cb) const {
+    void RenderGraph::Record(uint32_t pass, Rhi::CommandEncoder &encoder) const {
         assert(pass < pimpl->passes.size());
+
+#if defined(ENGINE_RHI_BACKEND_VULKAN)
+        const vk::CommandBuffer cb = Rhi::ToVulkanCommandBuffer(encoder.GetHandle());
 
         std::vector<vk::ImageMemoryBarrier2> imb{};
         std::vector<vk::MemoryBarrier2> bmb{};
+#endif
         for (const auto &subpass : pimpl->passes[pass].subpasses) {
+#if defined(ENGINE_RHI_BACKEND_VULKAN)
             // Construct barriers.
             imb.clear();
             imb.reserve(subpass.image_barriers.size());
             for (const auto &[r, b] : subpass.image_barriers) {
                 imb.push_back(b);
-                imb.back().image = this->GetInternalTextureResource(r)->GetImage();
+                imb.back().image = Engine::Rhi::ToVulkanImage(this->GetInternalTextureResource(r)->GetImage());
             }
             bmb.clear();
             bmb.reserve(subpass.buffer_barriers.size());
-            for (const auto &[r, b] : subpass.buffer_barriers) {
+            // TODO: Use BufferMemoryBarrier2. For now a single MemoryBarrier2 covers the pass.
+            if (!subpass.buffer_barriers.empty()) {
+                const auto &b = subpass.buffer_barriers.front().second;
                 bmb.push_back(vk::MemoryBarrier2{b.srcStageMask, b.srcAccessMask, b.dstStageMask, b.dstAccessMask});
-                // TODO: Use BufferMemoryBarrier2.
-                // for now, we only need one MemoryBarrier2
-                break;
             }
 
             cb.pipelineBarrier2(vk::DependencyInfo{vk::DependencyFlags{}, bmb, {}, imb});
+#else
+            // No transitions to record: the standard interface derives them from how each pass
+            // uses its resources. The subpass's barrier lists are still built by the graph and
+            // are still what ordering is derived from; there is no command to emit for them.
+            static_cast<void>(encoder);
+#endif
 
             // Invoke pass function.
 
@@ -126,37 +142,31 @@ namespace Engine {
                 continue;
             }
             pimpl->pripr_ptr = &subpass.per_rendering_info;
-            std::invoke(subpass.pass_work, cb, *this);
+            std::invoke(subpass.pass_work, encoder, *this);
             pimpl->pripr_ptr = nullptr;
         }
     }
 
-    void RenderGraph::RecordPrePass(vk::CommandBuffer cb) {
-        std::vector<vk::ImageMemoryBarrier2> barriers{pimpl->pre_barrier_info.size()};
-        for (size_t i = 0; i < pimpl->pre_barrier_info.size(); i++) {
-            auto [t, a1, a2] = pimpl->pre_barrier_info[i];
-            barriers[i] = pimpl->GetImageBarrier(*t, a1, a2);
+    void RenderGraph::RecordPrePass(Rhi::CommandEncoder &encoder) {
+        for (const auto &[texture, from, to] : pimpl->pre_barrier_info) {
+            encoder.Barrier(pimpl->GetImageBarrier(*texture, from, to));
         }
-        cb.pipelineBarrier2(vk::DependencyInfo{vk::DependencyFlags{}, {}, {}, barriers});
         pimpl->pre_barrier_info.clear();
     }
 
-    void RenderGraph::RecordPostPass(vk::CommandBuffer cb) {
-        std::vector<vk::ImageMemoryBarrier2> barriers{pimpl->post_barrier_info.size()};
-        for (size_t i = 0; i < pimpl->post_barrier_info.size(); i++) {
-            auto [t, a1, a2] = pimpl->post_barrier_info[i];
-            barriers[i] = pimpl->GetImageBarrier(*t, a1, a2);
+    void RenderGraph::RecordPostPass(Rhi::CommandEncoder &encoder) {
+        for (const auto &[texture, from, to] : pimpl->post_barrier_info) {
+            encoder.Barrier(pimpl->GetImageBarrier(*texture, from, to));
         }
-        cb.pipelineBarrier2(vk::DependencyInfo{vk::DependencyFlags{}, {}, {}, barriers});
         pimpl->post_barrier_info.clear();
     }
 
-    void RenderGraph::RecordAllPasses(vk::CommandBuffer cb) {
-        RecordPrePass(cb);
+    void RenderGraph::RecordAllPasses(Rhi::CommandEncoder &encoder) {
+        RecordPrePass(encoder);
         for (size_t i = 0; i < pimpl->passes.size(); i++) {
-            this->Record(i, cb);
+            this->Record(static_cast<uint32_t>(i), encoder);
         }
-        RecordPostPass(cb);
+        RecordPostPass(encoder);
     }
 
     void RenderGraph::RecordIntoMainCommandBuffer(RenderSystem &system) {
@@ -186,9 +196,10 @@ namespace Engine {
          * @see RenderGraphBuilder::AnalysisCrossQueueDependency
          */
         auto &fm = system.GetFrameManager();
-        auto cb = fm.GetRawMainCommandBuffer();
-
-        RecordAllPasses(cb);
+        // The frame already owns an encoder over this command buffer; borrowing
+        // it keeps one encoder per recording instead of one per wrapper.
+        auto &encoder = fm.GetMainEncoder();
+        RecordAllPasses(encoder);
     }
 
     uint32_t RenderGraph::GetNumPasses() const noexcept {

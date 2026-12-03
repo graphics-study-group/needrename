@@ -1,6 +1,8 @@
 #include "Framework/MainClass.h"
 #include "Render/Asset/Shader/ShaderCompiler.h"
 #include "Render/FullRenderSystem.h"
+#include "Rhi/Backend/Vulkan/VulkanHandles.h"
+#include "Rhi/Backend/Vulkan/VulkanStructs.h"
 #include "Rhi/Pipeline/ComputeKernel.h"
 #include <SDL3/SDL.h>
 #include <iostream>
@@ -97,8 +99,10 @@ int main() {
             .UseBuffer(cbi2, {Rhi::MemoryAccessTypeBufferBits::ShaderRandomWrite})
             .SetAffinity(RenderGraphPassAffinity::Compute)
             .SetPassFunction([&ckernel, &compbuf1, &compbuf2](CommandBuffer &cb, const RenderGraph &) -> void {
+                Rhi::CommandEncoder &encoder = cb.GetEncoder();
                 ckernel.Dispatch(
-                    cb.GetCommandBuffer(),
+
+                    encoder,
                     {{"Input", Rhi::ComputeKernelResource::Buffer(compbuf1->GetComputeBuffer())},
                      {"Output", Rhi::ComputeKernelResource::Buffer(compbuf2->GetComputeBuffer())}},
                     BUFFER_SIZE / 16 + 1,
@@ -130,8 +134,10 @@ int main() {
             .SetAffinity(RenderGraphPassAffinity::Compute)
             .SetPassFunction(
                 [&ckernel_push, &compbuf1, &compbuf3, PUSH_OFFSET](CommandBuffer &cb, const RenderGraph &) -> void {
+                    Rhi::CommandEncoder &encoder = cb.GetEncoder();
                     ckernel_push.Dispatch(
-                        cb.GetCommandBuffer(),
+
+                        encoder,
                         {{"Input", Rhi::ComputeKernelResource::Buffer(compbuf1->GetComputeBuffer())},
                          {"Output", Rhi::ComputeKernelResource::Buffer(compbuf3->GetComputeBuffer())}},
                         BUFFER_SIZE / 16 + 1,
@@ -147,9 +153,10 @@ int main() {
 
     const auto &queues = rsys->GetDeviceInterface().GetQueueInfo();
     auto cbai = vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1};
-    auto cb = rsys->GetDevice().allocateCommandBuffers(cbai);
+    auto cb = ToVulkanDevice(rsys->GetDeviceInterface().GetDevice()).allocateCommandBuffers(cbai);
     cb[0].begin(vk::CommandBufferBeginInfo{});
-    rg->RecordAllPasses(cb[0]);
+    Rhi::CommandEncoder graph_encoder{Rhi::FromVulkan(cb[0])};
+    rg->RecordAllPasses(graph_encoder);
     cb[0].end();
 
     auto si = vk::SubmitInfo{{}, {}, {cb}, {}};
@@ -157,9 +164,10 @@ int main() {
     rsys->WaitForIdle();
 
     // Record and submit the push-constant pass.
-    auto cb2 = rsys->GetDevice().allocateCommandBuffers(cbai);
+    auto cb2 = ToVulkanDevice(rsys->GetDeviceInterface().GetDevice()).allocateCommandBuffers(cbai);
     cb2[0].begin(vk::CommandBufferBeginInfo{});
-    rg_push->RecordAllPasses(cb2[0]);
+    Rhi::CommandEncoder push_encoder{Rhi::FromVulkan(cb2[0])};
+    rg_push->RecordAllPasses(push_encoder);
     cb2[0].end();
     auto si2 = vk::SubmitInfo{{}, {}, {cb2}, {}};
     queues.graphicsQueue.submit(si2);

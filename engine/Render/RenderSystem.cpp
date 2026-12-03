@@ -9,23 +9,31 @@
 #include "Render/RenderSystem/CameraManager.h"
 #include "Render/RenderSystem/FrameManager.h"
 #include "Render/RenderSystem/IPresentProvider.h"
-#include "Render/RenderSystem/OffscreenPresentProvider.h"
 #include "Render/RenderSystem/RendererManager.h"
 #include "Render/RenderSystem/ResizableRTTManager.h"
-#include "Render/RenderSystem/SwapchainPresentProvider.h"
+#if defined(ENGINE_RHI_BACKEND_VULKAN)
+#include "Render/Backend/Vulkan/RenderSystem/OffscreenPresentProvider.h"
+#include "Render/Backend/Vulkan/RenderSystem/SwapchainPresentProvider.h"
+#else
+#include "Render/Backend/WebGPU/RenderSystem/OffscreenPresentProvider.h"
+#include "Render/Backend/WebGPU/RenderSystem/SurfacePresentProvider.h"
+#endif
 #include "Render/Resource/AllRenderResourceManagers.h"
 #include "Rhi/Device/AllocatorState.h"
 #include "Rhi/Device/DeviceContext.h"
 #include "Rhi/Device/DeviceInterface.h"
 #include "Rhi/Device/MemoryAccessTypes.h"
-#include "Rhi/Device/Structs.h"
 #include "Rhi/Submission/EpochTracker.h"
 
 #include <Core/Functional/SDLWindow.h>
 
 #include <iostream>
 #include <stdexcept>
+#if defined(ENGINE_RHI_BACKEND_VULKAN)
+#include "Rhi/Backend/Vulkan/VulkanHandles.h"
+#include "Rhi/Backend/Vulkan/VulkanStructs.h"
 #include <vulkan/vulkan.hpp>
+#endif
 
 namespace Engine {
     struct RenderSystem::impl {
@@ -33,10 +41,10 @@ namespace Engine {
             RenderSystem &parent,
             std::weak_ptr<SDLWindow> parent_window,
             Rhi::DeviceContext &device_context,
-            vk::Extent2D extent
+            Rhi::Extent2D extent
         ) :
-            m_window(parent_window), m_device_context(device_context), m_extent(extent), m_frame_manager(parent),
-            m_renderer_manager(parent), m_scene_data_manager(parent), m_camera_manager(parent),
+            m_window(parent_window), m_device_context(device_context), m_extent(extent.width, extent.height),
+            m_frame_manager(parent), m_renderer_manager(parent), m_scene_data_manager(parent), m_camera_manager(parent),
             m_resizable_rtt_manger(parent), m_material_instance_provider(parent), m_material_library_provider(parent),
             m_static_mesh_resource_provider(parent) {
 
@@ -44,7 +52,7 @@ namespace Engine {
 
         std::weak_ptr<SDLWindow> m_window;
 
-        vk::Extent2D m_extent{0, 0};
+        Rhi::Extent2D m_extent{0, 0};
 
         Rhi::DeviceContext &m_device_context;
 
@@ -61,7 +69,7 @@ namespace Engine {
     };
 
     RenderSystem::RenderSystem(
-        std::weak_ptr<SDLWindow> parent_window, Rhi::DeviceContext &device_context, vk::Extent2D extent
+        std::weak_ptr<SDLWindow> parent_window, Rhi::DeviceContext &device_context, Rhi::Extent2D extent
     ) :
         pimpl(std::make_unique<RenderSystem::impl>(*this, parent_window, device_context, extent)),
         m_resource_managers{
@@ -87,12 +95,12 @@ namespace Engine {
                 device_interface,
                 pimpl->m_device_context.GetAllocatorState(),
                 pimpl->m_extent,
-                vk::Format::eR8G8B8A8Unorm,
+                Rhi::ImageFormat::R8G8B8A8UNorm,
                 3
             );
             pimpl->m_resizable_rtt_manger.SetReferenceSize(pimpl->m_extent.width, pimpl->m_extent.height);
         } else {
-            vk::Extent2D expected_extent = pimpl->m_extent;
+            Rhi::Extent2D expected_extent = pimpl->m_extent;
             if (expected_extent.width == 0 || expected_extent.height == 0) {
                 int w, h;
                 SDL_GetWindowSizeInPixels(sdl_window, &w, &h);
@@ -100,9 +108,17 @@ namespace Engine {
                 expected_extent.height = static_cast<uint32_t>(h);
             }
 
+#if defined(ENGINE_RHI_BACKEND_VULKAN)
             auto spp = std::make_unique<RenderSystemState::SwapchainPresentProvider>();
             spp->Initialize(device_interface, expected_extent);
             pimpl->m_present_provider = std::move(spp);
+#else
+            // The surface comes from the window the engine already made: its HWND on desktop, the
+            // shell's canvas on the web. Both are things a WebGPU surface can be built from.
+            pimpl->m_present_provider = std::make_unique<RenderSystemState::SurfacePresentProvider>(
+                device_interface, sdl_window, expected_extent
+            );
+#endif
             pimpl->m_resizable_rtt_manger.SetReferenceSize(expected_extent.width, expected_extent.height);
         }
 
@@ -130,9 +146,6 @@ namespace Engine {
         pimpl->m_static_mesh_resource_provider.TickFrame();
     }
 
-    vk::Device RenderSystem::GetDevice() const {
-        return pimpl->m_device_context.GetDevice();
-    }
     const Rhi::DeviceInterface &RenderSystem::GetDeviceInterface() const {
         return pimpl->m_device_context.GetDeviceInterface();
     }
@@ -213,12 +226,40 @@ namespace Engine {
             return fb;
         }
 
+        UploadFrameData();
+        return fb;
+    }
+
+    uint32_t RenderSystem::TryStartFrame() {
+        // A frame the engine may skip: the slot is polled, not waited for. A busy slot is
+        // reported as `k_frame_busy` and the caller comes back next frame, which is what keeps a
+        // product frame path free of the blocking wait `StartFrame` does.
+        auto fb = pimpl->m_frame_manager.StartFrame(0);
+        if (fb == k_frame_busy) {
+            // The slot is still in flight. Nothing was acquired, so there is nothing to recreate;
+            // recreating the presentation target here would reconfigure a surface that is fine,
+            // and on a canvas that clears whatever it was showing.
+            return fb;
+        }
+        if (fb == std::numeric_limits<uint32_t>::max()) {
+            this->UpdateSwapchain();
+            fb = pimpl->m_frame_manager.StartFrame(0);
+        }
+        if (fb == k_frame_busy || fb == std::numeric_limits<uint32_t>::max()) {
+            return fb;
+        }
+
+        UploadFrameData();
+        return fb;
+    }
+
+    void RenderSystem::UploadFrameData() {
+        const uint32_t frame = GetFrameManager().GetFrameInFlight();
         GetCameraManager().FetchCameraData();
-        GetCameraManager().UploadCameraData(GetFrameManager().GetFrameInFlight());
+        GetCameraManager().UploadCameraData(frame);
 
         GetSceneDataManager().FetchLightData();
-        GetSceneDataManager().UploadSceneData(GetFrameManager().GetFrameInFlight());
-        return fb;
+        GetSceneDataManager().UploadSceneData(frame);
     }
 
 } // namespace Engine

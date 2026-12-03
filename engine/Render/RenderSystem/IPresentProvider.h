@@ -4,8 +4,6 @@
 #include "Render/render_export.h"
 #include "Rhi/Device/MemoryAccessTypes.h"
 
-#include <vulkan/vulkan.hpp>
-
 #include <cstdint>
 
 namespace Engine {
@@ -34,7 +32,7 @@ namespace Engine {
          * @return Windowed: the current swapchain extent; headless: the extent
          * configured at construction (updated by `Recreate`).
          */
-        virtual vk::Extent2D GetExtent() const = 0;
+        virtual Rhi::Extent2D GetExtent() const = 0;
 
         /**
          * @brief Get the color format of the presentation target.
@@ -42,7 +40,7 @@ namespace Engine {
          * @return The surface format for windowed mode, or the format passed
          * at construction for headless mode.
          */
-        virtual vk::Format GetColorFormat() const = 0;
+        virtual Rhi::ImageFormat GetColorFormat() const = 0;
 
         /**
          * @brief Get the number of presentation target images.
@@ -91,7 +89,9 @@ namespace Engine {
          * @return The acquired image index, or `~0u` when the swapchain is
          * out of date and must be recreated before retrying.
          */
-        virtual uint32_t AcquireNextImage(vk::Device device, vk::Semaphore image_ready_semaphore, uint64_t timeout) = 0;
+        virtual uint32_t AcquireNextImage(
+            Rhi::DeviceHandle device, Rhi::SemaphoreHandle image_ready_semaphore, uint64_t timeout
+        ) = 0;
 
         /**
          * @brief Record the blit (final RTT → presentation target) into the
@@ -113,8 +113,8 @@ namespace Engine {
          * @return The recorded command buffer, or `nullptr` when no copy is
          * needed (headless).
          */
-        virtual vk::CommandBuffer PrepareCopy(
-            vk::Device device,
+        virtual Rhi::CommandBufferHandle PrepareCopy(
+            Rhi::DeviceHandle device,
             const RenderTargetTexture &final_rtt,
             uint32_t image_index,
             Rhi::MemoryAccessTypeImageBits last_access
@@ -136,7 +136,9 @@ namespace Engine {
          * @return `true` if the swapchain needs recreation (`OUT_OF_DATE` /
          * `SUBOPTIMAL`). Headless always returns `false`.
          */
-        virtual bool Present(vk::Device device, uint32_t image_index, vk::Semaphore frame_done_semaphore) = 0;
+        virtual bool Present(
+            Rhi::DeviceHandle device, uint32_t image_index, Rhi::SemaphoreHandle frame_done_semaphore
+        ) = 0;
 
         /**
          * @brief Recreate the presentation target with a new extent.
@@ -148,7 +150,7 @@ namespace Engine {
          * @param new_extent The new extent in pixels (e.g. from a window
          *                   resize).
          */
-        virtual void Recreate(vk::Extent2D new_extent) = 0;
+        virtual void Recreate(Rhi::Extent2D new_extent) = 0;
     };
 } // namespace Engine
 

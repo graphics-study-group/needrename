@@ -22,14 +22,27 @@ target_link_libraries(EngineDepJson INTERFACE json)
 add_library(EngineDepSdl INTERFACE)
 target_link_libraries(EngineDepSdl INTERFACE SDL3::SDL3)
 
-# Consumers of the Rhi DLL import the dynamic dispatch loader from it.
-add_library(EngineDepVulkan INTERFACE)
-target_link_libraries(EngineDepVulkan INTERFACE Vulkan::Vulkan vma glslang)
-target_compile_definitions(EngineDepVulkan INTERFACE VULKAN_HPP_DISPATCH_LOADER_DYNAMIC=1)
-if (WIN32 AND (NOT MSVC))
-    target_compile_definitions(EngineDepVulkan INTERFACE "VULKAN_HPP_STORAGE_API=__declspec(dllimport)")
+if (ENGINE_RHI_BACKEND_VULKAN)
+    add_library(EngineDepVulkan INTERFACE)
+    target_link_libraries(EngineDepVulkan INTERFACE Vulkan::Vulkan vma glslang)
+    target_compile_definitions(EngineDepVulkan INTERFACE VULKAN_HPP_DISPATCH_LOADER_DYNAMIC=1)
+    if (WIN32 AND NOT MSVC)
+        target_compile_definitions(EngineDepVulkan INTERFACE "VULKAN_HPP_STORAGE_API=__declspec(dllimport)")
+    else()
+        target_compile_definitions(EngineDepVulkan INTERFACE VULKAN_HPP_STORAGE_SHARED=1)
+    endif()
+
+    # Consumers of the Rhi DLL import its dynamic dispatch loader.
+    add_library(EngineDepVulkanExport INTERFACE)
+    target_link_libraries(EngineDepVulkanExport INTERFACE EngineDepVulkan)
+endif()
+
+# Modules link this interface instead of naming the selected backend directly.
+add_library(EngineDepRhiBackend INTERFACE)
+if (ENGINE_RHI_BACKEND_VULKAN)
+    target_link_libraries(EngineDepRhiBackend INTERFACE EngineDepVulkan)
 else()
-    target_compile_definitions(EngineDepVulkan INTERFACE VULKAN_HPP_STORAGE_SHARED=1)
+    target_link_libraries(EngineDepRhiBackend INTERFACE EngineDepWebgpu)
 endif()
 
 add_library(EngineDepImgui INTERFACE)
@@ -71,7 +84,7 @@ target_link_libraries(Engine
     EngineDepGlm
     EngineDepJson
     EngineDepSdl
-    EngineDepVulkan
+    EngineDepRhiBackend
     EngineDepImgui
     AnnoRefl
     EngineCore
@@ -81,6 +94,12 @@ target_link_libraries(Engine
     EngineRender
     EngineFramework
 )
+
+# Tests, examples and apps include <cmake_config.h> for the developer fallback paths, and they
+# link `Engine` rather than any one module. Adding the directory itself rather than linking
+# EngineConfigHeader keeps the aggregate target exportable: a target the SDK exports may not
+# depend on one that is not in the export set, and the directory is build-tree only anyway.
+target_include_directories(Engine INTERFACE "$<BUILD_INTERFACE:${ENGINE_GENERATED_INCLUDE_DIR}>")
 
 ###########################################
 # Build-tree configuration                #

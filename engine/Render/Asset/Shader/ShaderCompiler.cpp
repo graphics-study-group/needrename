@@ -4,6 +4,9 @@
 #include <SDL3/SDL.h>
 #include <SPIRV/GlslangToSpv.h>
 
+#include <array>
+#include <cassert>
+
 namespace {
     /**
      * @brief Read whole file into a string.
@@ -50,7 +53,10 @@ namespace Engine {
         glslang::TShader shader(shader_type);
         shader.setEnvInput(glslang::EShSourceGlsl, shader_type, glslang::EShClientVulkan, 100);
         shader.setEnvClient(glslang::EShClientVulkan, glslang::EShTargetVulkan_1_3);
-        shader.setEnvTarget(glslang::EShTargetSpv, glslang::EShTargetSpv_1_6);
+        // SPIR-V 1.3 rather than the newest version glslang knows: the same module is the input
+        // to the SPIR-V-to-WGSL bake, and the reference converter reads up to 1.3. Nothing here
+        // uses a later feature, and a Vulkan 1.3 device accepts 1.3 modules.
+        shader.setEnvTarget(glslang::EShTargetSpv, glslang::EShTargetSpv_1_3);
         shader.setDebugInfo(false);
         shader.setStringsWithLengths(shaderStrings, nullptr, 1);
 
@@ -83,7 +89,10 @@ namespace Engine {
         return true;
     }
     bool ShaderCompiler::CompileGLSLtoSPV(
-        std::vector<uint32_t> &spirv, const std::filesystem::path &shader_abs_path, bool emit_debug_info
+        std::vector<uint32_t> &spirv,
+        const std::filesystem::path &shader_abs_path,
+        bool emit_debug_info,
+        std::set<std::string> *included_files
     ) {
         assert(shader_abs_path.is_absolute());
 
@@ -123,7 +132,7 @@ namespace Engine {
         glslang::TShader shader(shader_type);
         shader.setEnvInput(glslang::EShSourceGlsl, shader_type, glslang::EShClientVulkan, 100);
         shader.setEnvClient(glslang::EShClientVulkan, glslang::EShTargetVulkan_1_3);
-        shader.setEnvTarget(glslang::EShTargetSpv, glslang::EShTargetSpv_1_6);
+        shader.setEnvTarget(glslang::EShTargetSpv, glslang::EShTargetSpv_1_3);
         shader.setDebugInfo(emit_debug_info);
         shader.setStringsWithLengthsAndNames(shader_codes.data(), nullptr, shader_filename.data(), 1);
 
@@ -168,6 +177,9 @@ namespace Engine {
                 option.disableOptimizer = true;
             }
             glslang::GlslangToSpv(*intermediate, spirv, &option);
+        }
+        if (included_files != nullptr) {
+            *included_files = includer.getIncludedFiles();
         }
         return true;
     }

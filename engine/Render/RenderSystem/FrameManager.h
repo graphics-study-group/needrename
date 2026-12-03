@@ -2,10 +2,10 @@
 #define RENDER_RENDERSYSTEM_FRAMEMANAGER_INCLUDED
 
 #include "Render/render_export.h"
+#include "Rhi/Command/CommandEncoder.h"
 #include "Rhi/Device/MemoryAccessTypes.h"
 
 // May be safe to include here as this header is not included in other headers.
-#include <vulkan/vulkan.hpp>
 
 #include <functional>
 
@@ -19,6 +19,17 @@ namespace Engine {
     class CommandBuffer;
     class RenderTargetTexture;
     class IPresentProvider;
+
+    /**
+     * @brief Returned by `FrameManager::StartFrame` with a zero timeout when the frame slot is
+     * still in use.
+     *
+     * Distinct from `~0u`, which means the presentation target could not be acquired (out of
+     * date). The distinction matters: a busy slot must skip the frame and retry, while an
+     * out-of-date target has to be recreated - and recreating it because a slot was busy
+     * reconfigures a surface that was fine, which on a canvas also clears it.
+     */
+    inline constexpr uint32_t k_frame_busy = std::numeric_limits<uint32_t>::max() - 1u;
 
     namespace RenderSystemState {
         class FrameSemaphore;
@@ -109,12 +120,14 @@ namespace Engine {
              * once each frame.
              */
             CommandBuffer BeginMainCommandBuffer();
+            /// @brief The encoder over the current frame's main command buffer.
+            Rhi::CommandEncoder &GetMainEncoder();
 
             /**
              * @brief Get the raw main command buffer handle of the current
              * frame in flight.
              */
-            vk::CommandBuffer GetRawMainCommandBuffer();
+            Rhi::CommandBufferHandle GetRawMainCommandBuffer();
 
             /**
              * @brief Start the rendering of a new frame.
@@ -169,7 +182,12 @@ namespace Engine {
              * Data retrieved from the device is stored in the device buffer.
              * This buffer can be mapped to the host VM for reading.
              */
-            using ReadbackCallback = std::function<void(std::unique_ptr<Rhi::DeviceBuffer>)>;
+            /// @brief What runs when a read-back has landed.
+            ///
+            /// The buffer is *borrowed*: it belongs to the frame manager's pool and is returned to
+            /// it once the callback returns, so it can be filled again instead of a fresh
+            /// allocation being made every frame - which is what the test suite does.
+            using ReadbackCallback = std::function<void(Rhi::DeviceBuffer &)>;
             /**
              * @brief Register a callback for buffer or texture readback.
              *

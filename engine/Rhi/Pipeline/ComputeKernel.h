@@ -1,7 +1,9 @@
 #ifndef ENGINE_RHI_COMPUTEKERNEL_INCLUDED
 #define ENGINE_RHI_COMPUTEKERNEL_INCLUDED
 
+#include "Rhi/Command/CommandEncoder.h"
 #include "Rhi/Device/BindingRef.h"
+#include "Rhi/Pipeline/ShaderInterfaceDescription.h"
 #include "Rhi/Texture/TextureSubresourceView.h"
 #include "Rhi/rhi_export.h"
 
@@ -14,7 +16,6 @@
 #include <string_view>
 #include <utility>
 #include <vector>
-#include <vulkan/vulkan.hpp>
 
 namespace Engine::Rhi {
     class DeviceBuffer;
@@ -125,11 +126,11 @@ namespace Engine::Rhi {
         /// @brief Get the reflected size in bytes of the push-constant block (0 if none).
         uint32_t GetPushConstantSize() const noexcept;
         /// @brief Get the compute pipeline.
-        vk::Pipeline GetPipeline() const noexcept;
+        PipelineHandle GetPipeline() const noexcept;
         /// @brief Get the pipeline layout.
-        vk::PipelineLayout GetPipelineLayout() const noexcept;
+        PipelineLayoutHandle GetPipelineLayout() const noexcept;
         /// @brief Get the descriptor set layout the arena resolved for this kernel.
-        vk::DescriptorSetLayout GetDescriptorSetLayout() const noexcept;
+        DescriptorSetLayoutHandle GetDescriptorSetLayout() const noexcept;
 
         /**
          * @brief Dispatch this kernel with no push-constant value.
@@ -137,7 +138,7 @@ namespace Engine::Rhi {
          * For a shader that declares no push-constant block.
          */
         void Dispatch(
-            vk::CommandBuffer cb,
+            CommandEncoder &encoder,
             ComputeResourceDictionary resources,
             uint32_t group_count_x,
             uint32_t group_count_y,
@@ -151,7 +152,7 @@ namespace Engine::Rhi {
          */
         template <typename T>
         void Dispatch(
-            vk::CommandBuffer cb,
+            CommandEncoder &encoder,
             ComputeResourceDictionary resources,
             uint32_t group_count_x,
             uint32_t group_count_y,
@@ -160,20 +161,33 @@ namespace Engine::Rhi {
         ) const {
             static_assert(sizeof(T) % 4 == 0, "Push constant size must be a multiple of 4 bytes.");
             assert(sizeof(T) <= GetPushConstantSize() && "Push constant value exceeds the reflected block size.");
-            DispatchAndRecord(cb, resources, group_count_x, group_count_y, group_count_z, &push, sizeof(T));
+            DispatchAndRecord(encoder, resources, group_count_x, group_count_y, group_count_z, &push, sizeof(T));
         }
 
     private:
         friend class ComputeKernelCache;
+        /// A backend whose kernels are created from baked code owns them itself, because the
+        /// cache above reflects SPIR-V and that backend does not.
+        friend class DeviceContext;
 
         explicit ComputeKernel(DeviceContext &device_context);
 
         /// @brief Reflect the module and build the pipeline, layouts and table.
         void Create(const std::vector<uint32_t> &spirv_code, std::string_view name);
 
+        /// @brief Build the pipeline from a module that is already compiled code.
+        ///
+        /// A backend that receives its code in a form it cannot reflect - WGSL, on a build
+        /// whose reflection happened at bake time - needs this rather than `Create`. The
+        /// interface description comes from the caller because the backend cannot derive
+        /// it; a backend that reflects reports this as unsupported.
+        void CreateFromModule(
+            ShaderModuleHandle module, const ShaderInterfaceDescription &description, std::string_view name
+        );
+
         /// @brief The dispatcher both public overloads funnel into.
         void DispatchAndRecord(
-            vk::CommandBuffer cb,
+            CommandEncoder &encoder,
             ComputeResourceDictionary resources,
             uint32_t group_count_x,
             uint32_t group_count_y,
@@ -231,6 +245,19 @@ namespace Engine::Rhi {
          */
         ComputeKernel &Request(
             std::string_view module_id, const std::vector<uint32_t> &spirv_code, std::string_view debug_name = {}
+        );
+
+        /**
+         * @brief Get the kernel for a module identity, creating it from compiled code.
+         *
+         * The counterpart of `Request` for a backend whose code is not SPIR-V. See
+         * `ComputeKernel::CreateFromModule`.
+         */
+        ComputeKernel &RequestFromModule(
+            std::string_view module_id,
+            ShaderModuleHandle module,
+            const ShaderInterfaceDescription &description,
+            std::string_view debug_name = {}
         );
 
         /// @brief Get the number of distinct kernels the cache holds.

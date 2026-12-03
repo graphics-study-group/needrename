@@ -12,9 +12,9 @@
 #include <Render/RenderSystem/CameraManager.h>
 #include <Render/RenderSystem/FrameManager.h>
 #include <Render/Resource/RenderTargetTexture.h>
+#include <Render/UserInterface/GUISystem.h>
 
 #include <SDL3/SDL.h>
-#include <backends/imgui_impl_vulkan.h>
 
 namespace Editor {
     GameWidget::GameWidget(const std::string &name) : Widget(name) {
@@ -24,14 +24,16 @@ namespace Editor {
     }
 
     void GameWidget::SetDisplayTexture(const Engine::RenderTargetTexture &texture) {
-        // Free previous descriptor set to avoid pool exhaustion.
-        if (m_color_att_id) {
-            ImGui_ImplVulkan_RemoveTexture(reinterpret_cast<VkDescriptorSet>(m_color_att_id));
+        // The GUI system owns what an image id means on the selected backend, so the widget does
+        // not name a texture API itself: it asks for an id and releases the previous one.
+        auto gui = Engine::MainClass::GetInstance()->GetGUISystem();
+        if (m_color_att_id != ImTextureID_Invalid) {
+            gui->RemoveTexture(m_color_att_id);
+            m_color_att_id = ImTextureID_Invalid;
         }
-        m_color_att_id = reinterpret_cast<ImTextureID>(ImGui_ImplVulkan_AddTexture(
-            texture.GetSampler(), texture.GetImageView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
-        ));
-        m_texture_size = ImVec2(texture.GetTextureDescription().width, texture.GetTextureDescription().height);
+        m_color_att_id = gui->AddTexture(texture);
+        m_texture_size =
+            ImVec2(1.0f * texture.GetTextureDescription().width, 1.0f * texture.GetTextureDescription().height);
         SDL_LogInfo(
             SDL_LOG_CATEGORY_APPLICATION,
             "[GameWidget::SetDisplayTexture] texture=%p size=(%u,%u) ds=%llu",

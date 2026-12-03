@@ -3,8 +3,9 @@
 #include "Render/Asset/Material/MaterialTemplateAsset.h"
 #include "Render/Pipeline/PipelineRuntimeInfo.h"
 #include "Render/Pipeline/PipelineUtils.hpp"
-#include "Rhi/Device/DebugUtils.h"
 #include "Rhi/Device/DeviceContext.h"
+#include "Rhi/Pipeline/ShaderInterfaceDescription.h"
+#include "Rhi/Pipeline/ShaderModule.h"
 #include "Rhi/Pipeline/ShaderParameterLayout.h"
 #include "Rhi/Resource/DescriptorArena.h"
 
@@ -21,14 +22,14 @@ namespace Engine {
 
         struct PipelineBundle {
             /// Shader modules for the pipeline.
-            std::vector<vk::UniqueShaderModule> shader_modules{};
+            std::vector<Rhi::ShaderModule> shader_modules{};
             /// Reflected pipeline info.
             Rhi::SPLayout reflected{};
 
             /// Descriptor set layout for material descriptors (could be null if no material descriptor is found).
             Rhi::DescriptorSetLayoutRef descriptor_set_layout{};
             /// Material pipeline layout.
-            vk::PipelineLayout pipeline_layout{};
+            Rhi::PipelineLayoutHandle pipeline_layout{};
 
             std::unordered_map<
                 PipelineRuntimeInfo,
@@ -50,27 +51,73 @@ namespace Engine {
             return *pipeline_table[tag].materials[pri];
         }
 
-        void CompileShaderModules(PipelineBundle &b, vk::Device d, std::vector<AssetRef> &shader_refs) {
+        void CompileShaderModules(PipelineBundle &b, const RenderSystem &system, std::vector<AssetRef> &shader_refs) {
             b.reflected.interfaces.clear();
             b.reflected.interface_name_mapping.clear();
 
             b.shader_modules.clear();
-            b.shader_modules.resize(shader_refs.size());
+            b.shader_modules.reserve(shader_refs.size());
 
             for (size_t i = 0; i < shader_refs.size(); i++) {
                 assert(shader_refs[i].IsValid() && "Invalid shader asset.");
 
                 auto shader_asset = shader_refs[i].as<ShaderAsset>();
                 auto code = shader_asset->binary;
+                // The baked description is preferred whenever the asset carries one: it is what a
+                // build with no reflection library has, and reading it here on every backend keeps
+                // the two paths the same one. Reflection remains the fallback for an asset that
+                // predates the description.
+                const std::optional<Engine::Rhi::ShaderInterfaceDescription> description =
+                    shader_asset->interface_description.empty()
+                        ? std::nullopt
+                        : Engine::Rhi::ShaderInterfaceDescription::FromString(shader_asset->interface_description);
+#if defined(ENGINE_RHI_HAS_REFLECTION)
+                // This build can reflect, and reflection is what its pictures were validated
+                // against, so it stays the path here. The description is used where reflection is
+                // not linked - the browser - and the two are compared from there.
                 b.reflected.Merge(Engine::Rhi::SPLayout::Reflect(code, true));
-                vk::ShaderModuleCreateInfo ci{
-                    {}, code.size() * sizeof(uint32_t), reinterpret_cast<const uint32_t *>(code.data())
-                };
-
-                b.shader_modules[i] = d.createShaderModuleUnique(ci);
-                DEBUG_SET_NAME_TEMPLATE(
-                    d, b.shader_modules[i].get(), std::format("Shader Module - {}", shader_asset->m_name)
+#else
+                if (description.has_value()) {
+                    // A shader may legitimately declare no binding at all - the debug
+                    // write-through fragment does - and that is a description of zero bindings,
+                    // not a missing one.
+                    b.reflected.Merge(Engine::Rhi::SPLayout::FromDescription(description.value(), true));
+                } else {
+                    throw std::runtime_error(
+                        "Shader asset '" + shader_asset->m_name
+                        + "' has no interface description, and this build has no reflection library "
+                          "to derive one from."
+                    );
+                }
+#endif
+#if defined(ENGINE_RHI_BACKEND_WEBGPU)
+                // This backend's shader language is WGSL, which the bake wrote next to the
+                // SPIR-V form. The reflection above still describes the same bindings: the
+                // bake renumbers a combined sampler's sampler slot, and this backend expands
+                // one combined binding into the two entries the shader declares.
+                if (shader_asset->wgsl.empty()) {
+                    throw std::runtime_error(
+                        "Shader asset '" + shader_asset->m_name
+                        + "' has no WGSL variant: a WebGPU "
+                          "build stages its built-in shaders in baked form."
+                    );
+                }
+                b.shader_modules.push_back(
+                    Rhi::ShaderModule::Create(
+                        system.GetDeviceInterface(),
+                        std::as_bytes(std::span{shader_asset->wgsl.data(), shader_asset->wgsl.size()}),
+                        std::format("Shader Module - {}", shader_asset->m_name)
+                    )
                 );
+#else
+                b.shader_modules.push_back(
+                    Rhi::ShaderModule::Create(
+                        system.GetDeviceInterface(),
+                        std::as_bytes(std::span{code.data(), code.size()}),
+                        std::format("Shader Module - {}", shader_asset->m_name)
+                    )
+                );
+#endif
             }
         }
 
@@ -81,17 +128,16 @@ namespace Engine {
         void GenerateDescriptorSetAndPipelineLayout(
             PipelineBundle &b,
             RenderSystem &system,
-            vk::Device d,
-            vk::DescriptorSetLayout scene_descriptors,
-            vk::DescriptorSetLayout camera_descriptors,
+            Rhi::DescriptorSetLayoutHandle scene_descriptors,
+            Rhi::DescriptorSetLayoutHandle camera_descriptors,
             const std::string &name
         ) {
             auto desc_bindings = b.reflected.GenerateLayoutBindings(2, true, false);
             if (!desc_bindings.empty()) {
                 unsigned ubo_count{0};
                 for (auto &db : desc_bindings) {
-                    if (db.descriptorType == vk::DescriptorType::eUniformBuffer
-                        || db.descriptorType == vk::DescriptorType::eUniformBufferDynamic) {
+                    if (db.type == Rhi::DescriptorType::UniformBuffer
+                        || db.type == Rhi::DescriptorType::UniformBufferDynamic) {
                         ubo_count++;
                     }
                 }
@@ -104,26 +150,22 @@ namespace Engine {
                 // Resolved once, through the arena: this handle is what the
                 // pipeline layout is built over and what every set for this
                 // material is allocated against.
-                vk::DescriptorSetLayoutCreateInfo dslci{{}, desc_bindings};
-                b.descriptor_set_layout = system.GetDeviceContext().GetDescriptorArena().ResolveLayout(dslci, nullptr);
+                b.descriptor_set_layout =
+                    system.GetDeviceContext().GetDescriptorArena().ResolveLayout(desc_bindings, nullptr);
 
-                std::array<vk::PushConstantRange, 1> push_constants{
-                    RenderSystemState::RendererManager::GetPushConstantRange()
+                const Rhi::PipelineLayoutDescription material_pipeline_description{
+                    {scene_descriptors, camera_descriptors, b.descriptor_set_layout.handle},
+                    {{0, RenderSystemState::RendererManager::GetPushConstantBlockSize(), false}}
                 };
-                std::array<vk::DescriptorSetLayout, 3> set_layouts{
-                    scene_descriptors, camera_descriptors, b.descriptor_set_layout.handle
-                };
-                vk::PipelineLayoutCreateInfo plci{{}, set_layouts, push_constants};
-                b.pipeline_layout = system.GetIRCache().GetPipelineLayout(plci);
+                b.pipeline_layout = system.GetIRCache().GetPipelineLayout(material_pipeline_description);
             } else {
                 SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Material %s pipeline has no material descriptors.", name.c_str());
 
-                std::array<vk::PushConstantRange, 1> push_constants{
-                    RenderSystemState::RendererManager::GetPushConstantRange()
+                const Rhi::PipelineLayoutDescription plain_pipeline_description{
+                    {scene_descriptors, camera_descriptors},
+                    {{0, RenderSystemState::RendererManager::GetPushConstantBlockSize(), false}}
                 };
-                std::array<vk::DescriptorSetLayout, 2> set_layouts{scene_descriptors, camera_descriptors};
-                vk::PipelineLayoutCreateInfo plci{{}, set_layouts, push_constants};
-                b.pipeline_layout = system.GetIRCache().GetPipelineLayout(plci);
+                b.pipeline_layout = system.GetIRCache().GetPipelineLayout(plain_pipeline_description);
             }
         }
 
@@ -139,11 +181,10 @@ namespace Engine {
             auto asset = itr->second.material_template_asset.as<MaterialTemplateAsset>();
 
             if (pipeline_table[tag].shader_modules.empty()) {
-                CompileShaderModules(pipeline_table[tag], system.GetDevice(), asset->properties.shaders.shaders);
+                CompileShaderModules(pipeline_table[tag], system, asset->properties.shaders.shaders);
                 GenerateDescriptorSetAndPipelineLayout(
                     pipeline_table[tag],
                     system,
-                    system.GetDevice(),
                     system.GetSceneDataManager().GetLightDescriptorSetLayout(),
                     system.GetCameraManager().GetDescriptorSetLayout(),
                     asset->name
@@ -151,12 +192,12 @@ namespace Engine {
             }
 
             const auto &b = pipeline_table[tag];
-            std::vector<vk::ShaderModule> shader_modules;
+            std::vector<Rhi::ShaderModuleHandle> shader_modules;
             std::transform(
                 b.shader_modules.begin(),
                 b.shader_modules.end(),
                 std::back_inserter(shader_modules),
-                [](const vk::UniqueShaderModule &usm) { return usm.get(); }
+                [](const Rhi::ShaderModule &sm) { return sm.GetHandle(); }
             );
             pipeline_table[tag].materials[pri] = std::make_unique<MaterialTemplate>(
                 system,

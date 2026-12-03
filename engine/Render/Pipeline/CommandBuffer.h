@@ -4,13 +4,14 @@
 #include "Render/Pipeline/PipelineRuntimeInfo.h"
 #include "Render/RenderSystem/RendererManager.h"
 #include "Render/render_export.h"
+#include "Rhi/Command/CommandEncoder.h"
 #include "Rhi/Device/MemoryAccessTypes.h"
 
 #include <optional>
-#include <vulkan/vulkan.hpp>
 
 // GLM forward declaration.
-#include <fwd.hpp>
+#include <cstdint>
+#include <string>
 
 namespace Engine {
     namespace Rhi {
@@ -69,19 +70,21 @@ namespace Engine {
          * @param frame_in_flight Frame-in-flight index (0..FRAMES_IN_FLIGHT-1),
          *                        used to select the correct per-frame descriptor set.
          */
-        CommandBuffer(RenderSystem &system, vk::CommandBuffer cb, uint32_t frame_in_flight);
+        CommandBuffer(RenderSystem &system, Rhi::CommandEncoder &encoder, uint32_t frame_in_flight);
 
         CommandBuffer(const CommandBuffer &) = delete;
         CommandBuffer(CommandBuffer &&) = default;
         CommandBuffer &operator=(const CommandBuffer &) = delete;
 
         /**
-         * @brief Get the raw Vulkan command buffer handle.
+         * @brief Get the seam's encoder over this recording.
          *
-         * @return The wrapped vk::CommandBuffer (non-owning).
+         * Recording that has moved to the backend-neutral contract takes this
+         * instead of the raw handle: a pass function can record compute work and
+         * synchronization marks through it without naming a backend.
          */
-        vk::CommandBuffer GetCommandBuffer() const noexcept {
-            return cb;
+        Rhi::CommandEncoder &GetEncoder() noexcept {
+            return *m_encoder;
         }
 
         // ── Transfer operations ──────────────────────────────────────────
@@ -161,7 +164,7 @@ namespace Engine {
         void BeginRendering(
             const AttachmentUtils::AttachmentDescription &color,
             const AttachmentUtils::AttachmentDescription &depth,
-            vk::Extent2D extent,
+            Rhi::Extent2D extent,
             const std::string &name = ""
         );
 
@@ -180,7 +183,7 @@ namespace Engine {
         void BeginRendering(
             const std::vector<AttachmentUtils::AttachmentDescription> &colors,
             const AttachmentUtils::AttachmentDescription depth,
-            vk::Extent2D extent,
+            Rhi::Extent2D extent,
             const std::string &name = ""
         );
 
@@ -276,7 +279,7 @@ namespace Engine {
          * @param vpHeight Viewport height in pixels.
          * @param scissor  Scissor rectangle (origin and extent).
          */
-        void SetupViewport(float vpWidth, float vpHeight, vk::Rect2D scissor);
+        void SetupViewport(float vpWidth, float vpHeight, Rhi::Rect2D scissor);
 
         // ── Drawing ──────────────────────────────────────────────────────
 
@@ -351,7 +354,7 @@ namespace Engine {
          * @param extent       Render area extent for viewport and scissor.
          */
         void DrawRenderers(
-            const std::string &tag, const RendererList &renderers, int32_t camera_index, vk::Extent2D extent
+            const std::string &tag, const RendererList &renderers, int32_t camera_index, Rhi::Extent2D extent
         );
 
         // ── Reset ────────────────────────────────────────────────────────
@@ -367,12 +370,22 @@ namespace Engine {
          */
         void Reset() noexcept;
 
-    private:
-        RenderSystem &m_system;          ///< Service locator for all rendering subsystems.
-        vk::CommandBuffer cb;            ///< Raw Vulkan command buffer handle (non-owning).
-        uint32_t m_inflight_frame_index; ///< Current frame-in-flight index for per-frame descriptor set selection.
+        /// @brief The seam handle the backend records through.
 
-        std::optional<std::pair<vk::Pipeline, vk::PipelineLayout>>
+        Rhi::CommandBufferHandle GetHandle() const noexcept {
+            return cb;
+        }
+
+    private:
+        RenderSystem &m_system;      ///< Service locator for all rendering subsystems.
+        Rhi::CommandBufferHandle cb; ///< The seam handle; a backend converts it to its own object.
+        /// @brief Encoder over `cb`, for recording that uses the seam.
+        /// @brief Encoder this buffer records through, owned by whoever opened the
+        /// recording. Two encoders over one command buffer would disagree about the
+        /// state each of them tracks.
+        Rhi::CommandEncoder *m_encoder{nullptr};
+        uint32_t m_inflight_frame_index; ///< Current frame-in-flight index for per-frame descriptor set selection.
+        std::optional<std::pair<Rhi::PipelineHandle, Rhi::PipelineLayoutHandle>>
             m_bound_material_pipeline{}; ///< Cached bound material pipeline + layout to skip redundant binds.
 
         PipelineRuntimeInfoPerRendering m_pripr{}; ///< Current render pass attachment formats for pipeline lookup.

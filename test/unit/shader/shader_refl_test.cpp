@@ -23,7 +23,13 @@ inline std::vector<uint32_t> GetSpirvBinaryFromGLSL(std::filesystem::path p, ESh
     file.close();
 
     std::vector<uint32_t> binary{};
+    // The include tree travels with the sources; a product that ships baked
+    // archives carries neither, so the source directory names both.
+#ifdef NEEDRENAME_SOURCE_BUILTIN_ASSETS
+    Engine::ShaderCompiler compiler{std::filesystem::path{NEEDRENAME_SOURCE_BUILTIN_ASSETS} / "shaders" / "include"};
+#else
     Engine::ShaderCompiler compiler;
+#endif
     compiler.CompileGLSLtoSPV(binary, glsl_code, shaderType);
     return binary;
 }
@@ -31,35 +37,35 @@ inline std::vector<uint32_t> GetSpirvBinaryFromGLSL(std::filesystem::path p, ESh
 inline void PrintLayout(const Engine::Rhi::SPLayout &layout) {
     std::cout << "Interfaces: " << std::endl;
     for (const auto &i : layout.interfaces) {
-        if (auto ptr = dynamic_cast<const Engine::Rhi::SPInterfaceOpaqueImage *>(i.get())) {
+        if (auto image = dynamic_cast<const Engine::Rhi::SPInterfaceOpaqueImage *>(i.get())) {
             std::cout << "\t"
                       << std::format(
                              "{}: Set: {}, Binding: {}, Type: Image (size {}, flags {})",
                              i->name,
                              i->layout_set,
                              i->layout_binding,
-                             ptr->array_size,
-                             static_cast<uint32_t>(ptr->flags)
+                             image->array_size,
+                             static_cast<uint32_t>(image->flags)
                          )
                       << std::endl;
-        } else if (auto ptr = dynamic_cast<const Engine::Rhi::SPInterfaceOpaqueStorageImage *>(i.get())) {
+        } else if (auto storage_image = dynamic_cast<const Engine::Rhi::SPInterfaceOpaqueStorageImage *>(i.get())) {
             std::cout << "\t"
                       << std::format(
                              "{}: Set: {}, Binding: {}, Type: Storage Image (size {})",
                              i->name,
                              i->layout_set,
                              i->layout_binding,
-                             ptr->array_size
+                             storage_image->array_size
                          )
                       << std::endl;
-        } else if (auto ptr = dynamic_cast<const Engine::Rhi::SPInterfaceBuffer *>(i.get())) {
+        } else if (auto buffer = dynamic_cast<const Engine::Rhi::SPInterfaceBuffer *>(i.get())) {
             std::cout << "\t"
                       << std::format(
                              "{}: Set: {}, Binding: {}, Type: {}",
                              i->name,
                              i->layout_set,
                              i->layout_binding,
-                             ptr->type == Engine::Rhi::SPInterfaceBuffer::Type::StorageBuffer ? "SSBO" : "UBO"
+                             buffer->type == Engine::Rhi::SPInterfaceBuffer::Type::StorageBuffer ? "SSBO" : "UBO"
                          )
                       << std::endl;
         } else {
@@ -73,14 +79,13 @@ inline void PrintLayout(const Engine::Rhi::SPLayout &layout) {
 }
 
 inline void PrintDescriptorSetLayoutBindings(
-    const std::unordered_map<uint32_t, std::vector<vk::DescriptorSetLayoutBinding>> &sets
+    const std::unordered_map<uint32_t, Engine::Rhi::DescriptorSetLayout> &sets
 ) {
     for (const auto &kv : sets) {
         std::cout << "Set: " << kv.first << std::endl;
         for (const auto &bd : kv.second) {
-            std::cout << std::format(
-                "\tBinding {}: {} {}(s)", bd.binding, bd.descriptorCount, to_string(bd.descriptorType)
-            ) << std::endl;
+            std::cout << std::format("\tBinding {}: {} {}(s)", bd.binding, bd.count, static_cast<uint32_t>(bd.type))
+                      << std::endl;
         }
     }
 }
@@ -88,8 +93,16 @@ inline void PrintDescriptorSetLayoutBindings(
 int main(int argc, char *argv[]) {
     glslang::InitializeProcess();
 
-    auto p = argc == 1 ? Engine::BuiltinAssetsDir() / "shaders/pbr_base.vert.0.glsl"
-                       : Engine::BuiltinAssetsDir() / "shaders" / argv[1];
+    // This test reflects GLSL sources, which a staged tree that ships baked
+    // archives does not have by design, so the sources are read from the
+    // checkout rather than through the resolved data root.
+#ifdef NEEDRENAME_SOURCE_BUILTIN_ASSETS
+    const std::filesystem::path shaders_dir = std::filesystem::path{NEEDRENAME_SOURCE_BUILTIN_ASSETS} / "shaders";
+#else
+    const std::filesystem::path shaders_dir = Engine::BuiltinAssetsDir() / "shaders";
+#endif
+
+    auto p = argc == 1 ? shaders_dir / "pbr_base.vert.0.glsl" : shaders_dir / argv[1];
 
     // Get SDL logging working.
     SDL_SetLogPriorities(SDL_LOG_PRIORITY_VERBOSE);
@@ -99,9 +112,7 @@ int main(int argc, char *argv[]) {
     std::cout << " - Vertex Shader: " << std::endl;
     PrintLayout(layout1);
 
-    binary = GetSpirvBinaryFromGLSL(
-        Engine::BuiltinAssetsDir() / "shaders/lambertian_cook_torrance.frag.0.glsl", EShLangFragment
-    );
+    binary = GetSpirvBinaryFromGLSL(shaders_dir / "lambertian_cook_torrance.frag.0.glsl", EShLangFragment);
     auto layout = Engine::Rhi::SPLayout::Reflect(binary, true);
     std::cout << " - Fragment Shader: " << std::endl;
     PrintLayout(layout);
@@ -111,7 +122,7 @@ int main(int argc, char *argv[]) {
     PrintLayout(layout);
     PrintDescriptorSetLayoutBindings(layout.GenerateAllLayoutBindings());
 
-    binary = GetSpirvBinaryFromGLSL(Engine::BuiltinAssetsDir() / "shaders/fluid.comp.0.glsl", EShLangCompute);
+    binary = GetSpirvBinaryFromGLSL(shaders_dir / "fluid.comp.0.glsl", EShLangCompute);
     layout = Engine::Rhi::SPLayout::Reflect(binary, false);
     std::cout << " - Compute Shader: " << std::endl;
     PrintLayout(layout);

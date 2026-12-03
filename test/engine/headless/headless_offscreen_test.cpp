@@ -1,7 +1,10 @@
+#include "Rhi/Backend/Vulkan/VulkanHandles.h"
+#include "Rhi/Backend/Vulkan/VulkanStructs.h"
 #include <SDL3/SDL.h>
 #include <cassert>
 #include <filesystem>
 #include <fstream>
+#include <stdexcept>
 
 #include "Asset/AssetManager/AssetManager.h"
 #include "Framework/MainClass.h"
@@ -75,9 +78,13 @@ int main() {
                     CLEAR_COLOR[0] / 255.0f, CLEAR_COLOR[1] / 255.0f, CLEAR_COLOR[2] / 255.0f, CLEAR_COLOR[3] / 255.0f
                 };
                 vk::ImageSubresourceRange range{vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
-                cb.GetCommandBuffer().clearColorImage(
-                    rt->GetImage(), vk::ImageLayout::eTransferDstOptimal, clear_color, range
-                );
+                Rhi::ToVulkanCommandBuffer(cb.GetHandle())
+                    .clearColorImage(
+                        Engine::Rhi::ToVulkanImage(rt->GetImage()),
+                        vk::ImageLayout::eTransferDstOptimal,
+                        clear_color,
+                        range
+                    );
             })
             .Get()
     );
@@ -101,9 +108,13 @@ int main() {
                         rt->GetTextureDescription().depth
                     }
                 }};
-                cb.GetCommandBuffer().copyImageToBuffer(
-                    rt->GetImage(), vk::ImageLayout::eTransferSrcOptimal, readback_raw->GetBuffer(), image_copies
-                );
+                Rhi::ToVulkanCommandBuffer(cb.GetHandle())
+                    .copyImageToBuffer(
+                        Engine::Rhi::ToVulkanImage(rt->GetImage()),
+                        vk::ImageLayout::eTransferSrcOptimal,
+                        Rhi::ToVulkanBuffer(readback_raw->GetBuffer()),
+                        image_copies
+                    );
             })
             .Get()
     );
@@ -122,6 +133,56 @@ int main() {
             continue;
         }
         rsys->GetFrameManager().BeginMainCommandBuffer();
+
+        // A mark inside a pass is refused. The rule exists because the WebGPU
+        // backend has no transitions: a barrier recorded mid-pass has nothing to
+        // move, so the seam states the rule and the Vulkan encoder enforces it
+        // rather than doing something undefined. This is the only place the guard
+        // is exercised, and it runs once.
+        if (frame == 0) {
+            Rhi::RenderPassDescription guard_pass{};
+            guard_pass.area = Rhi::Rect2D{Rhi::Offset2D{0, 0}, Rhi::Extent2D{IMAGE_WIDTH, IMAGE_HEIGHT}};
+            Rhi::ColorAttachmentDescription guard_attachment{};
+            guard_attachment.view = color->GetImageView();
+            guard_attachment.load = Rhi::LoadOperation::DontCare;
+            guard_attachment.store = Rhi::StoreOperation::Store;
+            guard_pass.color_attachments.push_back(guard_attachment);
+
+            auto &encoder = rsys->GetFrameManager().GetMainEncoder();
+
+            // A mark inside the pass is refused.
+            encoder.BeginRenderPass(guard_pass);
+            bool mark_refused = false;
+            try {
+                encoder.Barrier();
+            } catch (const std::logic_error &) {
+                mark_refused = true;
+            }
+            // A dispatch inside the pass is refused too: a pass is graphics work.
+            bool dispatch_refused = false;
+            try {
+                encoder.DispatchCompute(1, 1, 1);
+            } catch (const std::logic_error &) {
+                dispatch_refused = true;
+            }
+            encoder.EndRenderPass();
+
+            // And a draw outside one is refused, for the same reason in reverse.
+            bool draw_refused = false;
+            try {
+                encoder.Draw(3, 1, 0, 0);
+            } catch (const std::logic_error &) {
+                draw_refused = true;
+            }
+
+            if (!mark_refused || !dispatch_refused || !draw_refused) {
+                std::cerr << "Headless offscreen test FAILED: a call was accepted in the wrong scope. "
+                          << "mark=" << mark_refused << " dispatch=" << dispatch_refused << " draw=" << draw_refused
+                          << std::endl;
+                return 1;
+            }
+        }
+
         rg->RecordIntoMainCommandBuffer(*rsys);
         rsys->CompleteFrame(*color, Rhi::MemoryAccessTypeImageBits::TransferRead);
     }

@@ -1,7 +1,11 @@
 #include <Core/FileSystem/DataRoot.h>
 #include <SDL3/SDL.h>
+#if defined(__EMSCRIPTEN__)
+#include <cstdlib>
+#endif
 #include <cassert>
 #include <chrono>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <nlohmann/json.hpp>
@@ -24,6 +28,19 @@
 
 using namespace Engine;
 
+#if defined(__EMSCRIPTEN__)
+namespace {
+    /// Point the data root at where the preloaded tree lands. In a browser there is no directory
+    /// next to the executable to look in, so the resolution cannot succeed by itself.
+    struct DataRootForBrowser {
+        DataRootForBrowser() {
+            setenv("NEEDRENAME_DATA_ROOT", "/", 0);
+        }
+    };
+    const DataRootForBrowser g_data_root_for_browser{};
+} // namespace
+#endif
+
 int RunExample(int argc, char **argv);
 
 int main(int argc, char **argv) {
@@ -43,10 +60,37 @@ int RunExample(int argc, char **argv) {
         max_frame_count = std::atoll(argv[1]);
         if (max_frame_count == 0) return -1;
     }
+    // A diagnostic run may leave part of the frame out, which is how a fault that only one
+    // runtime shows is narrowed down. The browser states these through `Module.arguments`,
+    // because it has no environment to set before the page starts.
+    uint32_t diagnostic_skip = 0;
+    for (int index = 1; index < argc; index++) {
+        const std::string_view argument{argv[index]};
+        if (argument == "--skip-physics") {
+            diagnostic_skip |= static_cast<uint32_t>(MainClass::DiagnosticSkip::Physics);
+        } else if (argument == "--skip-matrices") {
+            diagnostic_skip |= static_cast<uint32_t>(MainClass::DiagnosticSkip::ModelMatrices);
+        } else if (argument == "--skip-passes") {
+            diagnostic_skip |= static_cast<uint32_t>(MainClass::DiagnosticSkip::Passes);
+        } else if (argument == "--skip-shadow-passes") {
+            diagnostic_skip |= static_cast<uint32_t>(MainClass::DiagnosticSkip::ShadowPasses);
+        } else if (argument == "--skip-compute-passes") {
+            diagnostic_skip |= static_cast<uint32_t>(MainClass::DiagnosticSkip::ComputePasses);
+        } else if (argument == "--skip-shadow-draws") {
+            diagnostic_skip |= static_cast<uint32_t>(MainClass::DiagnosticSkip::ShadowDraws);
+        }
+    }
+    if (diagnostic_skip != 0) {
+        MainClass::SetDiagnosticSkip(static_cast<MainClass::DiagnosticSkip>(diagnostic_skip));
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "diagnostic skips: 0x%x", diagnostic_skip);
+    }
 
-    // Runtime scratch: materialise the working project in the current working
-    // directory, never in the source tree or the (read-only) data root.
-    const std::filesystem::path project_path = std::filesystem::path("temp_project");
+    // Runtime scratch: materialise the working project in the platform's temporary
+    // directory, never in the working directory (which may be the product
+    // directory, and must stay exactly what the build assembled) and never in the
+    // read-only data root.
+    const std::filesystem::path project_path =
+        std::filesystem::temp_directory_path() / "needrename_external_resource_project";
     if (std::filesystem::exists(project_path)) std::filesystem::remove_all(project_path);
     std::filesystem::copy(ProjectsDir() / "test_project", project_path, std::filesystem::copy_options::recursive);
 
@@ -98,7 +142,7 @@ int RunExample(int argc, char **argv) {
     transform.SetRotationEuler(glm::vec3{glm::radians(-30.0f), 0.0f, 0.0f});
     camera_go.SetTransform(transform);
     auto &camera_comp = camera_go.AddComponent<CameraComponent>();
-    camera_comp.m_camera->set_aspect_ratio(1.0 * opt.resol_x / opt.resol_y);
+    camera_comp.m_camera->set_aspect_ratio(1.0f * opt.resol_x / opt.resol_y);
     cmc->GetWorldSystem()->SetActiveCamera(camera_comp.GetHandle(), &cmc->GetRenderSystem()->GetCameraManager());
 
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Entering main loop");

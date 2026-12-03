@@ -7,8 +7,7 @@
 #include <tuple>
 
 #include "Rhi/Device/MemoryAccessTypes.h"
-
-#include <vulkan/vulkan.hpp>
+#include "Rhi/RhiTypes.h"
 
 // Suppress warning from std::enable_shared_from_this
 #pragma GCC diagnostic push
@@ -81,7 +80,7 @@ namespace Engine {
          *                       explicitly or Create() throws.
          */
         RenderSystem(
-            std::weak_ptr<SDLWindow> parent_window, Rhi::DeviceContext &device_context, vk::Extent2D extent = {0, 0}
+            std::weak_ptr<SDLWindow> parent_window, Rhi::DeviceContext &device_context, Rhi::Extent2D extent = {0, 0}
         );
 
         RenderSystem(const RenderSystem &) = delete;
@@ -120,6 +119,27 @@ namespace Engine {
         uint32_t StartFrame();
 
         /**
+         * @brief Begin a frame only if its slot is free, and skip it otherwise.
+         *
+         * @return The image index to render to, `k_frame_busy` when the slot is still in flight, or
+         *         `~0u` when the presentation target could not be acquired (out of date, minimized).
+         *
+         * A product frame path uses this rather than `StartFrame`: the slot is polled, so a frame
+         * the GPU has not finished with is skipped and retried instead of blocking the thread that
+         * would present it. The two skip values are distinct because only the out-of-date one may
+         * recreate the presentation target; recreating it for a busy slot reconfigures a surface
+         * that was fine - and on a canvas, clears what it was showing.
+         */
+        uint32_t TryStartFrame();
+
+    private:
+        /// @brief Fetch the frame's camera and light data and upload it into the frame slot.
+        /// @note Both frame entry points do this; doing it in one place is what keeps a skipped
+        /// frame from leaving the next one's uniforms one frame behind.
+        void UploadFrameData();
+
+    public:
+        /**
          * @brief Complete the rendering of the current frame.
          *
          * Ends the main command buffer, records the copy command buffer via
@@ -140,9 +160,7 @@ namespace Engine {
          * @brief Get a handle to the Vulkan logical device that the current Render
          * System runs on.
          *
-         * Shorthand for `GetDeviceInterface().GetDevice()`
          */
-        vk::Device GetDevice() const;
 
         /**
          * @brief Get interfaces to all unique Vulkan low-level objects managed by the

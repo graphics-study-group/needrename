@@ -1,3 +1,6 @@
+#include "Rhi/Backend/Vulkan/VulkanHandles.h"
+#include "Rhi/Backend/Vulkan/VulkanImageUtils.h"
+#include "Rhi/Backend/Vulkan/VulkanStructs.h"
 // GPU buffer retirement under a real frame loop (tasks 2.2, 4.1, 4.2).
 //
 // Drives the engine's actual frame loop headlessly with a live XPBD GPU solver
@@ -53,15 +56,11 @@ namespace {
     }
 
     uint32_t LiveAllocationCount(const Rhi::AllocatorState &allocator) {
-        VmaTotalStatistics stats{};
-        vmaCalculateStatistics(allocator.GetAllocator(), &stats);
-        return stats.total.statistics.allocationCount;
+        return static_cast<uint32_t>(allocator.GetLiveAllocationCount());
     }
 
     VkDeviceSize LiveAllocationBytes(const Rhi::AllocatorState &allocator) {
-        VmaTotalStatistics stats{};
-        vmaCalculateStatistics(allocator.GetAllocator(), &stats);
-        return stats.total.statistics.allocationBytes;
+        return static_cast<VkDeviceSize>(allocator.GetLiveAllocationBytes());
     }
 
     /**
@@ -84,23 +83,25 @@ namespace {
             m_device_interface(&device_interface) {
         }
 
-        vk::Extent2D GetExtent() const override {
-            return extent;
+        Rhi::Extent2D GetExtent() const override {
+            return Rhi::Extent2D{extent.width, extent.height};
         }
-        vk::Format GetColorFormat() const override {
-            return format;
+        Rhi::ImageFormat GetColorFormat() const override {
+            return Rhi::FromVkFormat(format);
         }
         uint32_t GetImageCount() const override {
             return m_image_count;
         }
 
-        uint32_t AcquireNextImage(vk::Device, vk::Semaphore image_ready_semaphore, uint64_t) override {
+        uint32_t AcquireNextImage(Rhi::DeviceHandle, Rhi::SemaphoreHandle image_ready_semaphore, uint64_t) override {
             if (fail_next_acquire) {
                 fail_next_acquire = false;
                 return std::numeric_limits<uint32_t>::max();
             }
             // Fulfil the acquire contract: signal image_ready via an empty submit.
-            vk::SemaphoreSubmitInfo signal_info{image_ready_semaphore, 0, vk::PipelineStageFlagBits2::eAllCommands};
+            vk::SemaphoreSubmitInfo signal_info{
+                Rhi::ToVulkanSemaphore(image_ready_semaphore), 0, vk::PipelineStageFlagBits2::eAllCommands
+            };
             vk::SubmitInfo2 sinfo{};
             sinfo.signalSemaphoreInfoCount = 1;
             sinfo.pSignalSemaphoreInfos = &signal_info;
@@ -108,18 +109,18 @@ namespace {
             return (m_frame_counter++) % m_image_count;
         }
 
-        vk::CommandBuffer PrepareCopy(
-            vk::Device, const RenderTargetTexture &, uint32_t, Rhi::MemoryAccessTypeImageBits
+        Rhi::CommandBufferHandle PrepareCopy(
+            Rhi::DeviceHandle, const RenderTargetTexture &, uint32_t, Rhi::MemoryAccessTypeImageBits
         ) override {
-            return nullptr;
+            return {};
         }
 
-        bool Present(vk::Device, uint32_t, vk::Semaphore) override {
+        bool Present(Rhi::DeviceHandle, uint32_t, Rhi::SemaphoreHandle) override {
             return false;
         }
 
-        void Recreate(vk::Extent2D new_extent) override {
-            extent = new_extent;
+        void Recreate(Rhi::Extent2D new_extent) override {
+            extent = vk::Extent2D{new_extent.width, new_extent.height};
         }
     };
 
@@ -199,6 +200,29 @@ int main() {
         // This test never submits that frame, so the epoch it opened produced no
         // GPU work and is abandoned — the protocol's terminal state for it.
         tracker.AbandonEpoch(frame_epoch);
+
+        // Task 10.1's missing half: an epoch reported by a completion callback has to
+        // terminate without an intervening StartFrame. That is the failure a callback-based
+        // report introduces - it stops firing - and nothing above would notice, because the
+        // assertions there only look at what a frame opens.
+        const Rhi::EpochWatermark callback_epoch = tracker.BeginEpoch();
+        Check(
+            tracker.GetOutstandingEpochCount() == outstanding_before + 1,
+            "an epoch opened for the callback check must be outstanding"
+        );
+        rsys->WaitForIdle();
+        // WaitForIdle is what pumps completion callbacks, so an epoch whose submission has
+        // already finished terminates here. This frame manager has submitted nothing, so the
+        // epoch stays outstanding - the assertion is that the pump does not lose it.
+        Check(
+            tracker.GetOutstandingEpochCount() == outstanding_before + 1,
+            "a pump with no finished submission must not terminate an open epoch"
+        );
+        tracker.AbandonEpoch(callback_epoch);
+        Check(
+            tracker.GetOutstandingEpochCount() == outstanding_before,
+            "the callback check must leave the ledger where it found it"
+        );
         Check(
             tracker.GetOutstandingEpochCount() == outstanding_before,
             "abandoning an epoch that produced no work must terminate it"
@@ -238,12 +262,13 @@ int main() {
             .SetAffinity(RenderGraphPassAffinity::Transfer)
             .SetPassFunction([present_handle](CommandBuffer &cb, const RenderGraph &rg) {
                 auto *target = rg.GetInternalTextureResource(present_handle);
-                cb.GetCommandBuffer().clearColorImage(
-                    target->GetImage(),
-                    vk::ImageLayout::eTransferDstOptimal,
-                    vk::ClearColorValue{0.1f, 0.1f, 0.2f, 1.0f},
-                    vk::ImageSubresourceRange{vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1}
-                );
+                Rhi::ToVulkanCommandBuffer(cb.GetHandle())
+                    .clearColorImage(
+                        Engine::Rhi::ToVulkanImage(target->GetImage()),
+                        vk::ImageLayout::eTransferDstOptimal,
+                        vk::ClearColorValue{0.1f, 0.1f, 0.2f, 1.0f},
+                        vk::ImageSubresourceRange{vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1}
+                    );
             })
             .Get()
     );
@@ -277,13 +302,13 @@ int main() {
                 continue;
             }
             auto cb = rsys->GetFrameManager().BeginMainCommandBuffer();
-            physics.GPUStep(cb.GetCommandBuffer());
+            physics.GPUStep(cb.GetEncoder());
             // Model matrix production is a separate, caller-invoked entry point
             // now, so exercise it here too: it must be safe against the same
             // in-flight frames and geometry changes as the step.
             auto &scene_data = rsys->GetSceneDataManager();
             scene_data.EnsureModelMatricesCapacity(scene.GetGpuBuffers().rigid_body_slot_count);
-            physics.GPUCalcModelMatrices(scene, cb.GetCommandBuffer(), scene_data.GetModelMatricesBuffer());
+            physics.GPUCalcModelMatrices(scene, cb.GetEncoder(), scene_data.GetModelMatricesBuffer());
             present_graph->RecordIntoMainCommandBuffer(*rsys);
             rsys->CompleteFrame(*present_texture, Rhi::MemoryAccessTypeImageBits::TransferWrite);
             parked_samples.push_back(tracker.GetParkedResourceCount());

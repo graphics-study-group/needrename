@@ -2,8 +2,10 @@
 #include <SDL3/SDL.h>
 #include <cassert>
 #include <chrono>
+#include <cstring>
 #include <fstream>
 #include <numbers>
+#include <vector>
 
 #include "Asset/AssetDatabase/FileSystemDatabase.h"
 #include "Asset/AssetManager/AssetManager.h"
@@ -177,6 +179,16 @@ int main(int argc, char **argv) {
         {}
     );
 
+    // Read the rendered skybox back so the test can assert that something was
+    // drawn. This is the only material in the suite with no blend configuration
+    // at all, which is the case a zero colour write mask silently blanked.
+    auto readback_buffer = Rhi::DeviceBuffer::CreateUnique(
+        rsys->GetAllocatorState(),
+        Engine::Rhi::BufferType{Engine::Rhi::BufferTypeBits::ReadbackFromDevice},
+        800u * 800u * 4u
+    );
+    auto *readback_raw = readback_buffer.get();
+
     rgb.AddPass(
         RenderGraphPassBuilder{*rsys}
             .SetName("Main")
@@ -200,6 +212,21 @@ int main(int argc, char **argv) {
             .WrapRenderPass()
             .Get()
     );
+
+    const auto skybox_readback = rgb.ImportExternalResource(*readback_buffer);
+    rgb.AddPass(
+        RenderGraphPassBuilder{*rsys}
+            .SetName("Skybox Readback")
+            .UseImage(crt, Rhi::MemoryAccessTypeImageBits::TransferRead)
+            .UseBuffer(skybox_readback, {Rhi::MemoryAccessTypeBufferBits::TransferWrite})
+            .SetAffinity(RenderGraphPassAffinity::Transfer)
+            .SetPassFunction([crt, readback_raw](CommandBuffer &cb, const RenderGraph &rg) {
+                auto rt = rg.GetInternalTextureResource(crt);
+                cb.RecordCopyImageToBuffer(*rt, *readback_raw, Rhi::MemoryAccessTypeImageBits::ColorAttachmentWrite);
+            })
+            .Get()
+    );
+
     auto rg = rgb.BuildRenderGraph();
 
     bool quited{false};
@@ -265,5 +292,153 @@ int main(int argc, char **argv) {
 
     rsys->WaitForIdle();
 
+    // The skybox is an environment, so a frame that rendered it is never
+    // uniformly black. A zero colour write mask produces exactly that, and every
+    // other windowed test would still pass.
+    const auto *pixels = reinterpret_cast<const uint8_t *>(readback_buffer->GetVMAddress());
+    size_t non_black = 0;
+    for (size_t i = 0; i < 800u * 800u; i++) {
+        const uint8_t r = pixels[i * 4 + 0];
+        const uint8_t g = pixels[i * 4 + 1];
+        const uint8_t b = pixels[i * 4 + 2];
+        if (r != 0 || g != 0 || b != 0) {
+            non_black++;
+        }
+    }
+
+    // A whole-frame dump on request, so a run of this test on one backend can be looked at
+    // beside another rather than described.
+    if (const char *dump_path = SDL_getenv("SKYBOX_DUMP"); dump_path != nullptr && dump_path[0] != '\0') {
+        std::ofstream file(dump_path, std::ios::binary);
+        const uint32_t row_bytes = 800u * 3u;
+        const uint32_t padding = (4u - (row_bytes % 4u)) % 4u;
+        const uint32_t image_bytes = (row_bytes + padding) * 800u;
+        const uint32_t file_size = 54u + image_bytes;
+        const auto byte_at = [](uint32_t value, int shift) { return static_cast<uint8_t>((value >> shift) & 0xFFu); };
+        const uint8_t header[54] = {
+            'B',
+            'M',
+            byte_at(file_size, 0),
+            byte_at(file_size, 8),
+            byte_at(file_size, 16),
+            byte_at(file_size, 24),
+            0,
+            0,
+            0,
+            0,
+            54,
+            0,
+            0,
+            0,
+            40,
+            0,
+            0,
+            0,
+            byte_at(800u, 0),
+            byte_at(800u, 8),
+            byte_at(800u, 16),
+            byte_at(800u, 24),
+            byte_at(800u, 0),
+            byte_at(800u, 8),
+            byte_at(800u, 16),
+            byte_at(800u, 24),
+            1,
+            0,
+            24,
+            0,
+            0,
+            0,
+            0,
+            0,
+            byte_at(image_bytes, 0),
+            byte_at(image_bytes, 8),
+            byte_at(image_bytes, 16),
+            byte_at(image_bytes, 24),
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+        };
+        file.write(reinterpret_cast<const char *>(header), sizeof(header));
+        for (uint32_t y = 0; y < 800u; y++) {
+            const uint32_t source_row = 799u - y;
+            for (uint32_t x = 0; x < 800u; x++) {
+                const size_t at = (static_cast<size_t>(source_row) * 800u + x) * 4u;
+                const char bgr[3] = {
+                    static_cast<char>(pixels[at + 2]),
+                    static_cast<char>(pixels[at + 1]),
+                    static_cast<char>(pixels[at + 0])
+                };
+                file.write(bgr, 3);
+            }
+            for (uint32_t pad = 0; pad < padding; pad++) {
+                file.put('\0');
+            }
+        }
+        std::cout << "Skybox dump written to " << dump_path << std::endl;
+    }
+
+    if (non_black == 0) {
+        std::cerr << "Skybox test FAILED: the rendered frame is entirely black, so "
+                     "the skybox pipeline wrote no colour."
+                  << std::endl;
+        return 1;
+    }
+
+    // The cross-backend check: the same scene, the same camera, the same shaders, so the frame one
+    // backend produces is the frame the other does. The golden file is committed, produced by the
+    // Vulkan build, and this build is asked to reproduce it byte for byte.
+    if (const char *golden_path = SDL_getenv("SKYBOX_GOLDEN"); golden_path != nullptr && golden_path[0] != '\0') {
+        std::ifstream golden_file(golden_path, std::ios::binary);
+        if (!golden_file.is_open()) {
+            std::cerr << "Skybox test FAILED: the golden frame '" << golden_path << "' could not be opened."
+                      << std::endl;
+            return 1;
+        }
+        std::vector<std::byte> golden{};
+        {
+            const std::vector<char> bytes{
+                (std::istreambuf_iterator<char>(golden_file)), std::istreambuf_iterator<char>()
+            };
+            golden.resize(bytes.size());
+            std::memcpy(golden.data(), bytes.data(), bytes.size());
+        }
+        const std::byte *frame = reinterpret_cast<const std::byte *>(pixels);
+        const size_t frame_bytes = 800u * 800u * 4u;
+        if (golden.size() != frame_bytes) {
+            std::cerr << "Skybox test FAILED: the golden frame is " << golden.size() << " bytes, the frame is "
+                      << frame_bytes << '.' << std::endl;
+            return 1;
+        }
+
+        size_t differing = 0;
+        size_t first_difference = 0;
+        for (size_t index = 0; index < frame_bytes; index++) {
+            if (golden[index] != frame[index]) {
+                if (differing == 0) {
+                    first_difference = index;
+                }
+                differing++;
+            }
+        }
+        if (differing != 0) {
+            const size_t pixel = first_difference / 4u;
+            std::cerr << "Skybox test FAILED: " << differing << " of " << frame_bytes
+                      << " bytes differ from the golden frame; the first is pixel (" << (pixel % 800u) << ", "
+                      << (pixel / 800u) << ")." << std::endl;
+            return 1;
+        }
+        std::cout << "Skybox frame matches the golden frame byte for byte." << std::endl;
+    }
+
+    std::cout << "Skybox test PASSED: " << non_black << " of 640000 pixels are not black." << std::endl;
     return 0;
 }

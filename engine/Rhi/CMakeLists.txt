@@ -1,29 +1,74 @@
-file(GLOB_RECURSE SOURCE "./*.cpp")
-file(GLOB_RECURSE RHI_HEADERS "./*.h")
-
-add_library(EngineDepVulkanExport INTERFACE)
-target_link_libraries(EngineDepVulkanExport INTERFACE Vulkan::Vulkan vma glslang)
-target_compile_definitions(EngineDepVulkanExport INTERFACE VULKAN_HPP_DISPATCH_LOADER_DYNAMIC=1)
+# Only the selected backend is compiled. Everything outside Backend/ is
+# shared, and the reflection pass below covers only the public headers.
+file(GLOB_RECURSE RHI_ALL_SOURCES "./*.cpp")
+file(GLOB_RECURSE RHI_ALL_HEADERS "./*.h")
+set(SOURCE "")
+set(RHI_HEADERS "")
+foreach(_src IN LISTS RHI_ALL_SOURCES)
+    if (ENGINE_RHI_BACKEND_VULKAN AND _src MATCHES "/Backend/WebGPU/")
+        continue()
+    endif()
+    if (ENGINE_RHI_BACKEND_WEBGPU AND _src MATCHES "/Backend/Vulkan/")
+        continue()
+    endif()
+    # SPLayout's two implementations are the one place where what this build contains,
+    # rather than which backend it targets, decides: the Vulkan backend reflects SPIR-V
+    # modules at runtime, the WebGPU backend never does (its interface descriptions are
+    # baked at build time by the native tooling), so a WebGPU runtime always builds the
+    # unavailable stub. The tooling's copy of the real unit lives in EngineShaderTooling.
+    if (_src MATCHES "Pipeline/SpirvShaderParameterLayout\\.cpp" AND NOT ENGINE_RHI_BACKEND_VULKAN)
+        continue()
+    endif()
+    if (_src MATCHES "ShaderParameterLayoutUnavailable\\.cpp" AND ENGINE_RHI_BACKEND_VULKAN)
+        continue()
+    endif()
+    list(APPEND SOURCE "${_src}")
+endforeach()
+foreach(_hdr IN LISTS RHI_ALL_HEADERS)
+    if (_hdr MATCHES "/Backend/")
+        continue()
+    endif()
+    list(APPEND RHI_HEADERS "${_hdr}")
+endforeach()
 
 # EngineRhi is the engine's generic GPU infrastructure layer, built as its own DLL
-add_library(EngineRhi SHARED ${SOURCE})
+add_library(EngineRhi ${SOURCE})
+
+# Whether this build can reflect a module at runtime is decided by which of SPLayout's two
+# implementations it contains: the Vulkan backend's unit reflects, the WebGPU runtime's stub
+# does not - a WebGPU build reflects only at build time, inside the shader tooling.
+if (ENGINE_RHI_BACKEND_VULKAN)
+    target_compile_definitions(EngineRhi PUBLIC ENGINE_RHI_HAS_REFLECTION=1)
+endif()
 target_link_libraries(EngineRhi
     PUBLIC
     EngineLibHeaderInterface
     EngineDepSdl
-    EngineDepVulkanExport
     AnnoRefl
 )
-target_link_libraries(EngineRhi
-    PRIVATE
-    spirv-cross-cpp
-)
 
-# export VULKAN_HPP_DEFAULT_DISPATCH_LOADER_DYNAMIC_STORAGE
-if (WIN32 AND (NOT MSVC))
-    target_compile_definitions(EngineRhi PRIVATE "VULKAN_HPP_STORAGE_API=__declspec(dllexport)")
+if (ENGINE_RHI_BACKEND_VULKAN)
+    target_link_libraries(EngineRhi
+        PUBLIC
+        EngineDepVulkanExport
+    )
+    target_link_libraries(EngineRhi
+        PRIVATE
+        spirv-cross-cpp
+    )
+
+    # export VULKAN_HPP_DEFAULT_DISPATCH_LOADER_DYNAMIC_STORAGE
+    if (WIN32 AND (NOT MSVC))
+        target_compile_definitions(EngineRhi PRIVATE "VULKAN_HPP_STORAGE_API=__declspec(dllexport)")
+    else()
+        target_compile_definitions(EngineRhi PRIVATE VULKAN_HPP_STORAGE_SHARED=1 VULKAN_HPP_STORAGE_SHARED_EXPORT=1)
+    endif()
 else()
-    target_compile_definitions(EngineRhi PRIVATE VULKAN_HPP_STORAGE_SHARED=1 VULKAN_HPP_STORAGE_SHARED_EXPORT=1)
+    # The WebGPU backend reaches the standard WebGPU C interface only. It has no
+    # Vulkan SDK, VMA, glslang or SPIRV-Cross dependency, and reflects nothing at
+    # runtime: the shader interface description is baked alongside the WGSL by the
+    # native tooling, which carries its own copy of the reflection unit.
+    target_link_libraries(EngineRhi PUBLIC EngineDepWebgpu)
 endif()
 target_compile_definitions(EngineRhi PRIVATE RHI_DLL_EXPORTS)
 
@@ -42,3 +87,5 @@ add_reflection_parser(
 )
 add_dependencies(EngineRhi meta_rhi)
 target_link_libraries(EngineRhi PRIVATE meta_rhi)
+
+

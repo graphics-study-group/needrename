@@ -2,6 +2,8 @@
 #define ENGINE_RHI_SHADERPARAMETERLAYOUT_INCLUDED
 
 #include "Rhi/Pipeline/ShaderInterface.h"
+#include "Rhi/Pipeline/ShaderInterfaceDescription.h"
+#include "Rhi/RhiTypes.h"
 #include "Rhi/rhi_export.h"
 
 #include <memory>
@@ -65,14 +67,14 @@ namespace Engine::Rhi {
          * @return an unordered map from descriptor set index to its
          * corresponding binding.
          */
-        std::unordered_map<uint32_t, std::vector<vk::DescriptorSetLayoutBinding>> GenerateAllLayoutBindings() const;
+        std::unordered_map<uint32_t, DescriptorSetLayout> GenerateAllLayoutBindings() const;
 
         /**
          * @brief Generate descriptor set layout binding for a given set.
          *
          * These bindings are sorted by binding numbers.
          */
-        std::vector<vk::DescriptorSetLayoutBinding> GenerateLayoutBindings(
+        DescriptorSetLayout GenerateLayoutBindings(
             uint32_t set, bool enforce_dynamic_uniform_buffer = false, bool enforce_dynamic_storage_buffer = false
         ) const;
 
@@ -92,6 +94,21 @@ namespace Engine::Rhi {
          * is lower than 2. Useful when processing material shaders.
          */
         static SPLayout Reflect(const std::vector<uint32_t> &spirv_code, bool filter_out_low_descriptors = true);
+
+        /**
+         * @brief Acquire a SPLayout from a baked interface description.
+         *
+         * A runtime with no reflection library cannot read a module, so the table it would have
+         * derived comes from the bake: the bindings a set declares, and for a uniform block the
+         * offset of every variable a caller may place into it. The result is the same shape
+         * @ref Reflect produces, so the code that consumes a layout does not care which one it got.
+         *
+         * @param description The description the bake wrote for this module.
+         * @param filter_out_low_descriptors Ignore descriptors whose set is lower than 2.
+         */
+        static SPLayout FromDescription(
+            const ShaderInterfaceDescription &description, bool filter_out_low_descriptors = true
+        );
     };
 } // namespace Engine::Rhi
 

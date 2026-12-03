@@ -36,4 +36,26 @@ void scatter_slot(uint slot, uint capacity, vec3 lin_delta, vec3 ang_delta) {
     values.v[kChanFlag * capacity + slot] = 1.0f;
 }
 
+// Zero every channel of one entry slot, including the contribution flag.
+//
+// An accumulate invocation calls this for both slots it owns before any
+// contact-specific guard can return, so a contact (or side) that applies nothing
+// leaves an inert zero record behind.  No separate clear dispatch exists: the
+// slots below the published entry count are exactly the ones an invocation owns,
+// and a slot at or beyond it is never read by the reduction.
+//
+// Only the seven scratch channels are touched.  The per-contact lagrange and
+// friction multipliers live in their own record and keep their substep lifetime.
+void zero_slot(uint slot, uint capacity) {
+    if (slot >= capacity) return;
+
+    values.v[kChanLinX * capacity + slot] = 0.0f;
+    values.v[kChanLinY * capacity + slot] = 0.0f;
+    values.v[kChanLinZ * capacity + slot] = 0.0f;
+    values.v[kChanAngX * capacity + slot] = 0.0f;
+    values.v[kChanAngY * capacity + slot] = 0.0f;
+    values.v[kChanAngZ * capacity + slot] = 0.0f;
+    values.v[kChanFlag * capacity + slot] = 0.0f;
+}
+
 #endif // XPBD_SCATTER_GLSL

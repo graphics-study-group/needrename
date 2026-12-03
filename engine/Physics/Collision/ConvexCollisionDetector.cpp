@@ -1,7 +1,5 @@
 #include "ConvexCollisionDetector.h"
 
-#include <vulkan/vulkan.hpp>
-
 #include <Physics/Collision/SpatialHashBroadDetector.h>
 #include <Physics/PhysicsDispatch.h>
 #include <Physics/PhysicsScene.h>
@@ -49,9 +47,8 @@ namespace Engine {
         Rhi::ComputeKernel *detect_kernel = nullptr;
 
         std::unique_ptr<Rhi::ComputeBuffer> gpu_collision_ids{};
-        std::unique_ptr<Rhi::ComputeBuffer> gpu_collision_normals{};
-        std::unique_ptr<Rhi::ComputeBuffer> gpu_contact_point_a{};
-        std::unique_ptr<Rhi::ComputeBuffer> gpu_contact_point_b{};
+        /// One record per contact: { normal, point a, point b }, written whole by the kernel.
+        std::unique_ptr<Rhi::ComputeBuffer> gpu_contact_geometry{};
         /// @brief The number of collision points returned in the result array. Never exceed the capacity
         std::unique_ptr<Rhi::ComputeBuffer> gpu_collision_count{};
         /// @brief The actual number of detected collision points may exceed the capacity.
@@ -76,9 +73,8 @@ namespace Engine {
             const size_t result_entries = std::max<uint32_t>(1u, contact_capacity);
 
             EnsureBuffer(gpu_collision_ids, result_entries * sizeof(glm::uvec2), "CollisionIds");
-            EnsureBuffer(gpu_collision_normals, result_entries * sizeof(glm::vec4), "CollisionNormals");
-            EnsureBuffer(gpu_contact_point_a, result_entries * sizeof(glm::vec4), "ContactPointA");
-            EnsureBuffer(gpu_contact_point_b, result_entries * sizeof(glm::vec4), "ContactPointB");
+            // Three vec4 per contact, contiguous: the record the accumulators read whole.
+            EnsureBuffer(gpu_contact_geometry, result_entries * 3u * sizeof(glm::vec4), "ContactGeometry");
             EnsureBuffer(gpu_collision_count, sizeof(uint32_t), "CollisionCount");
             EnsureBuffer(gpu_contact_cursor, sizeof(uint32_t), "ContactCursor");
         }
@@ -131,15 +127,13 @@ namespace Engine {
     CollisionResultBuffers ConvexCollisionDetector::GetResultBuffers() const noexcept {
         CollisionResultBuffers result;
         result.collision_ids = m_impl->gpu_collision_ids.get();
-        result.collision_normals = m_impl->gpu_collision_normals.get();
-        result.contact_point_a = m_impl->gpu_contact_point_a.get();
-        result.contact_point_b = m_impl->gpu_contact_point_b.get();
+        result.contact_geometry = m_impl->gpu_contact_geometry.get();
         result.collision_count = m_impl->gpu_collision_count.get();
         result.contact_capacity = m_impl->contact_capacity;
         return result;
     }
 
-    void ConvexCollisionDetector::Record(vk::CommandBuffer cb) {
+    void ConvexCollisionDetector::Record(Rhi::CommandEncoder &encoder) {
         assert(m_impl->bound_scene != nullptr && "BindToScene must be called before Record");
 
         // Prepare for the pair capacity the broad-phase detector currently reports.
@@ -171,19 +165,19 @@ namespace Engine {
             return;
         }
 
-        DispatchBarrier(cb);
+        DispatchBarrier(encoder);
 
         // Every kernel was acquired during preparation above: recording creates no pipeline.
-        m_impl->clear_kernel->Dispatch(cb, {{"Target", *m_impl->gpu_collision_count}}, 1, 1, 1, 1u);
-        m_impl->clear_kernel->Dispatch(cb, {{"Target", *m_impl->gpu_contact_cursor}}, 1, 1, 1, 1u);
+        m_impl->clear_kernel->Dispatch(encoder, {{"Target", *m_impl->gpu_collision_count}}, 1, 1, 1, 1u);
+        m_impl->clear_kernel->Dispatch(encoder, {{"Target", *m_impl->gpu_contact_cursor}}, 1, 1, 1, 1u);
 
-        DispatchBarrier(cb);
+        DispatchBarrier(encoder);
 
         const DetectPushParams params{m_impl->contact_margin, m_impl->shape_slot_count, m_impl->contact_capacity};
 
         const uint32_t detect_wg = std::max(1u, (m_impl->max_input_collision_pairs + 63u) / 64u);
         m_impl->detect_kernel->Dispatch(
-            cb,
+            encoder,
             {{"ShapeAlive", *gpu.shape_alive},
              {"ShapeType", *gpu.shape_type},
              {"ShapeFeature", *gpu.shape_feature},
@@ -192,9 +186,7 @@ namespace Engine {
              {"CollisionPairs", *m_impl->pair_buffer},
              {"PairCount", *m_impl->pair_count_buffer},
              {"CollisionIds", *m_impl->gpu_collision_ids},
-             {"CollisionNormals", *m_impl->gpu_collision_normals},
-             {"ContactPointA", *m_impl->gpu_contact_point_a},
-             {"ContactPointB", *m_impl->gpu_contact_point_b},
+             {"ContactGeometries", *m_impl->gpu_contact_geometry},
              {"CollisionCount", *m_impl->gpu_collision_count},
              {"ContactCursor", *m_impl->gpu_contact_cursor}},
             detect_wg,

@@ -1,11 +1,11 @@
 #include "PhysicsSystem.h"
 
 #include <SDL3/SDL.h>
-#include <vulkan/vulkan.hpp>
 
 #include "PhysicsScene.h"
 #include "Solver/ISolver.h"
 #include <Rhi/Buffer/ComputeBuffer.h>
+#include <Rhi/Command/CommandEncoder.h>
 
 namespace Engine {
     namespace {
@@ -22,10 +22,15 @@ namespace Engine {
          * values are deferred to the next step that actually integrates, matching
          * the write-lifetime contract of the body-write API.
          *
-         * @param scene Physics scene whose step just ran.
-         * @param cb    Command buffer the step was recorded to.
+         * The clear is a transfer, and `FillBuffer` is where the seam records the
+         * dependencies it needs: the solver's compute reads of these buffers are
+         * ordered before the fill, and the fill before the next step's compute
+         * reads. Nothing here has to name a stage or an access.
+         *
+         * @param scene   Physics scene whose step just ran.
+         * @param encoder Encoder the step was recorded to.
          */
-        void RecordExternalWrenchConsumption(PhysicsScene &scene, vk::CommandBuffer cb) {
+        void RecordExternalWrenchConsumption(PhysicsScene &scene, Rhi::CommandEncoder &encoder) {
             if (!scene.IsSimulationEnabled()) {
                 return;
             }
@@ -33,33 +38,14 @@ namespace Engine {
             if (gpu.rigid_body_external_force == nullptr || gpu.rigid_body_external_torque == nullptr) {
                 return;
             }
-            const vk::DeviceSize force_bytes = gpu.rigid_body_external_force->GetSize();
-            const vk::DeviceSize torque_bytes = gpu.rigid_body_external_torque->GetSize();
+            const uint64_t force_bytes = gpu.rigid_body_external_force->GetSize();
+            const uint64_t torque_bytes = gpu.rigid_body_external_torque->GetSize();
             if (force_bytes == 0u || torque_bytes == 0u) {
                 return;
             }
 
-            // The step's compute passes read these buffers; the fills overwrite
-            // them, so the reads must complete first.
-            const vk::MemoryBarrier2 before_fill{
-                vk::PipelineStageFlagBits2::eComputeShader,
-                vk::AccessFlagBits2::eShaderStorageRead,
-                vk::PipelineStageFlagBits2::eTransfer,
-                vk::AccessFlagBits2::eTransferWrite
-            };
-            cb.pipelineBarrier2(vk::DependencyInfo{{}, {before_fill}, {}, {}});
-
-            cb.fillBuffer(gpu.rigid_body_external_force->GetBuffer(), 0u, force_bytes, 0u);
-            cb.fillBuffer(gpu.rigid_body_external_torque->GetBuffer(), 0u, torque_bytes, 0u);
-
-            // Make the cleared values visible to the next step's compute passes.
-            const vk::MemoryBarrier2 after_fill{
-                vk::PipelineStageFlagBits2::eTransfer,
-                vk::AccessFlagBits2::eTransferWrite,
-                vk::PipelineStageFlagBits2::eComputeShader,
-                vk::AccessFlagBits2::eShaderStorageRead | vk::AccessFlagBits2::eShaderStorageWrite
-            };
-            cb.pipelineBarrier2(vk::DependencyInfo{{}, {after_fill}, {}, {}});
+            encoder.FillBuffer(gpu.rigid_body_external_force->GetBuffer(), 0u, force_bytes, 0u);
+            encoder.FillBuffer(gpu.rigid_body_external_torque->GetBuffer(), 0u, torque_bytes, 0u);
         }
     } // namespace
 
@@ -116,26 +102,28 @@ namespace Engine {
         m_solvers_per_scene[scene_id].push_back(std::move(solver));
     }
 
-    void PhysicsSystem::GPUStep(vk::CommandBuffer cb) {
+    void PhysicsSystem::GPUStep(Rhi::CommandEncoder &encoder) {
         for (auto &[scene_id, scene] : m_scene_map) {
             auto iter = m_solvers_per_scene.find(scene_id);
             if (iter == m_solvers_per_scene.end()) {
                 continue;
             }
             for (auto &solver : iter->second) {
-                solver->GPUStep(cb);
+                solver->GPUStep(encoder);
             }
-            RecordExternalWrenchConsumption(*scene, cb);
+            RecordExternalWrenchConsumption(*scene, encoder);
         }
     }
 
-    void PhysicsSystem::GPUCalcModelMatrices(PhysicsScene &scene, vk::CommandBuffer cb, Rhi::ComputeBuffer &target) {
+    void PhysicsSystem::GPUCalcModelMatrices(
+        PhysicsScene &scene, Rhi::CommandEncoder &encoder, Rhi::ComputeBuffer &target
+    ) {
         auto iter = m_solvers_per_scene.find(scene.GetSceneID());
         if (iter == m_solvers_per_scene.end()) {
             return;
         }
         for (auto &solver : iter->second) {
-            solver->GPUCalcModelMatrices(cb, target);
+            solver->GPUCalcModelMatrices(encoder, target);
         }
     }
 

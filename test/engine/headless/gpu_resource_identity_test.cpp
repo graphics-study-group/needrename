@@ -1,3 +1,5 @@
+#include "Rhi/Backend/Vulkan/VulkanHandles.h"
+#include "Rhi/Backend/Vulkan/VulkanStructs.h"
 // gpu_resource_identity_test — churn descriptor-bound resources the way a
 // scene or a physics workload does: create, bind, dispatch, destroy, create
 // again.
@@ -66,16 +68,18 @@ namespace {
 
     vk::CommandBuffer BeginCommandBuffer(RenderSystem &rsys) {
         const auto &queues = rsys.GetDeviceInterface().GetQueueInfo();
-        auto cb = rsys.GetDevice().allocateCommandBuffers(
-            vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
-        )[0];
+        auto cb = ToVulkanDevice(rsys.GetDeviceInterface().GetDevice())
+                      .allocateCommandBuffers(
+                          vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
+                      )[0];
+        Rhi::CommandEncoder record_encoder{Rhi::FromVulkan(cb)};
         cb.begin(vk::CommandBufferBeginInfo{});
         return cb;
     }
 
     template <typename T>
     bool Same(const T &lhs, const T &rhs) {
-        return static_cast<typename T::CType>(lhs) == static_cast<typename T::CType>(rhs);
+        return lhs.GetValue() == rhs.GetValue();
     }
 
     // ── Buffer churn: a real CompactUnique pass over freshly created buffers ─
@@ -104,7 +108,8 @@ namespace {
         CompactUnique compact{rsys.GetDeviceContext()};
 
         auto cb = BeginCommandBuffer(rsys);
-        compact.Record(cb, *keys_buf, *count_buf, *elem_count_buf, capacity);
+        Rhi::CommandEncoder record_encoder{Rhi::FromVulkan(cb)};
+        compact.Record(record_encoder, *keys_buf, *count_buf, *elem_count_buf, capacity);
         cb.end();
         Submit(rsys, cb);
 
@@ -169,15 +174,12 @@ int main() try {
     // and destroys it straight after, so the next round's texture is the kind of
     // resource that can inherit a recycled view handle.
     constexpr int TEXTURE_ROUNDS = 24;
-    const vk::DescriptorSetLayoutBinding IMAGE_BINDING{
-        0, vk::DescriptorType::eCombinedImageSampler, 1, vk::ShaderStageFlagBits::eCompute
-    };
-    const auto image_layout =
-        arena.ResolveLayout(vk::DescriptorSetLayoutCreateInfo{{}, {IMAGE_BINDING}}, "Churn image layout");
+    const Rhi::DescriptorBinding IMAGE_BINDING{0, Rhi::DescriptorType::CombinedImageSampler, 1};
+    const auto image_layout = arena.ResolveLayout(Rhi::DescriptorSetLayout{IMAGE_BINDING}, "Churn image layout");
 
     std::unordered_set<uint64_t> seen_view_handles{};
     size_t recycled_view_handles = 0u;
-    vk::DescriptorSet previous_set{};
+    Rhi::DescriptorSetHandle previous_set{};
     bool have_previous_set = false;
     for (int round = 0; round < TEXTURE_ROUNDS; round++) {
         auto texture = ImageTexture::CreateUnique(
@@ -198,14 +200,15 @@ int main() try {
 
         const std::array<ResolvedBinding, 1> content{ResolvedBinding{
             .binding = 0,
-            .type = vk::DescriptorType::eCombinedImageSampler,
+            .type = Rhi::DescriptorType::CombinedImageSampler,
             .image_view = texture->GetViewRef(TextureSubresourceRange::GetFullRange()),
             .sampler = texture->GetSamplerRef(),
-            .image_layout = vk::ImageLayout::eReadOnlyOptimal
+            .image_layout = Rhi::ResourceState::ShaderReadOnly
         }};
 
-        const auto view_value =
-            static_cast<uint64_t>(reinterpret_cast<uintptr_t>(static_cast<VkImageView>(content[0].image_view.handle)));
+        const auto view_value = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(
+            static_cast<VkImageView>(Engine::Rhi::ToVulkanImageView(content[0].image_view.handle))
+        ));
         if (!seen_view_handles.insert(view_value).second) recycled_view_handles++;
 
         const size_t minted_before = arena.GetMintedSetCount();
@@ -234,8 +237,9 @@ int main() try {
         // likely candidates for a recycled `VkBuffer` value.
         for (int i = 0; i < 32; i++) {
             auto buf = MakeHostBuffer(*rsys, 256, "Recycle probe");
-            const auto value =
-                static_cast<uint64_t>(reinterpret_cast<uintptr_t>(static_cast<VkBuffer>(buf->GetBuffer())));
+            const auto value = static_cast<uint64_t>(
+                reinterpret_cast<uintptr_t>(static_cast<VkBuffer>(Rhi::ToVulkanBuffer(buf->GetBuffer())))
+            );
             if (!seen_buffer_handles.insert(value).second) recycled_buffer_handles++;
         }
     }

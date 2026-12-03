@@ -6,10 +6,10 @@
 #include "Rhi/rhi_export.h"
 
 // GLM forward declarations.
-#include <fwd.hpp>
-#include <vulkan/vulkan.hpp>
 
+#include <glm.hpp>
 #include <memory>
+#include <string>
 
 namespace Engine::Rhi {
 
@@ -97,7 +97,7 @@ namespace Engine::Rhi {
          * through the arena and built its pipeline layout over.
          * @param s The reflected layout the set is built against.
          */
-        vk::DescriptorSet GetDescriptorSet(
+        DescriptorSetHandle GetDescriptorSet(
             uint32_t set_id,
             DescriptorSetLayoutRef layout,
             const Rhi::SPLayout &s,

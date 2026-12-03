@@ -2,15 +2,10 @@
 #define RENDER_USERINTERFACE_GUISYSTEM_INCLUDED
 
 #include "Render/render_export.h"
+#include "Rhi/RhiTypes.h"
 #include <SDL3/SDL.h>
 #include <imgui.h>
 #include <memory>
-
-namespace vk {
-    struct Extent2D;
-    struct CommandBuffer;
-    enum class Format;
-} // namespace vk
 
 namespace Engine {
     class RenderSystem;
@@ -18,6 +13,9 @@ namespace Engine {
         struct AttachmentDescription;
     }
     class CommandBuffer;
+    namespace Rhi {
+        class Texture;
+    }
 
     class RENDER_API GUISystem {
     protected:
@@ -71,7 +69,7 @@ namespace Engine {
          * attachment is used again, synchronization barriers must be set up correctly.
          */
         void DrawGUI(
-            const AttachmentUtils::AttachmentDescription &attachment, vk::Extent2D extent, CommandBuffer &cb
+            const AttachmentUtils::AttachmentDescription &attachment, Rhi::Extent2D extent, CommandBuffer &cb
         ) const;
 
         /**
@@ -79,13 +77,13 @@ namespace Engine {
          *
          * This method effectively only records draw calls onto the command buffer.
          */
-        void DrawGUI(vk::CommandBuffer cb) const noexcept;
+        void DrawGUI(Rhi::CommandEncoder &encoder) const noexcept;
 
         /**
          * @brief Initialize GUISystem.
          * This method only initalizes ImGUI front-end states. To
          * actually render anything you need to create
-         * the Vulkan backend by calling `CreateVulkanBackend()`
+         * the backend by calling `CreateBackend()`
          * method with attachment formats.
          */
         void Create(SDL_Window *window);
@@ -99,7 +97,7 @@ namespace Engine {
          * If UNDEFINED will use swapchain format.
          * @param samples Multisample state. Reserved for future use.
          */
-        void CreateVulkanBackend(RenderSystem &render_system, vk::Format color_attachment_format, uint8_t samples = 1);
+        void CreateBackend(RenderSystem &render_system, Rhi::ImageFormat color_format, uint8_t samples = 1);
 
         /**
          * @brief Get current ImGui context for drawing.
@@ -115,7 +113,31 @@ namespace Engine {
          *
          * This will recreate the rendering pipeline used by the Dear ImGui backend.
          */
-        void ResetColorAttachmentFormat(vk::Format format, uint8_t samples = 1) noexcept;
+        void ResetColorAttachmentFormat(Rhi::ImageFormat format, uint8_t samples = 1) noexcept;
+
+        /**
+         * @brief Register a texture as an image ImGui can draw.
+         *
+         * The returned id is what `ImGui::Image` takes. What it names depends on the backend: on
+         * Vulkan a descriptor set built from the texture's view and sampler, on WebGPU the texture
+         * view itself (which is what that backend's user-texture binding is). The texture must
+         * outlive the id; the caller releases the id with `RemoveTexture` before the texture goes
+         * away.
+         *
+         * @param texture The rendered texture to display; its sampled view is what gets bound.
+         * @return An id usable as `ImGui::Image`'s texture id.
+         */
+        ImTextureID AddTexture(const Rhi::Texture &texture);
+
+        /**
+         * @brief Release an id returned by `AddTexture`.
+         *
+         * A backend whose id is a borrowed view does nothing here; one that registered a
+         * descriptor set frees it.
+         *
+         * @param texture_id The id to release. `ImTextureID_Invalid` is ignored.
+         */
+        void RemoveTexture(ImTextureID texture_id);
     };
 } // namespace Engine
 

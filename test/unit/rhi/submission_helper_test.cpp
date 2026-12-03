@@ -1,12 +1,13 @@
 #include "Rhi/Device/AllocatorState.h"
 #include "Rhi/Device/DeviceInterface.h"
 
+#include "Rhi/Backend/Vulkan/VulkanStructs.h"
 #include "Rhi/Buffer/DeviceBuffer.h"
 #include "Rhi/Device/MemoryTypes.h"
-#include "Rhi/Device/Structs.h"
 #include "Rhi/Submission/EpochTracker.h"
 #include "Rhi/Submission/SubmissionHelper.h"
 
+#include <Rhi/Backend/Vulkan/VulkanHandles.h>
 #include <SDL3/SDL.h>
 #include <cstdint>
 #include <functional>
@@ -41,9 +42,7 @@ static bool ExpectRuntimeError(std::function<void()> fn) {
 /// @brief Number of live VMA allocations, used to observe that staging was
 /// actually freed rather than parked in the retirement facility.
 static uint32_t LiveAllocationCount(Rhi::AllocatorState &allocator) {
-    VmaTotalStatistics stats{};
-    vmaCalculateStatistics(allocator.GetAllocator(), &stats);
-    return stats.total.statistics.allocationCount;
+    return static_cast<uint32_t>(allocator.GetLiveAllocationCount());
 }
 
 int main() {
@@ -55,7 +54,6 @@ int main() {
         .window = nullptr,
         .application_name = "Rhi::SubmissionHelper Standalone Test",
         .application_version = 0,
-        .dynamic_dispatcher = nullptr,
     };
     Rhi::DeviceInterface gpu_device{cfg};
     Rhi::AllocatorState allocator_state{gpu_device};
@@ -65,13 +63,13 @@ int main() {
     Rhi::EpochTracker epoch_tracker{gpu_device.GetDevice()};
     allocator_state.SetRetireSink(&epoch_tracker);
 
-    const auto device = gpu_device.GetDevice();
+    const auto device = Rhi::ToVulkanDevice(gpu_device.GetDevice());
     const auto &allocator = allocator_state;
     CHECK(device && "Rhi must create a Vulkan device headlessly.");
 
     // Initialize this module's copy of the dynamic dispatch loader (instance
     // first, then device). Same pattern as RenderSystem::Create.
-    VULKAN_HPP_DEFAULT_DISPATCHER.init(gpu_device.GetInstance(), ::vkGetInstanceProcAddr);
+    VULKAN_HPP_DEFAULT_DISPATCHER.init(Rhi::ToVulkanInstance(gpu_device.GetInstance()), ::vkGetInstanceProcAddr);
     VULKAN_HPP_DEFAULT_DISPATCHER.init(device);
 
     // Timeline semaphore for the caller-provided submission signal.
@@ -86,28 +84,30 @@ int main() {
 
     // Case 1: empty-batch ExecuteSubmission advances the signal CPU-side;
     // idle OnBatchComplete is idempotent.
-    helper.ExecuteSubmission({timeline.get(), 1});
+    helper.ExecuteSubmission(Rhi::TimelineSignal{Rhi::FromVulkan(timeline.get()), 1});
     uint64_t value = 0;
     CHECK(device.getSemaphoreCounterValue(timeline.get(), &value) == vk::Result::eSuccess && value == 1);
     helper.OnBatchComplete();
 
     // Case 2: normal submit -> reap -> re-submit cycle.
     helper.EnqueueBufferSubmission(*target, data);
-    helper.ExecuteSubmission({timeline.get(), 2});
+    helper.ExecuteSubmission(Rhi::TimelineSignal{Rhi::FromVulkan(timeline.get()), 2});
     helper.OnBatchComplete();
     helper.EnqueueBufferSubmission(*target, data);
-    helper.ExecuteSubmission({timeline.get(), 3});
+    helper.ExecuteSubmission(Rhi::TimelineSignal{Rhi::FromVulkan(timeline.get()), 3});
     helper.OnBatchComplete();
 
     // Case 3: consecutive deferred submissions are rejected.
     helper.EnqueueBufferSubmission(*target, data);
-    helper.ExecuteSubmission({timeline.get(), 4});
-    CHECK(ExpectRuntimeError([&] { helper.ExecuteSubmission({timeline.get(), 5}); }));
+    helper.ExecuteSubmission(Rhi::TimelineSignal{Rhi::FromVulkan(timeline.get()), 4});
+    CHECK(ExpectRuntimeError([&] {
+        helper.ExecuteSubmission(Rhi::TimelineSignal{Rhi::FromVulkan(timeline.get()), 5});
+    }));
     helper.OnBatchComplete();
 
     // Case 4: immediate submission while a deferred batch is pending is rejected.
     helper.EnqueueBufferSubmission(*target, data);
-    helper.ExecuteSubmission({timeline.get(), 6});
+    helper.ExecuteSubmission(Rhi::TimelineSignal{Rhi::FromVulkan(timeline.get()), 6});
     CHECK(ExpectRuntimeError([&] { helper.ExecuteSubmissionImmediately(); }));
     helper.OnBatchComplete();
 
@@ -115,7 +115,7 @@ int main() {
     // left untouched (Reset with pending operations), so submission recovers.
     helper.EnqueueBufferSubmission(*target, data);
     CHECK(ExpectRuntimeError([&] { helper.OnBatchComplete(); }));
-    helper.ExecuteSubmission({timeline.get(), 7});
+    helper.ExecuteSubmission(Rhi::TimelineSignal{Rhi::FromVulkan(timeline.get()), 7});
     helper.OnBatchComplete();
 
     // Case 6: consecutive immediate submissions are legal (self-contained).
@@ -126,7 +126,7 @@ int main() {
 
     // Case 7: mixing immediate and deferred submissions.
     helper.EnqueueBufferSubmission(*target, data);
-    helper.ExecuteSubmission({timeline.get(), 8});
+    helper.ExecuteSubmission(Rhi::TimelineSignal{Rhi::FromVulkan(timeline.get()), 8});
     helper.OnBatchComplete();
     helper.EnqueueBufferSubmission(*target, data);
     helper.ExecuteSubmissionImmediately();
@@ -139,7 +139,7 @@ int main() {
             Rhi::DeviceBuffer::CreateUnique(allocator, {Rhi::BufferTypeBits::CopyTo}, 64, "Destructing target");
         std::vector<std::byte> destructing_data(64, std::byte{0xCD});
         destructing_helper.EnqueueBufferSubmission(*destructing_target, destructing_data);
-        destructing_helper.ExecuteSubmission({timeline.get(), 9});
+        destructing_helper.ExecuteSubmission(Rhi::TimelineSignal{Rhi::FromVulkan(timeline.get()), 9});
     }
 
     // Case 9: a partial upload with a non-zero offset writes exactly the
@@ -195,7 +195,7 @@ int main() {
     {
         const uint32_t baseline = LiveAllocationCount(allocator_state);
         helper.EnqueueBufferSubmission(*target, data);
-        helper.ExecuteSubmission({timeline.get(), 10});
+        helper.ExecuteSubmission(Rhi::TimelineSignal{Rhi::FromVulkan(timeline.get()), 10});
         CHECK(LiveAllocationCount(allocator_state) == baseline + 1u && "staging must survive until the reap");
         helper.OnBatchComplete();
         CHECK(epoch_tracker.GetParkedResourceCount() == 0u && "reaping must not park the batch's staging");

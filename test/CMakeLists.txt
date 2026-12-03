@@ -14,6 +14,11 @@
 #   LINK ...            link libraries (default: Engine)
 #   ARGS ...            extra command-line arguments
 #   EXTRA_LABELS ...    extra CTest labels (e.g. "gpu" for GPU-dependent tests)
+# The directory this file lives in. A function body sees its *caller's*
+# CMAKE_CURRENT_SOURCE_DIR, which for a test is the category subdirectory, so the test root has to
+# be captured here.
+set(ANRO_TEST_ROOT "${CMAKE_CURRENT_SOURCE_DIR}")
+
 function(anro_add_test target)
     cmake_parse_arguments(TEST "WINDOWED" "FRAMES;TIMEOUT;WORKING_DIRECTORY;FOLDER"
                           "SOURCES;LINK;ARGS;EXTRA_LABELS" ${ARGN})
@@ -27,14 +32,33 @@ function(anro_add_test target)
 
     add_executable(${target} ${TEST_SOURCES})
     target_link_libraries(${target} PRIVATE ${TEST_LINK})
-    # The install rules collect these when ENGINE_INSTALL_TESTS is ON.
+    # A failed assertion opens a message box, and nothing in a test run can dismiss it: the test
+    # then hangs instead of failing. Forcing this header into every test sends the report to stderr.
+    if(MSVC)
+        target_include_directories(${target} PRIVATE "${ANRO_TEST_ROOT}")
+        target_compile_options(${target} PRIVATE /FIForcedTestRuntime.h)
+    endif()
+    # The install rules collect these so the development product can run them.
     set_property(GLOBAL APPEND PROPERTY ENGINE_TEST_TARGETS ${target})
 
     set(test_args ${TEST_ARGS})
     if(TEST_FRAMES)
         list(APPEND test_args ${TEST_FRAMES})
     endif()
-    add_test(NAME ${target} COMMAND ${target} ${test_args})
+
+    # A test runs from this configuration's prefix. The build tree is laid out as an
+    # install - programs in `bin/`, the data root in `share/needrename/` - so the
+    # suite exercises the shape a distribution ships and the locator's
+    # installed-layout step at once, with no assembly step in between.
+    if (EMSCRIPTEN)
+        add_test(NAME ${target} COMMAND ${target} ${test_args})
+    else()
+        set(prefix_test "${ENGINE_PRODUCT_DIR}/bin/${target}${CMAKE_EXECUTABLE_SUFFIX}")
+        add_test(NAME ${target} COMMAND "${prefix_test}" ${test_args})
+        # An empty override is the statement that no test needs one: the data root
+        # must resolve without help. Setting it also clears an inherited value.
+        set_tests_properties(${target} PROPERTIES ENVIRONMENT "NEEDRENAME_DATA_ROOT=")
+    endif()
 
     if(TEST_WINDOWED)
         set(labels "windowed")
@@ -59,4 +83,7 @@ endfunction()
 
 add_subdirectory(unit)
 add_subdirectory(engine)
-add_subdirectory(app)
+# The app tests drive PhysicsApp, which is built only when the apps are.
+if (ENGINE_BUILD_APPS)
+    add_subdirectory(app)
+endif()

@@ -103,7 +103,7 @@ namespace Engine {
             } else {
                 geom.mesh_scale = glm::vec3(1.0f);
             }
-            geom.mesh_scale = UrdfSizeToEngine(geom.box_size);
+            geom.mesh_scale = UrdfSizeToEngine(geom.mesh_scale);
         }
         return geom;
     }

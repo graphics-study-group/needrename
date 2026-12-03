@@ -2,6 +2,7 @@
 #define ENGINE_RHI_SHADERINTERFACE_INCLUDED
 
 #include "Core/flagbits.h"
+#include "Rhi/RhiTypes.h"
 #include <cstdint>
 #include <string>
 #include <variant>
@@ -40,14 +41,30 @@ namespace Engine::Rhi {
             d1D = 1 << 3,
             d2D = 1 << 4,
             d3D = 1 << 5,
-            CubeMap = 1 << 6
+            CubeMap = 1 << 6,
+            /// The image holds depth data and is sampled through a comparison sampler.
+            Depth = 1 << 7
         };
         using ImageFlags = Flags<ImageFlagBits>;
         ImageFlags flags{};
     };
 
+    /**
+     * @brief A storage image interface.
+     *
+     * It carries nothing beyond the shared descriptor fields: the format a
+     * storage image is declared with is a property of the texture the caller
+     * binds, not of the interface, so there is nothing to record here.
+     */
     struct SPInterfaceOpaqueStorageImage : SPInterfaceOpaque {
-        // vk::Format format;
+        /// @brief The format the shader declares the image with.
+        ///
+        /// A storage image's format is part of its declaration in GLSL, and a backend whose
+        /// binding description names it cannot derive it from the texture the caller binds - the
+        /// view must match what the shader says or the pipeline is rejected.
+        uint32_t format{0};
+        /// @brief Whether the shader only reads it (`readonly`).
+        bool read_only{false};
     };
 
     /// @brief Other opaque interfaces such as samplers.
@@ -70,6 +87,12 @@ namespace Engine::Rhi {
             // SSBOs (`buffer StructName`)
             StorageBuffer
         } type{Type::Unknown};
+        /// @brief Whether a storage buffer is declared `readonly`.
+        ///
+        /// A backend whose layout states the access cannot derive it from the buffer a caller
+        /// binds: the shader's declaration decides, and a layout that declares the wrong access
+        /// is a pipeline that does not build.
+        bool read_only{false};
     };
 
     /// @brief Structured buffer. Generally uniform buffer for materials.

@@ -67,6 +67,10 @@ namespace Engine {
 
             const std::filesystem::path executable_directory = ExecutableDirectory();
             if (!executable_directory.empty()) {
+                // One rule for both layouts: a prefix keeps its data root in
+                // `share/needrename` beside `bin/`, and the build tree is laid out
+                // as a prefix, so `<executable dir>/../share/needrename` resolves a
+                // build and an install alike.
                 const std::filesystem::path candidate =
                     (executable_directory / ".." / k_installed_data_subdir).lexically_normal();
                 attempts.push_back(candidate.string());
@@ -77,16 +81,6 @@ namespace Engine {
                         "executable-relative " + std::string(k_installed_data_subdir),
                     };
                 }
-            }
-
-            const std::filesystem::path developer_root(ENGINE_DEV_DATA_ROOT_DIR);
-            attempts.push_back(developer_root.string());
-            if (IsDirectory(developer_root)) {
-                return DataRootResolution{
-                    developer_root,
-                    DataRootSource::DeveloperFallback,
-                    "compile-time developer fallback",
-                };
             }
 
             std::string message = "Cannot resolve the runtime data root. Tried:";
@@ -114,12 +108,9 @@ namespace Engine {
         return CachedResolution().root;
     }
 
-    std::filesystem::path ResolveDataDir(std::string_view subdir, const std::filesystem::path &developer_fallback) {
+    std::filesystem::path ResolveDataDir(std::string_view subdir) {
         const DataRootResolution &resolution = CachedResolution();
-        const std::filesystem::path candidate =
-            resolution.source == DataRootSource::DeveloperFallback
-                ? developer_fallback.lexically_normal()
-                : (resolution.root / std::filesystem::path(subdir)).lexically_normal();
+        const std::filesystem::path candidate = (resolution.root / std::filesystem::path(subdir)).lexically_normal();
 
         if (!IsDirectory(candidate)) {
             throw std::runtime_error(
@@ -132,19 +123,19 @@ namespace Engine {
     }
 
     std::filesystem::path BuiltinAssetsDir() {
-        return ResolveDataDir(ENGINE_DATA_SUBDIR_BUILTIN_ASSETS, ENGINE_DEV_BUILTIN_ASSETS_DIR);
+        return ResolveDataDir(ENGINE_DATA_SUBDIR_BUILTIN_ASSETS);
     }
 
     std::filesystem::path ProjectsDir() {
-        return ResolveDataDir(ENGINE_DATA_SUBDIR_PROJECTS, ENGINE_DEV_PROJECTS_DIR);
+        return ResolveDataDir(ENGINE_DATA_SUBDIR_PROJECTS);
     }
 
     std::filesystem::path AssetsDir() {
-        return ResolveDataDir(ENGINE_DATA_SUBDIR_ASSETS, ENGINE_DEV_ASSETS_DIR);
+        return ResolveDataDir(ENGINE_DATA_SUBDIR_ASSETS);
     }
 
     std::filesystem::path TestDataDir() {
-        return ResolveDataDir(ENGINE_DATA_SUBDIR_TEST_DATA, ENGINE_DEV_TESTS_DIR);
+        return ResolveDataDir(ENGINE_DATA_SUBDIR_TEST_DATA);
     }
 
     void ResetDataRootCache() {

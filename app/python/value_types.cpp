@@ -55,7 +55,7 @@ namespace NeedrenameBindings {
                         throw std::invalid_argument("Vec3 accepts at most 3 values");
                     }
                     glm::vec3 v(0.0f);
-                    for (size_t i = 0; i < size; ++i) {
+                    for (uint32_t i = 0; i < size; ++i) {
                         v[i] = nb::cast<float>(values[i]);
                     }
                     new (self) glm::vec3(v);
@@ -84,7 +84,7 @@ namespace NeedrenameBindings {
                         throw std::invalid_argument("Vec4 accepts at most 4 values");
                     }
                     glm::vec4 v(0.0f);
-                    for (size_t i = 0; i < size; ++i) {
+                    for (uint32_t i = 0; i < size; ++i) {
                         v[i] = nb::cast<float>(values[i]);
                     }
                     new (self) glm::vec4(v);

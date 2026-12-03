@@ -19,8 +19,6 @@
 #include <Render/UserInterface/GUISystem.h>
 #include <Rhi/Pipeline/ComputeKernel.h>
 
-#include <vulkan/vulkan.hpp>
-
 #include <Rhi/Buffer/ComputeBuffer.h>
 
 namespace Engine {
@@ -71,7 +69,17 @@ namespace Engine {
         // budgeted slot is imported into the graph, so lights can come and go at
         // runtime without this graph being rebuilt. Shared with the editor's
         // graph builder so both applications stay in step.
-        const std::vector<RGTextureHandle> shadow_ids = AddShadowCascadePasses(rgb, m_system, mm_handle);
+        // The shadow slots are imported either way: a graph with its passes left out still names
+        // every resource the frame would have used.
+        const uint32_t diagnostic_skip = static_cast<uint32_t>(MainClass::GetDiagnosticSkip());
+        const bool skip_shadow_passes =
+            (diagnostic_skip & static_cast<uint32_t>(MainClass::DiagnosticSkip::ShadowPasses)) != 0;
+        const bool skip_compute_passes =
+            (diagnostic_skip & static_cast<uint32_t>(MainClass::DiagnosticSkip::ComputePasses)) != 0;
+        const bool skip_shadow_draws =
+            (diagnostic_skip & static_cast<uint32_t>(MainClass::DiagnosticSkip::ShadowDraws)) != 0;
+        const std::vector<RGTextureHandle> shadow_ids =
+            AddShadowCascadePasses(rgb, m_system, mm_handle, !skip_shadow_passes, !skip_shadow_draws);
 
         // Set up the bloom kernel: one kernel exists per shader asset on the
         // device, no matter how many builders request it.
@@ -114,16 +122,31 @@ namespace Engine {
                      AttachmentUtils::DepthClearValue{1.0f, 0U}}
                 )
                 .SetPassFunction([&system, world_system](CommandBuffer &cb, const RenderGraph &) {
-                    vk::Extent2D extent{system.GetPresentProvider().GetExtent()};
-                    if (extent.width <= 0 || extent.height <= 0) return;
-                    vk::Rect2D scissor{{0, 0}, extent};
-                    cb.SetupViewport(extent.width, extent.height, scissor);
+                    const Rhi::Extent2D extent = system.GetPresentProvider().GetExtent();
+                    if (extent.width == 0 || extent.height == 0) return;
+                    const Rhi::Rect2D scissor{{0, 0}, extent};
+                    cb.SetupViewport(static_cast<float>(extent.width), static_cast<float>(extent.height), scissor);
                     auto active_camera = world_system->GetActiveCamera();
                     if (active_camera == nullptr) {
                         // No active camera, skip rendering.
                         return;
                     }
                     system.GetCameraManager().SetActiveCameraIndex(active_camera->m_display_id);
+                    {
+                        static bool logged_lit = false;
+                        if (!logged_lit) {
+                            logged_lit = true;
+                            const auto counted = system.GetRendererManager().FilterAndSortRenderers({});
+                            SDL_LogInfo(
+                                SDL_LOG_CATEGORY_RENDER,
+                                "lit pass: %zu renderer(s), camera %d, %ux%u",
+                                counted.size(),
+                                active_camera->m_display_id,
+                                extent.width,
+                                extent.height
+                            );
+                        }
+                    }
                     cb.DrawRenderers(
                         "Lit",
                         system.GetRendererManager().FilterAndSortRenderers({}),
@@ -144,18 +167,25 @@ namespace Engine {
         /**
          * Bloom FX compute pass.
          */
+        if (skip_compute_passes) {
+            return rgb.BuildRenderGraph();
+        }
         rgb.AddPass(
             RenderGraphPassBuilder{m_system}
                 .SetName("Bloom FX pass")
-                .UseImage(hdr_color_id, IAT::ShaderRandomRead)
+                // The bloom kernel samples its input through a sampler, so this is a sampled
+                // read rather than a storage-image read: the latter would ask the allocator for
+                // a storage binding on a format that cannot have one.
+                .UseImage(hdr_color_id, IAT::ShaderSampledRead)
                 .UseImage(final_color_target_id, IAT::ShaderRandomWrite)
                 .SetAffinity(RenderGraphPassAffinity::Compute)
                 .SetPassFunction([&bloom_kernel,
                                   hdr_color_id,
                                   final_color_target_id](CommandBuffer &cb, const RenderGraph &rg) {
                     const auto &hdr_desc = rg.GetInternalTextureResource(hdr_color_id)->GetTextureDescription();
+                    Rhi::CommandEncoder &encoder = cb.GetEncoder();
                     bloom_kernel.Dispatch(
-                        cb.GetCommandBuffer(),
+                        encoder,
                         {{"inputImage",
                           Rhi::ComputeKernelResource::Image(*rg.GetInternalTextureResource(hdr_color_id))},
                          {"outputImage",
@@ -183,7 +213,7 @@ namespace Engine {
                          AttachmentUtils::StoreOperation::Store}
                     )
                     .SetPassFunction([gui_overlay](CommandBuffer &cb, const RenderGraph &) {
-                        gui_overlay->DrawGUI(cb.GetCommandBuffer());
+                        gui_overlay->DrawGUI(cb.GetEncoder());
                     })
                     .WrapRenderPass()
                     .Get()

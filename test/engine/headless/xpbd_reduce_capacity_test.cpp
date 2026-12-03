@@ -1,3 +1,5 @@
+#include "Rhi/Backend/Vulkan/VulkanHandles.h"
+#include "Rhi/Backend/Vulkan/VulkanStructs.h"
 // xpbd_reduce_capacity_test.cpp — Capacity-change coverage for the XPBD GPU
 // solver's entry-count-driven reduction.
 //
@@ -214,10 +216,26 @@ namespace {
             }
             const size_t bytes = static_cast<size_t>(gpu.rigid_body_slot_count) * sizeof(glm::vec4);
             const vk::BufferCopy copy{0u, 0u, bytes};
-            cb.copyBuffer(gpu.rigid_body_center_world_position->GetBuffer(), pos_staging->GetBuffer(), copy);
-            cb.copyBuffer(gpu.rigid_body_center_world_rotation->GetBuffer(), rot_staging->GetBuffer(), copy);
-            cb.copyBuffer(gpu.rigid_body_linear_velocity->GetBuffer(), linvel_staging->GetBuffer(), copy);
-            cb.copyBuffer(gpu.rigid_body_angular_velocity->GetBuffer(), angvel_staging->GetBuffer(), copy);
+            cb.copyBuffer(
+                Rhi::ToVulkanBuffer(gpu.rigid_body_center_world_position->GetBuffer()),
+                Rhi::ToVulkanBuffer(pos_staging->GetBuffer()),
+                copy
+            );
+            cb.copyBuffer(
+                Rhi::ToVulkanBuffer(gpu.rigid_body_center_world_rotation->GetBuffer()),
+                Rhi::ToVulkanBuffer(rot_staging->GetBuffer()),
+                copy
+            );
+            cb.copyBuffer(
+                Rhi::ToVulkanBuffer(gpu.rigid_body_linear_velocity->GetBuffer()),
+                Rhi::ToVulkanBuffer(linvel_staging->GetBuffer()),
+                copy
+            );
+            cb.copyBuffer(
+                Rhi::ToVulkanBuffer(gpu.rigid_body_angular_velocity->GetBuffer()),
+                Rhi::ToVulkanBuffer(angvel_staging->GetBuffer()),
+                copy
+            );
         }
 
         /// Make the readback visible to the host after the submission completes.
@@ -234,11 +252,15 @@ namespace {
         void Step(uint32_t steps) {
             for (uint32_t i = 0; i < steps; ++i) {
                 const auto &queues = rsys.GetDeviceInterface().GetQueueInfo();
-                auto cb = rsys.GetDevice().allocateCommandBuffers(
-                    vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
-                )[0];
+                auto cb = ToVulkanDevice(rsys.GetDeviceInterface().GetDevice())
+                              .allocateCommandBuffers(
+                                  vk::CommandBufferAllocateInfo{
+                                      queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1
+                                  }
+                              )[0];
                 cb.begin(vk::CommandBufferBeginInfo{});
-                physics.GPUStep(cb);
+                Rhi::CommandEncoder step_encoder{Rhi::FromVulkan(cb)};
+                physics.GPUStep(step_encoder);
                 RecordReadback(cb);
                 cb.end();
                 queues.graphicsQueue.submit(vk::SubmitInfo{{}, {}, {cb}, {}});
@@ -283,11 +305,14 @@ namespace {
     void StepAll(RenderSystem &rsys, PhysicsSystem &physics, const std::vector<Fixture *> &fixtures, uint32_t steps) {
         for (uint32_t s = 0; s < steps; ++s) {
             const auto &queues = rsys.GetDeviceInterface().GetQueueInfo();
-            auto cb = rsys.GetDevice().allocateCommandBuffers(
-                vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
-            )[0];
+            auto cb =
+                ToVulkanDevice(rsys.GetDeviceInterface().GetDevice())
+                    .allocateCommandBuffers(
+                        vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
+                    )[0];
             cb.begin(vk::CommandBufferBeginInfo{});
-            physics.GPUStep(cb);
+            Rhi::CommandEncoder step_encoder{Rhi::FromVulkan(cb)};
+            physics.GPUStep(step_encoder);
             for (Fixture *f : fixtures) {
                 f->RecordReadback(cb);
             }
@@ -428,10 +453,10 @@ int main() {
     // ── Scenario C: joints but no contacts ────────────────────────────────
     // A kinematic post with a dynamic box hinged out to the side, plus a free
     // body far away from everything: the substep has a hinge joint and **zero**
-    // contacts (so the contact entry count is zero and the counted clear writes
-    // nothing).  The hinged box must stay at its anchor radius, and the free body
-    // must fall exactly as gravity dictates — any phantom contact contribution
-    // would move one of them.
+    // contacts (so the contact entry count is zero and no accumulate invocation
+    // initializes a slot).  The hinged box must stay at its anchor radius, and the
+    // free body must fall exactly as gravity dictates — any phantom contact
+    // contribution would move one of them.
     {
         PhysicsSystem physics;
         Fixture f(*rsys, physics, 1u);

@@ -4,6 +4,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <numbers>
 #include <stb_image.h>
 
@@ -96,6 +97,11 @@ glm::vec3 GetCartesian(float zenith, float azimuth) {
 }
 
 void PrepareGui() {
+    // A build with no UI backend has no ImGui context, and every ImGui call dereferences it.
+    // The scene does not need the panel: it is skipped, and the GUI pass draws nothing.
+    if (ImGui::GetCurrentContext() == nullptr) {
+        return;
+    }
     ImGuiWindowFlags flags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse;
     ImGui::SetNextWindowPos({10, 10});
     ImGui::SetNextWindowSize(ImVec2{300, 300});
@@ -113,7 +119,7 @@ void PrepareGui() {
     ImGui::End();
 }
 
-void SubmitSceneData(std::shared_ptr<RenderSystem> rsys, uint32_t id) {
+void SubmitSceneData(std::shared_ptr<RenderSystem> rsys, uint32_t) {
     rsys->GetSceneDataManager().SetLightDirectionalNonShadowCasting(
         0, GetCartesian(g_SceneData.zenith, g_SceneData.azimuth), glm::vec3{1.0, 1.0, 1.0}
     );
@@ -144,7 +150,7 @@ int main(int argc, char **argv) {
     auto rsys = cmc->GetRenderSystem();
 
     auto gsys = cmc->GetGUISystem();
-    gsys->CreateVulkanBackend(*rsys, Rhi::GetVkFormat(Engine::Rhi::ImageFormat::R8G8B8A8UNorm));
+    gsys->CreateBackend(*rsys, Engine::Rhi::ImageFormat::R8G8B8A8UNorm);
 
     RenderGraphBuilder rgb{*rsys};
 
@@ -162,6 +168,11 @@ int main(int argc, char **argv) {
     auto ca = rgb.RequestRenderTargetTexture(rtt_desc, Rhi::Texture::SamplerDesc{});
     rtt_desc.format = RenderTargetTexture::RenderTargetTextureDesc::RTTFormat::D32SFLOAT;
     auto da = rgb.RequestRenderTargetTexture(rtt_desc, Rhi::Texture::SamplerDesc{});
+
+    // Read the composed frame back so the test can assert that the mesh drew.
+    auto readback_buffer = Rhi::DeviceBuffer::CreateUnique(
+        rsys->GetAllocatorState(), Rhi::BufferType{Rhi::BufferTypeBits::ReadbackFromDevice}, 1280u * 720u * 4u
+    );
 
     rgb.AddPass(
         RenderGraphPassBuilder{*rsys}
@@ -190,10 +201,29 @@ int main(int argc, char **argv) {
                 .AppendColorAttachment(
                     {ca, {}, AttachmentUtils::LoadOperation::Load, AttachmentUtils::StoreOperation::Store}
                 )
-                .SetPassFunction([gsys](CommandBuffer &cb, const RenderGraph &) {
-                    gsys->DrawGUI(cb.GetCommandBuffer());
-                })
+                .SetPassFunction([gsys](CommandBuffer &cb, const RenderGraph &) { gsys->DrawGUI(cb.GetEncoder()); })
                 .WrapRenderPass()
+                .Get()
+        );
+    }
+
+    {
+        const auto rb = rgb.ImportExternalResource(*readback_buffer);
+        rgb.AddPass(
+            RenderGraphPassBuilder{*rsys}
+                .SetName("Frame Readback")
+                .UseImage(ca, Rhi::MemoryAccessTypeImageBits::TransferRead)
+                .UseBuffer(rb, {Rhi::MemoryAccessTypeBufferBits::TransferWrite})
+                .SetAffinity(RenderGraphPassAffinity::Transfer)
+                .SetPassFunction([ca, readback = readback_buffer.get()](CommandBuffer &cb, const RenderGraph &graph) {
+                    auto rt = graph.GetInternalTextureResource(ca);
+                    cb.GetEncoder().CopyImageToBuffer(
+                        rt->GetImage(),
+                        readback->GetBuffer(),
+                        Rhi::Extent3D{rt->GetTextureDescription().width, rt->GetTextureDescription().height, 1},
+                        Rhi::ImageAspect::Color
+                    );
+                })
                 .Get()
         );
     }
@@ -213,7 +243,7 @@ int main(int argc, char **argv) {
     transform.SetPosition({0.0f, 3.0f, 0.0f});
     transform.SetRotationEuler(glm::vec3{0.0, 0.0, 3.1415926});
     auto camera = std::make_shared<Camera>();
-    camera->set_aspect_ratio(1920.0 / 1080.0);
+    camera->set_aspect_ratio(1920.0f / 1080.0f);
     camera->UpdateViewMatrix(transform);
     rsys->GetCameraManager().RegisterCamera(camera);
     rsys->GetCameraManager().SetActiveCameraIndex(camera->m_display_id);
@@ -267,6 +297,24 @@ int main(int argc, char **argv) {
         frame_count * 1.0 / duration_time
     );
     rsys->WaitForIdle();
+
+    // If nothing was drawn the readback is uniformly black.
+    {
+        const auto *pixels = reinterpret_cast<const uint8_t *>(readback_buffer->GetVMAddress());
+        constexpr size_t PIXEL_COUNT = 1280u * 720u;
+        size_t non_black = 0;
+        for (size_t i = 0; i < PIXEL_COUNT; i++) {
+            if (pixels[i * 4 + 0] != 0 || pixels[i * 4 + 1] != 0 || pixels[i * 4 + 2] != 0) {
+                non_black++;
+            }
+        }
+        if (non_black < PIXEL_COUNT / 100) {
+            std::cerr << "Complex mesh test FAILED: only " << non_black << " of " << PIXEL_COUNT
+                      << " pixels are not black; the mesh did not draw." << std::endl;
+            return 1;
+        }
+        SDL_LogInfo(0, "Complex mesh test: %zu of %zu pixels are not black.", non_black, PIXEL_COUNT);
+    }
 
     SDL_LogVerbose(SDL_LOG_CATEGORY_APPLICATION, "Unloading Main-class");
     return 0;

@@ -3,14 +3,12 @@
 #include "Render/Pipeline/Renderer/Camera.h"
 #include "Render/RenderSystem/RendererManager.h"
 #include "Render/RenderSystem/SceneDataManager.h"
-#include "Rhi/Device/DebugUtils.h"
 #include "Rhi/Device/DeviceContext.h"
 #include "Rhi/Device/DeviceInterface.h"
 #include "Rhi/Resource/DescriptorArena.h"
 #include <Rhi/Buffer/IndexedBuffer.h>
 #include <SDL3/SDL.h>
 #include <glm.hpp>
-#include <vulkan/vulkan.h>
 
 namespace Engine::RenderSystemState {
     struct CameraManager::impl {
@@ -19,17 +17,15 @@ namespace Engine::RenderSystemState {
             glm::mat4 proj_matrix;
         };
 
-        static constexpr std::array<vk::DescriptorSetLayoutBinding, 1> CAMERA_DESCRIPTOR_BINDINGS{
-            vk::DescriptorSetLayoutBinding{
-                0, vk::DescriptorType::eUniformBuffer, 1, vk::ShaderStageFlagBits::eAllGraphics
-            }
+        inline static const Rhi::DescriptorSetLayout CAMERA_DESCRIPTOR_BINDINGS{
+            Rhi::DescriptorBinding{0, Rhi::DescriptorType::UniformBuffer, 1}
         };
 
         // Camera descriptor set layout, currently containing only one UBO.
         Rhi::DescriptorSetLayoutRef camera_descriptor_set_layout{};
 
         // Common pipeline layout for scene & camera.
-        vk::PipelineLayout camera_common_pipeline_layout{};
+        Rhi::PipelineLayoutHandle camera_common_pipeline_layout{};
 
         // A front buffer storing all camera data on the CPU side.
         std::array<CameraData, MAX_CAMERAS> front_buffer{};
@@ -38,7 +34,7 @@ namespace Engine::RenderSystemState {
         std::unique_ptr<Rhi::IndexedBuffer> back_buffer{};
 
         // Descriptors for each frame in flight
-        std::array<vk::DescriptorSet, FrameManager::FRAMES_IN_FLIGHT> descriptors{};
+        std::array<Rhi::DescriptorSetHandle, FrameManager::FRAMES_IN_FLIGHT> descriptors{};
 
         // Registered cameras
         std::array<std::weak_ptr<Camera>, MAX_CAMERAS> registered_cameras;
@@ -50,35 +46,35 @@ namespace Engine::RenderSystemState {
 
     void CameraManager::Create() {
         const auto &allocator = m_system.GetAllocatorState();
-        auto device = m_system.GetDevice();
         auto &arena = m_system.GetDeviceContext().GetDescriptorArena();
 
-        const vk::DescriptorSetLayoutCreateInfo dslci{
-            vk::DescriptorSetLayoutCreateFlags{}, impl::CAMERA_DESCRIPTOR_BINDINGS
-        };
-        pimpl->camera_descriptor_set_layout = arena.ResolveLayout(dslci, "Camera Descriptor Set Layout");
+        pimpl->camera_descriptor_set_layout =
+            arena.ResolveLayout(impl::CAMERA_DESCRIPTOR_BINDINGS, "Camera Descriptor Set Layout");
 
         // Create common pipeline layout
         {
             assert(m_system.GetSceneDataManager().GetLightDescriptorSetLayout());
-            std::array pipeline_layout_descriptor_sets{
-                m_system.GetSceneDataManager().GetLightDescriptorSetLayout(), pimpl->camera_descriptor_set_layout.handle
-            };
-            std::array pipeline_layout_pcr{RendererManager::GetPushConstantRange()};
-            vk::PipelineLayoutCreateInfo plci{
-                vk::PipelineLayoutCreateFlags{}, pipeline_layout_descriptor_sets, pipeline_layout_pcr
+            const Rhi::PipelineLayoutDescription camera_pipeline_description{
+                {m_system.GetSceneDataManager().GetLightDescriptorSetLayout(),
+                 pimpl->camera_descriptor_set_layout.handle},
+                {{0, RendererManager::GetPushConstantBlockSize(), false}}
             };
             pimpl->camera_common_pipeline_layout =
-                m_system.GetIRCache().GetPipelineLayout(plci, "Camera Common Pipeline Layout");
+                m_system.GetIRCache().GetPipelineLayout(camera_pipeline_description, "Camera Common Pipeline Layout");
         }
 
         // The arena owns the pool. These sets live until it is destroyed, and the
         // caller must not rewrite one while a command buffer that binds it may
         // still be executing.
+#if !defined(ENGINE_RHI_BACKEND_VULKAN)
+        // This backend cannot hand out an empty set and fill it later: a bind group is created
+        // with its contents. So the sets are made after the buffer they name exists, in one pass.
+#else
         for (uint32_t i = 0; i < pimpl->descriptors.size(); i++) {
             pimpl->descriptors[i] =
                 arena.AcquireRawSet(pimpl->camera_descriptor_set_layout, std::format("Desc Set - Camera FIF {}", i));
         }
+#endif
 
         // Allocate the back buffer.
         static_assert(sizeof(impl::CameraData) * MAX_CAMERAS == sizeof(impl::front_buffer));
@@ -95,21 +91,31 @@ namespace Engine::RenderSystemState {
         assert(pimpl->back_buffer);
 
         // Write out descriptors
-        std::vector<vk::DescriptorBufferInfo> buffers(
-            pimpl->descriptors.size(),
-            vk::DescriptorBufferInfo{pimpl->back_buffer->GetBuffer(), 0, pimpl->back_buffer->GetSliceSize()}
-        );
-        std::vector<vk::WriteDescriptorSet> writes(
-            pimpl->descriptors.size(),
-            vk::WriteDescriptorSet{nullptr, 0, 0, vk::DescriptorType::eUniformBuffer, {}, {}, {}}
-        );
+#if defined(ENGINE_RHI_BACKEND_VULKAN)
+        std::vector<Rhi::WriteDescriptorSet> writes(pimpl->descriptors.size());
         for (uint32_t i = 0; i < pimpl->descriptors.size(); i++) {
-            buffers[i].offset = pimpl->back_buffer->GetSliceOffset(i);
-            writes[i].dstSet = pimpl->descriptors[i];
-            writes[i].descriptorCount = 1;
-            writes[i].pBufferInfo = &buffers[i];
+            writes[i].set = pimpl->descriptors[i];
+            writes[i].binding = 0;
+            writes[i].type = Rhi::DescriptorType::UniformBuffer;
+            writes[i].buffer = pimpl->back_buffer->GetBuffer();
+            writes[i].offset = pimpl->back_buffer->GetSliceOffset(i);
+            writes[i].range = pimpl->back_buffer->GetSliceSize();
         }
-        device.updateDescriptorSets(writes, {});
+        m_system.GetDeviceContext().UpdateDescriptorSets(writes);
+#else
+        for (uint32_t i = 0; i < pimpl->descriptors.size(); i++) {
+            const Rhi::ResolvedBinding binding{
+                .binding = 0,
+                .type = Rhi::DescriptorType::UniformBuffer,
+                .buffer = pimpl->back_buffer->GetBufferRef(),
+                .offset = static_cast<size_t>(pimpl->back_buffer->GetSliceOffset(i)),
+                .range = static_cast<size_t>(pimpl->back_buffer->GetSliceSize())
+            };
+            pimpl->descriptors[i] = arena.Acquire(
+                pimpl->camera_descriptor_set_layout, 0, false, false, std::span<const Rhi::ResolvedBinding>{&binding, 1}
+            );
+        }
+#endif
     }
     void CameraManager::WriteCameraMatrices(const glm::mat4 &view_matrix, const glm::mat4 &projection_matrix) {
         this->WriteCameraMatrices(this->GetActiveCameraIndex(), view_matrix, projection_matrix);
@@ -147,15 +153,15 @@ namespace Engine::RenderSystemState {
             }
         }
     }
-    vk::DescriptorSet CameraManager::GetDescriptorSet(uint32_t frame_in_flight) const noexcept {
+    Rhi::DescriptorSetHandle CameraManager::GetDescriptorSet(uint32_t frame_in_flight) const noexcept {
         assert(frame_in_flight < pimpl->descriptors.size());
         return pimpl->descriptors[frame_in_flight];
     }
-    vk::DescriptorSetLayout CameraManager::GetDescriptorSetLayout() const noexcept {
-        assert(pimpl->camera_descriptor_set_layout.handle);
+    Rhi::DescriptorSetLayoutHandle CameraManager::GetDescriptorSetLayout() const noexcept {
+        assert(pimpl->camera_descriptor_set_layout.handle.IsValid());
         return pimpl->camera_descriptor_set_layout.handle;
     }
-    vk::PipelineLayout CameraManager::GetCommonPipelineLayout() const noexcept {
+    Rhi::PipelineLayoutHandle CameraManager::GetCommonPipelineLayout() const noexcept {
         return pimpl->camera_common_pipeline_layout;
     }
     void CameraManager::SetActiveCameraIndex(uint32_t index) noexcept {

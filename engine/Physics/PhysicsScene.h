@@ -64,8 +64,9 @@ namespace Engine {
             const Rhi::ComputeBuffer *rigid_body_alive{};
             const Rhi::ComputeBuffer *rigid_body_mass{};
             const Rhi::ComputeBuffer *rigid_body_static_friction{};
-            const Rhi::ComputeBuffer *rigid_body_dynamic_friction{};
-            const Rhi::ComputeBuffer *rigid_body_restitution{};
+            /// One record per body: { dynamic_friction, restitution }, read together for the same
+            /// index by the velocity accumulator.
+            const Rhi::ComputeBuffer *rigid_body_material{};
             const Rhi::ComputeBuffer *rigid_body_is_kinematic{};
             const Rhi::ComputeBuffer *rigid_body_center_world_position{};
             const Rhi::ComputeBuffer *rigid_body_center_world_rotation{};
@@ -80,8 +81,10 @@ namespace Engine {
             const Rhi::ComputeBuffer *shape_type{};
             const Rhi::ComputeBuffer *shape_bound_rigid_body{};
             const Rhi::ComputeBuffer *shape_feature{};
-            const Rhi::ComputeBuffer *shape_local_position{};
-            const Rhi::ComputeBuffer *shape_local_rotation{};
+            /// One record per shape: { position, rotation }, read whole by the kernels that place a
+            /// contact. Two bindings became one, which is part of what keeps the contact
+            /// accumulators inside this backend's per-stage storage-buffer budget.
+            const Rhi::ComputeBuffer *shape_local_transforms{};
             const Rhi::ComputeBuffer *shape_world_position{};
             const Rhi::ComputeBuffer *shape_world_rotation{};
 
@@ -91,10 +94,11 @@ namespace Engine {
             const Rhi::ComputeBuffer *gpu_fixed_joint_alive{};
             const Rhi::ComputeBuffer *gpu_hinge_joints{};
             const Rhi::ComputeBuffer *gpu_hinge_joint_alive{};
+            /// Joint colour metadata, one ids buffer per joint type. Each table holds
+            /// only its own type's alive joint slots, and per-color ranges stay CPU-side
+            /// data carried by the per-color push constants, so no offsets buffer exists.
             const Rhi::ComputeBuffer *gpu_fixed_joint_color_ids{};
-            const Rhi::ComputeBuffer *gpu_fixed_joint_color_offsets{};
             const Rhi::ComputeBuffer *gpu_hinge_joint_color_ids{};
-            const Rhi::ComputeBuffer *gpu_hinge_joint_color_offsets{};
 
             uint32_t rigid_body_slot_count{0};
             uint32_t shape_slot_count{0};
@@ -104,7 +108,9 @@ namespace Engine {
             uint32_t hinge_joint_color_count{0};
 
             /// Per-color slice starts on the CPU, so the solver can bound each
-            /// color's dispatch without reading the offsets buffer back.
+            /// color's dispatch without reading any buffer back. Each span is local
+            /// to its own type's ids table: a color's dispatch offset is just its
+            /// range value, with no cross-type base.
             /// Size is `*_joint_color_count + 1`.
             std::span<const uint32_t> fixed_joint_color_ranges{};
             std::span<const uint32_t> hinge_joint_color_ranges{};
@@ -157,8 +163,9 @@ namespace Engine {
         std::unique_ptr<Rhi::ComputeBuffer> m_gpu_rigid_body_alive{};
         std::unique_ptr<Rhi::ComputeBuffer> m_gpu_rigid_body_mass{};
         std::unique_ptr<Rhi::ComputeBuffer> m_gpu_rigid_body_static_friction{};
-        std::unique_ptr<Rhi::ComputeBuffer> m_gpu_rigid_body_dynamic_friction{};
-        std::unique_ptr<Rhi::ComputeBuffer> m_gpu_rigid_body_restitution{};
+        std::unique_ptr<Rhi::ComputeBuffer> m_gpu_rigid_body_material{};
+        /// Interleaved { dynamic_friction, restitution } pairs, rebuilt for each upload.
+        std::vector<glm::vec2> m_rigid_body_material_scratch{};
         std::unique_ptr<Rhi::ComputeBuffer> m_gpu_rigid_body_is_kinematic{};
         std::unique_ptr<Rhi::ComputeBuffer> m_gpu_rigid_body_center_world_position{};
         std::unique_ptr<Rhi::ComputeBuffer> m_gpu_rigid_body_center_world_rotation{};
@@ -173,8 +180,16 @@ namespace Engine {
         std::unique_ptr<Rhi::ComputeBuffer> m_gpu_shape_type{};
         std::unique_ptr<Rhi::ComputeBuffer> m_gpu_shape_bound_rigid_body{};
         std::unique_ptr<Rhi::ComputeBuffer> m_gpu_shape_feature{};
-        std::unique_ptr<Rhi::ComputeBuffer> m_gpu_shape_local_position{};
-        std::unique_ptr<Rhi::ComputeBuffer> m_gpu_shape_local_rotation{};
+        std::unique_ptr<Rhi::ComputeBuffer> m_gpu_shape_local_transforms{};
+        /// One GPU record per shape: { position, rotation, bound body }. Rebuilt for each upload
+        /// from the host vectors; a member because the upload may be staged and the copy reads it
+        /// later.
+        struct ShapeRecordGpu {
+            glm::vec4 position;
+            glm::vec4 rotation;
+            glm::uvec4 bound_body;
+        };
+        std::vector<ShapeRecordGpu> m_shape_record_scratch{};
         std::unique_ptr<Rhi::ComputeBuffer> m_gpu_shape_world_position{};
         std::unique_ptr<Rhi::ComputeBuffer> m_gpu_shape_world_rotation{};
 
@@ -191,10 +206,12 @@ namespace Engine {
         std::unique_ptr<Rhi::ComputeBuffer> m_gpu_fixed_joint_alive{};
         std::unique_ptr<Rhi::ComputeBuffer> m_gpu_hinge_joints{};
         std::unique_ptr<Rhi::ComputeBuffer> m_gpu_hinge_joint_alive{};
+        /// Per-type CPU mirrors of the colour buckets above: each ids list is
+        /// rebuilt with its buckets and uploaded into its own buffer.
+        std::vector<uint32_t> m_fixed_joint_color_ids_cpu{};
+        std::vector<uint32_t> m_hinge_joint_color_ids_cpu{};
         std::unique_ptr<Rhi::ComputeBuffer> m_gpu_fixed_joint_color_ids{};
-        std::unique_ptr<Rhi::ComputeBuffer> m_gpu_fixed_joint_color_offsets{};
         std::unique_ptr<Rhi::ComputeBuffer> m_gpu_hinge_joint_color_ids{};
-        std::unique_ptr<Rhi::ComputeBuffer> m_gpu_hinge_joint_color_offsets{};
 
         std::vector<uint32_t> m_shape_filter_data{};
 

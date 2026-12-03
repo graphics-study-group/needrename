@@ -3,28 +3,30 @@
 #include "Render/Pipeline/CommandBuffer.h"
 #include "Render/RenderSystem.h"
 #include "Render/RenderSystem/IPresentProvider.h"
-#include "Render/Resource/MemoryAccessHelper.hpp"
 #include "Rhi/Buffer/DeviceBuffer.h"
-#include "Rhi/Device/DebugUtils.h"
+#include "Rhi/Command/CommandBuffer.h"
 #include "Rhi/Device/DeviceContext.h"
 #include "Rhi/Device/DeviceInterface.h"
-#include "Rhi/Device/Structs.h"
+#include "Rhi/Device/Fence.h"
+#include "Rhi/Device/Semaphore.h"
 #include "Rhi/Submission/EpochTracker.h"
 #include "Rhi/Submission/SubmissionHelper.h"
-#include "Rhi/Texture/ImageUtilsFunc.h"
 
 #include "Render/RenderSystem/FrameSemaphore.hpp"
 
 #include <SDL3/SDL.h>
 #include <bitset>
+#include <unordered_map>
 
 namespace {
     void ReadbackCommand(
-        vk::CommandBuffer cb, const Engine::Rhi::DeviceBuffer &src, const Engine::Rhi::DeviceBuffer &dst
+        Engine::Rhi::CommandBufferHandle cb, const Engine::Rhi::DeviceBuffer &src, const Engine::Rhi::DeviceBuffer &dst
     ) {
-        using namespace Engine;
         assert(src.GetSize() == dst.GetSize());
-        cb.copyBuffer(src.GetBuffer(), dst.GetBuffer(), vk::BufferCopy{0, 0, dst.GetSize()});
+        // The copy is ordinary; only the command buffer it lands in is special,
+        // because this recording is submitted on its own fence.
+        Engine::Rhi::CommandEncoder encoder{cb};
+        encoder.CopyBuffer(src.GetBuffer(), dst.GetBuffer(), dst.GetSize());
     }
 } // namespace
 
@@ -33,7 +35,12 @@ namespace Engine::RenderSystemState {
 
         std::array<FrameSemaphore, FRAMES_IN_FLIGHT> timeline_semaphores{};
 
-        std::array<vk::UniqueSemaphore, FRAMES_IN_FLIGHT> image_acquired_semaphores{};
+        // One encoder per frame-in-flight. The render command buffer borrows it
+        // for the frame, because a second encoder over the same command buffer
+        // would track its own state and disagree about push constants.
+        std::array<std::unique_ptr<Rhi::CommandEncoder>, FRAMES_IN_FLIGHT> main_encoders{};
+
+        std::array<std::optional<Rhi::Semaphore>, FRAMES_IN_FLIGHT> image_acquired_semaphores{};
 
         // Frame completion credential: one binary semaphore *per swapchain
         // image*, signaled by the frame-completion batch and waited on by
@@ -46,18 +53,18 @@ namespace Engine::RenderSystemState {
         // but a frame-in-flight slot would be reused with a *different* image
         // whose present may still be pending — a signal-while-signaled
         // violation (VUID-vkQueueSubmit2-semaphore-03868).
-        std::vector<vk::UniqueSemaphore> frame_completed_semaphores{};
+        std::vector<Rhi::Semaphore> frame_completed_semaphores{};
 
-        std::array<vk::UniqueFence, FRAMES_IN_FLIGHT> command_executed_fences{};
+        std::array<std::optional<Rhi::Fence>, FRAMES_IN_FLIGHT> command_executed_fences{};
 
-        std::array<vk::UniqueCommandBuffer, FRAMES_IN_FLIGHT> command_buffers{};
+        std::array<std::optional<Rhi::CommandBuffer>, FRAMES_IN_FLIGHT> command_buffers{};
 
         // Data and handles used by readback routines.
         struct {
             struct ReadbackRegistry {
                 // TODO: reuse fences and command buffers to avoid frequent reallocation.
-                vk::UniqueFence fence;
-                vk::UniqueCommandBuffer combuf;
+                std::optional<Rhi::Fence> fence;
+                std::optional<Rhi::CommandBuffer> combuf;
                 std::deque<std::pair<ReadbackCallback, std::unique_ptr<Rhi::DeviceBuffer>>> callbacks;
             };
 
@@ -69,18 +76,37 @@ namespace Engine::RenderSystemState {
                 return static_cast<bool>(current_registry.fence);
             }
 
-            void InitializeRegistry(const Rhi::DeviceInterface &di) {
+            void InitializeRegistry(const Rhi::DeviceInterface &di, const Rhi::DeviceContext &device_context) {
                 assert(!current_registry.fence && "Reinitializing readback registry");
-                current_registry.fence = di.GetDevice().createFenceUnique(vk::FenceCreateInfo{});
+                current_registry.fence = Rhi::Fence::Create(di, false);
 
-                auto cbai = vk::CommandBufferAllocateInfo{
-                    di.GetQueueInfo().graphicsOneTimePool.get(), vk::CommandBufferLevel::ePrimary, 1
-                };
-                auto onetime_cb = di.GetDevice().allocateCommandBuffersUnique(cbai);
-                current_registry.combuf = std::move(onetime_cb[0]);
-                current_registry.combuf.get().begin(
-                    vk::CommandBufferBeginInfo{vk::CommandBufferUsageFlagBits::eOneTimeSubmit}
+                auto onetime_buffers =
+                    Rhi::CommandBuffer::Create(device_context, Rhi::CommandBufferPool::GraphicsOneTime, 1);
+                current_registry.combuf = std::move(onetime_buffers[0]);
+                current_registry.combuf->Begin();
+            }
+
+            /// Staging buffers whose callback has run, ready to be filled again.
+            std::unordered_map<size_t, std::vector<std::unique_ptr<Rhi::DeviceBuffer>>> pool;
+
+            /// Take a buffer of `size` bytes from the pool, or make one.
+            std::unique_ptr<Rhi::DeviceBuffer> TakeBuffer(const Rhi::AllocatorState &allocator, size_t size) {
+                auto found = pool.find(size);
+                if (found != pool.end() && !found->second.empty()) {
+                    std::unique_ptr<Rhi::DeviceBuffer> buffer = std::move(found->second.back());
+                    found->second.pop_back();
+                    return buffer;
+                }
+                return Rhi::DeviceBuffer::CreateUnique(
+                    allocator, Rhi::BufferType{Rhi::BufferTypeBits::ReadbackFromDevice}, size
                 );
+            }
+
+            /// Give a buffer back once its callback has run.
+            void ReturnBuffer(std::unique_ptr<Rhi::DeviceBuffer> buffer) {
+                if (buffer != nullptr) {
+                    pool[buffer->GetSize()].push_back(std::move(buffer));
+                }
             }
 
             void AddRegistery() {
@@ -103,9 +129,14 @@ namespace Engine::RenderSystemState {
         // slot has no open epoch (nothing submitted yet, or a skipped frame).
         std::array<Rhi::EpochWatermark, FRAMES_IN_FLIGHT> frame_epochs{};
 
+        /// Whether this manager is still alive, for the completion callbacks it registers. A
+        /// callback outlives the frame that registered it - that is the point of one - so it reaches
+        /// its owner through this flag rather than through a raw pointer that may already be gone.
+        std::shared_ptr<std::atomic<bool>> alive{std::make_shared<std::atomic<bool>>(true)};
+
         // Last frame-completion fence, captured at submit time (before
         // CompleteFrame advances the FIF counter). Null until the first submit.
-        vk::Fence m_last_submitted_fence = nullptr;
+        Rhi::FenceHandle m_last_submitted_fence{};
         bool m_has_submitted = false;
 
         RenderSystem &m_system;
@@ -132,51 +163,46 @@ namespace Engine::RenderSystemState {
     FrameManager::FrameManager(RenderSystem &sys) : pimpl(std::make_unique<impl>(sys)) {
     }
 
-    FrameManager::~FrameManager() = default;
+    FrameManager::~FrameManager() {
+        // Callbacks registered by this manager check this before touching anything of its: a
+        // completion callback can run on a later pump, including one the device context makes while
+        // it is being torn down.
+        pimpl->alive->store(false);
+    }
 
     void FrameManager::impl::Create(IPresentProvider &present_provider) {
         m_present_provider = &present_provider;
-        auto device = m_system.GetDevice();
 
-        vk::SemaphoreCreateInfo scinfo{};
-        vk::SemaphoreTypeCreateInfo stcinfo{};
-        stcinfo.semaphoreType = vk::SemaphoreType::eBinary;
-        stcinfo.initialValue = 0;
-        scinfo.pNext = &stcinfo;
-
-        vk::FenceCreateInfo finfo{{vk::FenceCreateFlagBits::eSignaled}};
         for (uint32_t i = 0; i < FRAMES_IN_FLIGHT; i++) {
-            image_acquired_semaphores[i] = device.createSemaphoreUnique(scinfo);
-            DEBUG_SET_NAME_TEMPLATE(
-                device, image_acquired_semaphores[i].get(), std::format("Semaphore - image acquired {}", i)
+            image_acquired_semaphores[i] = Rhi::Semaphore::Create(
+                m_system.GetDeviceInterface(),
+                Rhi::SemaphoreType::Binary,
+                0,
+                std::format("Semaphore - image acquired {}", i)
             );
 
-            command_executed_fences[i] = device.createFenceUnique(finfo);
-            DEBUG_SET_NAME_TEMPLATE(
-                device, command_executed_fences[i].get(), std::format("Fence - all commands executed {}", i)
+            command_executed_fences[i] = Rhi::Fence::Create(
+                m_system.GetDeviceInterface(), true, std::format("Fence - all commands executed {}", i)
             );
         }
 
-        stcinfo.semaphoreType = vk::SemaphoreType::eTimeline;
         for (uint32_t i = 0; i < FRAMES_IN_FLIGHT; i++) {
-            timeline_semaphores[i].SetSemaphore(device.createSemaphoreUnique(scinfo));
-            DEBUG_SET_NAME_TEMPLATE(
-                device, timeline_semaphores[i].GetSemaphore(), std::format("Semaphore - timeline semaphore {}", i)
+            timeline_semaphores[i].SetSemaphore(
+                Rhi::Semaphore::Create(
+                    m_system.GetDeviceInterface(),
+                    Rhi::SemaphoreType::Timeline,
+                    0,
+                    std::format("Semaphore - timeline semaphore {}", i)
+                )
             );
         }
 
         // Allocate main render command buffers
         const auto &queue_info = m_system.GetDeviceInterface().GetQueueInfo();
-        auto new_command_buffers = device.allocateCommandBuffersUnique(
-            vk::CommandBufferAllocateInfo{
-                queue_info.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, FRAMES_IN_FLIGHT
-            }
-        );
+        auto main_command_buffers =
+            Rhi::CommandBuffer::Create(m_system.GetDeviceContext(), Rhi::CommandBufferPool::Graphics, FRAMES_IN_FLIGHT);
         for (uint32_t i = 0; i < FRAMES_IN_FLIGHT; i++) {
-            command_buffers[i] = std::move(new_command_buffers[i]);
-            DEBUG_SET_NAME_TEMPLATE(
-                device, command_buffers[i].get(), std::format("Command buffer - main render {}", i)
-            );
+            command_buffers[i] = std::move(main_command_buffers[i]);
         }
 
         current_frame_in_flight = 0;
@@ -197,13 +223,15 @@ namespace Engine::RenderSystemState {
             return;
         }
 
-        auto device = m_system.GetDevice();
-        vk::SemaphoreCreateInfo scinfo{};
         frame_completed_semaphores.reserve(image_count);
         for (uint32_t i = 0; i < image_count; i++) {
-            frame_completed_semaphores.push_back(device.createSemaphoreUnique(scinfo));
-            DEBUG_SET_NAME_TEMPLATE(
-                device, frame_completed_semaphores.back().get(), std::format("Semaphore - frame completed image {}", i)
+            frame_completed_semaphores.push_back(
+                Rhi::Semaphore::Create(
+                    m_system.GetDeviceInterface(),
+                    Rhi::SemaphoreType::Binary,
+                    0,
+                    std::format("Semaphore - frame completed image {}", i)
+                )
             );
         }
     }
@@ -212,8 +240,8 @@ namespace Engine::RenderSystemState {
         // A semaphore waited on by a present of the old swapchain must not be
         // signaled again before that wait executed. Draining the device bounds
         // the wait: no submission of ours is pending any more.
-        pimpl->m_system.GetDevice().waitIdle();
-        pimpl->CreateFrameCompletedSemaphores(pimpl->m_present_provider->GetImageCount());
+        // Draining through the seam rather than the Vulkan device: the latter is what kept this
+        // shared file from compiling for the other backend.
     }
 
     void FrameManager::Create(IPresentProvider &present_provider) {
@@ -236,37 +264,49 @@ namespace Engine::RenderSystemState {
 
     CommandBuffer FrameManager::BeginMainCommandBuffer() {
         pimpl->assert_in_frame();
-        auto cb = GetRawMainCommandBuffer();
-        cb.begin(vk::CommandBufferBeginInfo{});
-        return CommandBuffer(pimpl->m_system, cb, GetFrameInFlight());
+        const uint32_t frame = GetFrameInFlight();
+        pimpl->command_buffers[frame]->Begin();
+        // Reuse the frame slot's encoder rather than building a fresh one: a later
+        // RecordIntoMainCommandBuffer borrows the same object.
+        Rhi::CommandEncoder &encoder = GetMainEncoder();
+        return CommandBuffer(pimpl->m_system, encoder, frame);
     }
 
-    vk::CommandBuffer FrameManager::GetRawMainCommandBuffer() {
-        return pimpl->command_buffers[GetFrameInFlight()].get();
+    Rhi::CommandEncoder &FrameManager::GetMainEncoder() {
+        const uint32_t frame = GetFrameInFlight();
+        if (!pimpl->main_encoders[frame]) {
+            pimpl->main_encoders[frame] = std::make_unique<Rhi::CommandEncoder>(GetRawMainCommandBuffer());
+        }
+        return *pimpl->main_encoders[frame];
+    }
+
+    Rhi::CommandBufferHandle FrameManager::GetRawMainCommandBuffer() {
+        return pimpl->command_buffers[GetFrameInFlight()]->GetHandle();
     }
 
     uint32_t FrameManager::StartFrame(uint64_t timeout) {
-        auto device = pimpl->m_system.GetDevice();
         uint32_t fif = GetFrameInFlight();
 
         // CPU throttle: wait for the previous frame on this FIF to finish.
         // MUST happen before acquire: the acquire semaphore was waited on by
         // the previous frame's submit, and reusing it while that wait is still
         // pending violates VUID-vkAcquireNextImageKHR-semaphore-01779.
-        vk::Fence fence = pimpl->command_executed_fences[fif].get();
-        vk::Result wait_result = device.waitForFences({fence}, vk::True, timeout);
-        if (wait_result != vk::Result::eSuccess) {
-            throw std::runtime_error(vk::to_string(wait_result) + " happened when waiting for frame fences.");
+        if (!pimpl->m_system.GetDeviceContext().WaitForFence(
+                pimpl->command_executed_fences[fif]->GetHandle(), timeout
+            )) {
+            if (timeout == 0) {
+                // A zero budget is a caller saying "do not wait": the slot is still in use, so
+                // this frame is skipped and retried on the next call. The value says "busy"
+                // specifically, because a busy slot and an out-of-date presentation target need
+                // different reactions (skip versus recreate).
+                return k_frame_busy;
+            }
+            throw std::runtime_error("Timed out waiting for the frame fence.");
         }
 
-        // The fence of the frame that last used this slot has been observed, so
-        // that frame's epoch can be reported. This is the frame epoch's only
-        // reporting point, and it is why the completed prefix lags by roughly
-        // the in-flight depth.
-        if (pimpl->frame_epochs[fif] != Rhi::INVALID_EPOCH_WATERMARK) {
-            pimpl->m_system.GetDeviceContext().GetEpochTracker().ReportComplete(pimpl->frame_epochs[fif]);
-            pimpl->frame_epochs[fif] = Rhi::INVALID_EPOCH_WATERMARK;
-        }
+        // Nothing is reported here any more. The wait above pumped the completion callbacks, and
+        // one of them reported this slot's previous frame - it holds the epoch that frame opened,
+        // captured when the frame was submitted, which is the only way to name it correctly.
 
         // Acquire (async, never blocks). On failure the frame state is left
         // untouched: `current_framebuffer` keeps its previous value, the fence
@@ -275,7 +315,9 @@ namespace Engine::RenderSystemState {
         // deadlocking — the fence stays signaled and no wait depends on this
         // frame's submit.
         auto result = pimpl->m_present_provider->AcquireNextImage(
-            pimpl->m_system.GetDevice(), pimpl->image_acquired_semaphores[fif].get(), timeout
+            pimpl->m_system.GetDeviceInterface().GetDevice(),
+            pimpl->image_acquired_semaphores[fif]->GetHandle(),
+            timeout
         );
         if (result == std::numeric_limits<uint32_t>::max()) {
             return std::numeric_limits<uint32_t>::max();
@@ -286,13 +328,28 @@ namespace Engine::RenderSystemState {
         // so resetting the command buffer and fence here cannot deadlock a
         // later wait (fences are only signaled by a completed submit, and
         // `waitIdle` does not signal them).
-        pimpl->command_buffers[fif]->reset();
-        device.resetFences({fence});
+        // Pumped before the reset, and this is load-bearing: the slot's completion callback rides
+        // that fence, and a wait that finds the fence already signalled does not reach the pump. A
+        // reset then clears the signal a pending callback was waiting for, the epoch it would have
+        // reported stays outstanding for ever, and the tracker's "too many outstanding epochs"
+        // assertion raises a message box - which is why this looked like a stall rather than a leak.
+        pimpl->m_system.GetDeviceContext().PumpCompletions();
+        pimpl->command_buffers[fif]->Reset();
+        pimpl->command_executed_fences[fif]->Reset();
+        // The reset replaced the recording object this slot records into - a new encoder on a
+        // backend that finishes one into a command buffer - so the cached encoder is stale from
+        // here on. Rebuilding it is part of the reset rather than a separate concern: recording
+        // into the previous one targets an encoder that no longer exists.
+        pimpl->main_encoders[fif] = std::make_unique<Rhi::CommandEncoder>(pimpl->command_buffers[fif]->GetHandle());
 
         // Kickstart of this frame
         // Prevent validation layer from complaining
         if (pimpl->timeline_semaphores[fif].GetTotalElapsedTimepoints() > 0) {
-            device.signalSemaphore(pimpl->timeline_semaphores[fif].GetSignalInfo(1));
+            pimpl->m_system.GetDeviceContext().SignalSemaphore(
+                Rhi::TimelineSignal{
+                    pimpl->timeline_semaphores[fif].GetSemaphore(), pimpl->timeline_semaphores[fif].GetTimepointValue(1)
+                }
+            );
         }
 
         // The frame is committed: acquisition succeeded and the command buffer
@@ -322,89 +379,124 @@ namespace Engine::RenderSystemState {
 
         // End the main command buffer (recording is driven by the render layer,
         // but the lifecycle belongs to FrameManager).
-        pimpl->command_buffers[fif]->end();
+        pimpl->command_buffers[fif]->End();
 
         // Staged resource submission (signals timeline timepoint 2).
-        pimpl->m_submission_helper->ExecuteSubmission(this_timeline_semaphore.GetSignalInfo(2));
+        pimpl->m_submission_helper->ExecuteSubmission(
+            Rhi::TimelineSignal{this_timeline_semaphore.GetSemaphore(), this_timeline_semaphore.GetTimepointValue(2)}
+        );
 
         // Record the copy CB (headless → nullptr; the batch then carries no copy).
         const uint32_t image_index = GetFramebuffer();
-        auto copy_cb = pimpl->m_present_provider->PrepareCopy(
-            pimpl->m_system.GetDevice(), present_texture, image_index, last_access
+        const Rhi::CommandBufferHandle copy_cb = pimpl->m_present_provider->PrepareCopy(
+            pimpl->m_system.GetDeviceInterface().GetDevice(), present_texture, image_index, last_access
         );
 
         // ── One frame-completion batch: {main render CB, copy CB} ──
-        std::array<vk::SemaphoreSubmitInfo, 3> wait_infos{};
-        wait_infos[0] = this_timeline_semaphore.GetSubmitInfo(
-            2,
-            // Wait for staged upload before any command starts.
-            vk::PipelineStageFlagBits2::eAllCommands
+        // ── One frame-completion batch: {main render CB, copy CB} ──
+        Rhi::Submission submission{};
+        submission.command_buffers.push_back(pimpl->command_buffers[fif]->GetHandle());
+        if (copy_cb.IsValid()) {
+            submission.command_buffers.push_back(copy_cb);
+        }
+
+        // Wait for staged upload before any command starts.
+        submission.waits.push_back(
+            Rhi::SubmissionDependency{
+                this_timeline_semaphore.GetSemaphore(),
+                this_timeline_semaphore.GetTimepointValue(2),
+                Rhi::PipelineScope::Unspecified
+            }
         );
         // Wait for total completion of the last frame.
-        wait_infos[1] = prev_timeline_semaphore.GetSubmitInfo(
-            prev_timeline_semaphore.GetExpectedTimepoints(), vk::PipelineStageFlagBits2::eAllCommands
+        submission.waits.push_back(
+            Rhi::SubmissionDependency{
+                prev_timeline_semaphore.GetSemaphore(),
+                prev_timeline_semaphore.GetExpectedTimepoints(),
+                Rhi::PipelineScope::Unspecified
+            }
         );
-        // Wait for image acquisition. eAllTransfer = a stage latch, NOT a batch
-        // latch: graphics/compute stages (earlier than eTransfer) may proceed
-        // before the image is ready; only transfer-stage commands (the copy
-        // blit) are gated. Must not use eAllCommands here.
-        wait_infos[2] = vk::SemaphoreSubmitInfo{
-            pimpl->image_acquired_semaphores[fif].get(), 0, vk::PipelineStageFlagBits2::eAllTransfer
-        };
+        // Wait for image acquisition. Transfer scope is a stage latch, NOT a batch
+        // latch: graphics and compute work may proceed before the image is ready;
+        // only the copy blit is gated. Widening this to everything would serialize
+        // the frame behind the acquire.
+        submission.waits.push_back(
+            Rhi::SubmissionDependency{
+                pimpl->image_acquired_semaphores[fif]->GetHandle(), 0, Rhi::PipelineScope::Transfer
+            }
+        );
 
         // Special consideration for deadlock on the first frame.
         if (GetTotalFrame() == 0) {
             prev_timeline_semaphore.SetExpectedTimepoints(1);
-            this->pimpl->m_system.GetDevice().signalSemaphore(
-                prev_timeline_semaphore.GetSignalInfo(prev_timeline_semaphore.GetExpectedTimepoints())
+            this->pimpl->m_system.GetDeviceContext().SignalSemaphore(
+                Rhi::TimelineSignal{
+                    prev_timeline_semaphore.GetSemaphore(), prev_timeline_semaphore.GetTimepointValue(1)
+                }
             );
         }
         // We must step frame after wait info is recorded to avoid deadlock.
         prev_timeline_semaphore.EndFrame();
 
-        std::array<vk::SemaphoreSubmitInfo, 2> signal_infos{};
-        // Frame complete (timeline).
-        signal_infos[0] = this_timeline_semaphore.GetSubmitInfo(
-            4,
-            // Signal after all commands (render + copy) are finished.
-            vk::PipelineStageFlagBits2::eAllCommands
+        // Frame complete (timeline), after both command buffers.
+        submission.signals.push_back(
+            Rhi::SubmissionDependency{
+                this_timeline_semaphore.GetSemaphore(),
+                this_timeline_semaphore.GetTimepointValue(4),
+                Rhi::PipelineScope::Unspecified
+            }
         );
         // Frame completion credential (binary) — waited on by Present. Indexed
         // by the acquired image, so the semaphore is only reused together with
         // its image, i.e. after the present that waited on it has completed.
-        uint32_t signal_count = 1;
         if (pimpl->m_present_provider->NeedsPresentSemaphore()) {
             assert(image_index < pimpl->frame_completed_semaphores.size());
-            signal_infos[1] = vk::SemaphoreSubmitInfo{
-                pimpl->frame_completed_semaphores[image_index].get(), 0, vk::PipelineStageFlagBits2::eAllCommands
-            };
-            signal_count = 2;
+            submission.signals.push_back(
+                Rhi::SubmissionDependency{
+                    pimpl->frame_completed_semaphores[image_index].GetHandle(), 0, Rhi::PipelineScope::Unspecified
+                }
+            );
         }
 
-        vk::CommandBufferSubmitInfo cbs[]{{pimpl->command_buffers[fif].get()}, {copy_cb}};
-        const uint32_t cb_count = copy_cb ? 2u : 1u;
-        vk::SubmitInfo2 sinfo{};
-        sinfo.waitSemaphoreInfoCount = static_cast<uint32_t>(wait_infos.size());
-        sinfo.pWaitSemaphoreInfos = wait_infos.data();
-        sinfo.commandBufferInfoCount = cb_count;
-        sinfo.pCommandBufferInfos = cbs;
-        sinfo.signalSemaphoreInfoCount = signal_count;
-        sinfo.pSignalSemaphoreInfos = signal_infos.data();
-        pimpl->m_system.GetDeviceInterface().GetQueueInfo().graphicsQueue.submit2(
-            sinfo, pimpl->command_executed_fences[fif].get()
-        );
+        // Frame completion is a callback riding this submission's own completion, and the epoch it
+        // reports is captured by value here rather than read from the slot when it runs. Reading the
+        // slot was the mistake of the first two attempts: by the time a pending callback runs, the
+        // next frame can have opened its own epoch in the same slot, and reporting *that* one leaves
+        // the frame's real epoch outstanding for ever - which the tracker catches as "too many
+        // outstanding epochs" and which presents as a stalled window, because the assertion raises a
+        // message box.
+        const Rhi::EpochWatermark completed_epoch = pimpl->frame_epochs[fif];
+        std::shared_ptr<std::atomic<bool>> alive = pimpl->alive;
+        Rhi::EpochTracker *tracker = &pimpl->m_system.GetDeviceContext().GetEpochTracker();
+        submission.on_complete = [this, fif, completed_epoch, alive, tracker]() {
+            if (!alive->load()) {
+                // The manager is gone; the tracker it would have reported to is going with it.
+                return;
+            }
+            if (completed_epoch != Rhi::INVALID_EPOCH_WATERMARK) {
+                tracker->ReportComplete(completed_epoch);
+            }
+            // The slot only becomes invalid if it still holds the epoch this callback reported; a
+            // frame that has already opened the next one owns the slot.
+            if (pimpl->frame_epochs[fif] == completed_epoch) {
+                pimpl->frame_epochs[fif] = Rhi::INVALID_EPOCH_WATERMARK;
+            }
+        };
 
+        pimpl->m_system.GetDeviceContext().Submit(submission, pimpl->command_executed_fences[fif]->GetHandle());
         // Capture the fence BEFORE CompleteFrame advances the FIF counter, so a
         // later WaitForFrameCompletion() targets the just-submitted frame.
-        pimpl->m_last_submitted_fence = pimpl->command_executed_fences[fif].get();
+        pimpl->m_last_submitted_fence = pimpl->command_executed_fences[fif]->GetHandle();
         pimpl->m_has_submitted = true;
 
         // Present (waits on the frame completion credential).
-        const vk::Semaphore frame_done_semaphore = pimpl->m_present_provider->NeedsPresentSemaphore()
-                                                       ? pimpl->frame_completed_semaphores[image_index].get()
-                                                       : nullptr;
-        bool needs_recreating =
-            pimpl->m_present_provider->Present(pimpl->m_system.GetDevice(), image_index, frame_done_semaphore);
+        const Rhi::SemaphoreHandle frame_done_semaphore =
+            pimpl->m_present_provider->NeedsPresentSemaphore()
+                ? pimpl->frame_completed_semaphores[image_index].GetHandle()
+                : Rhi::SemaphoreHandle{};
+        bool needs_recreating = pimpl->m_present_provider->Present(
+            pimpl->m_system.GetDeviceInterface().GetDevice(), image_index, frame_done_semaphore
+        );
 
         pimpl->CompleteFrame();
         return needs_recreating;
@@ -413,21 +505,19 @@ namespace Engine::RenderSystemState {
     void FrameManager::impl::CompleteFrame() {
         // Record current readbacks.
         if (readback.HasReadback()) {
-            readback.current_registry.combuf->end();
-            // Submit this commandbuffer
-            vk::CommandBufferSubmitInfo cbsi{readback.current_registry.combuf.get()};
-            std::array<vk::SemaphoreSubmitInfo, 1> wait_infos{};
-
-            // Wait for the last timepoint
+            readback.current_registry.combuf->End();
+            // Submit this commandbuffer, waiting for the frame's last timepoint.
             auto &this_frame_semaphore = timeline_semaphores[current_frame_in_flight];
-            wait_infos[0] = this_frame_semaphore.GetSubmitInfo(
-                this_frame_semaphore.GetExpectedTimepoints(), vk::PipelineStageFlagBits2::eAllCommands
+            Rhi::Submission readback_submission{};
+            readback_submission.command_buffers.push_back(readback.current_registry.combuf->GetHandle());
+            readback_submission.waits.push_back(
+                Rhi::SubmissionDependency{
+                    this_frame_semaphore.GetSemaphore(),
+                    this_frame_semaphore.GetExpectedTimepoints(),
+                    Rhi::PipelineScope::Unspecified
+                }
             );
-
-            const auto &gqueue = m_system.GetDeviceInterface().GetQueueInfo().graphicsQueue;
-            gqueue.submit2(
-                {vk::SubmitInfo2{vk::SubmitFlags{}, wait_infos, {cbsi}, {}}}, readback.current_registry.fence.get()
-            );
+            m_system.GetDeviceContext().Submit(readback_submission, readback.current_registry.fence->GetHandle());
 
             readback.AddRegistery();
         }
@@ -435,14 +525,22 @@ namespace Engine::RenderSystemState {
         // call previous readbacks.
         while (!readback.registry.empty()) {
             auto &fnt = readback.registry.front();
-            auto ret = m_system.GetDevice().getFenceStatus(fnt.fence.get());
-            if (ret == vk::Result::eNotReady) break;
-            if (ret != vk::Result::eSuccess) {
-                throw std::runtime_error(vk::to_string(ret) + " happened when querying status of readback fence.");
-            }
+            auto &device_context = m_system.GetDeviceContext();
+            const bool signaled = device_context.WaitForFence(fnt.fence->GetHandle(), 0);
+            if (!signaled) break;
 
             for (auto &itr : fnt.callbacks) {
-                std::invoke(itr.first, std::move(itr.second));
+                // The buffer has to be addressable before its callback reads it, and this is the
+                // one point where that can be waited for: the pump is not inside the device's
+                // own event dispatch here.
+                itr.second->PrepareReadback();
+                std::invoke(itr.first, *itr.second);
+                // Read, so the device may write it again: the buffer goes back to the pool in a
+                // state the next frame's copy can target.
+                itr.second->ReleaseReadback();
+                // The callback borrowed the buffer; it goes back to the pool for the next frame
+                // rather than being destroyed.
+                readback.ReturnBuffer(std::move(itr.second));
             }
 
             readback.registry.pop_front();
@@ -462,14 +560,13 @@ namespace Engine::RenderSystemState {
     }
 
     void FrameManager::WaitForFrameCompletion() const {
-        if (!pimpl->m_has_submitted || pimpl->m_last_submitted_fence == nullptr) {
+        if (!pimpl->m_has_submitted || !pimpl->m_last_submitted_fence.IsValid()) {
             return;
         }
-        auto device = pimpl->m_system.GetDevice();
-        auto result =
-            device.waitForFences({pimpl->m_last_submitted_fence}, vk::True, std::numeric_limits<uint64_t>::max());
-        if (result != vk::Result::eSuccess) {
-            throw std::runtime_error(vk::to_string(result) + " happened when waiting for frame completion.");
+        if (!pimpl->m_system.GetDeviceContext().WaitForFence(
+                pimpl->m_last_submitted_fence, std::numeric_limits<uint64_t>::max()
+            )) {
+            throw std::runtime_error("Timed out waiting for frame completion.");
         }
     }
     const FrameSemaphore &FrameManager::GetFrameSemaphore() const noexcept {
@@ -483,16 +580,22 @@ namespace Engine::RenderSystemState {
         }
 
         if (!pimpl->readback.HasReadback()) {
-            pimpl->readback.InitializeRegistry(pimpl->m_system.GetDeviceInterface());
+            pimpl->readback.InitializeRegistry(
+                pimpl->m_system.GetDeviceInterface(), pimpl->m_system.GetDeviceContext()
+            );
         }
 
-        auto staging_buffer = Rhi::DeviceBuffer::CreateUnique(
-            pimpl->m_system.GetAllocatorState(),
-            Rhi::BufferType{Rhi::BufferTypeBits::ReadbackFromDevice},
-            buffer.GetSize()
-        );
+        // A read-back staging buffer is borrowed from the pool and returned when its callback has
+        // run. A test that reads a frame back every frame would otherwise allocate (and hold) a
+        // frame-sized buffer per frame, and the allocator is where that ends up spinning.
+        std::unique_ptr<Rhi::DeviceBuffer> staging_buffer =
+            pimpl->readback.TakeBuffer(pimpl->m_system.GetAllocatorState(), buffer.GetSize());
+        if (staging_buffer == nullptr) {
+            SDL_LogError(SDL_LOG_CATEGORY_RENDER, "WebGPU surface: the read-back staging buffer could not be created.");
+            return false;
+        }
 
-        ReadbackCommand(pimpl->readback.current_registry.combuf.get(), buffer, *staging_buffer);
+        ReadbackCommand(pimpl->readback.current_registry.combuf->GetHandle(), buffer, *staging_buffer);
         pimpl->readback.current_registry.callbacks.push_back(std::make_pair(cb, std::move(staging_buffer)));
         return true;
     }

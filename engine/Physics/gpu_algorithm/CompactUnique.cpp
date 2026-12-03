@@ -1,7 +1,5 @@
 #include "CompactUnique.h"
 
-#include <vulkan/vulkan.hpp>
-
 #include "ParallelScan.h"
 #include "Physics/PhysicsDispatch.h"
 #include "Physics/PhysicsSpirvLoader.h"
@@ -69,7 +67,7 @@ namespace Engine {
     }
 
     void CompactUnique::Record(
-        vk::CommandBuffer cb,
+        Rhi::CommandEncoder &encoder,
         Rhi::ComputeBuffer &keys_buf,
         Rhi::ComputeBuffer &count_buf,
         Rhi::ComputeBuffer &elem_count_buf,
@@ -89,31 +87,32 @@ namespace Engine {
         // 4. scan it into compacted positions, 5. clear the count, 6. scatter.
         const uint32_t wg = (elem_capacity + 63u) / 64u;
         m_impl->flag_kernel->Dispatch(
-            cb, {{"SortedKeys", keys_buf}, {"UniqueFlags", flags_buf}, {"ElemCount", elem_count_buf}}, wg, 1, 1
+            encoder, {{"SortedKeys", keys_buf}, {"UniqueFlags", flags_buf}, {"ElemCount", elem_count_buf}}, wg, 1, 1
         );
-        DispatchBarrier(cb);
+        DispatchBarrier(encoder);
 
         // The flag pass only writes `[0, count)`, but the scan below spans the whole
         // capacity, so the tail must be cleared first: a scan must never read
         // uninitialized storage, even where its result is discarded.
-        m_impl->memset_kernel->Dispatch(cb, {{"Target", offsets_buf}}, wg, 1, 1, elem_capacity);
-        DispatchBarrier(cb);
+        m_impl->memset_kernel->Dispatch(encoder, {{"Target", offsets_buf}}, wg, 1, 1, elem_capacity);
+        DispatchBarrier(encoder);
 
         m_impl->copy_kernel->Dispatch(
-            cb, {{"SrcBuffer", flags_buf}, {"DstBuffer", offsets_buf}, {"ElemCount", elem_count_buf}}, wg, 1, 1
+            encoder, {{"SrcBuffer", flags_buf}, {"DstBuffer", offsets_buf}, {"ElemCount", elem_count_buf}}, wg, 1, 1
         );
-        DispatchBarrier(cb);
+        DispatchBarrier(encoder);
 
-        m_impl->scan->Record(cb, offsets_buf, offsets_buf, elem_capacity);
-        DispatchBarrier(cb);
+        m_impl->scan->Record(encoder, offsets_buf, offsets_buf, elem_capacity);
+        DispatchBarrier(encoder);
 
-        m_impl->memset_kernel->Dispatch(cb, {{"Target", count_buf}}, 1, 1, 1, 1u);
-        DispatchBarrier(cb);
+        m_impl->memset_kernel->Dispatch(encoder, {{"Target", count_buf}}, 1, 1, 1, 1u);
+        DispatchBarrier(encoder);
 
+        // The scatter compacts in place: one `SortedKeys` binding, read and written. Two bindings
+        // of the same buffer are rejected by WebGPU when either is writable.
         m_impl->scatter_kernel->Dispatch(
-            cb,
+            encoder,
             {{"SortedKeys", keys_buf},
-             {"CompactKeys", keys_buf},
              {"OriginalFlags", flags_buf},
              {"FlagOffsets", offsets_buf},
              {"UniqueCount", count_buf},

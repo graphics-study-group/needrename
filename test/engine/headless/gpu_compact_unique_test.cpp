@@ -1,5 +1,7 @@
 #include "Framework/MainClass.h"
 #include "Render/FullRenderSystem.h"
+#include "Rhi/Backend/Vulkan/VulkanHandles.h"
+#include "Rhi/Backend/Vulkan/VulkanStructs.h"
 #include "Rhi/Pipeline/ComputeKernel.h"
 
 #include <Physics/PhysicsSpirvLoader.h>
@@ -74,9 +76,10 @@ namespace {
 
     vk::CommandBuffer BeginCommandBuffer(RenderSystem &rsys) {
         const auto &queues = rsys.GetDeviceInterface().GetQueueInfo();
-        auto cb = rsys.GetDevice().allocateCommandBuffers(
-            vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
-        )[0];
+        auto cb = ToVulkanDevice(rsys.GetDeviceInterface().GetDevice())
+                      .allocateCommandBuffers(
+                          vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
+                      )[0];
         cb.begin(vk::CommandBufferBeginInfo{});
         return cb;
     }
@@ -112,7 +115,8 @@ namespace {
         CompactUnique compact{rsys.GetDeviceContext()};
 
         auto cb = BeginCommandBuffer(rsys);
-        compact.Record(cb, *keys_buf, *count_buf, *elem_count_buf, kCapacity);
+        Rhi::CommandEncoder encoder{Rhi::FromVulkan(cb)};
+        compact.Record(encoder, *keys_buf, *count_buf, *elem_count_buf, kCapacity);
         cb.end();
         Submit(rsys, cb);
 
@@ -194,14 +198,15 @@ namespace {
         };
 
         auto cb = BeginCommandBuffer(rsys);
-        radix_sort.Record(cb, sort_buffers, kCapacity, kShapeCount * kShapeCount - 1u);
+        Rhi::CommandEncoder encoder{Rhi::FromVulkan(cb)};
+        radix_sort.Record(encoder, sort_buffers, kCapacity, kShapeCount * kShapeCount - 1u);
         cb.pipelineBarrier2(vk::DependencyInfo{{}, {kComputeBarrier}, {}, {}});
 
-        compact.Record(cb, *keys_a, *unique_count_buf, *pair_count_buf, kCapacity);
+        compact.Record(encoder, *keys_a, *unique_count_buf, *pair_count_buf, kCapacity);
         cb.pipelineBarrier2(vk::DependencyInfo{{}, {kComputeBarrier}, {}, {}});
 
         unpack_kernel.Dispatch(
-            cb,
+            encoder,
             {{"CompactedKeys", Rhi::ComputeKernelResource::Buffer(*keys_a)},
              {"CollisionPairs", Rhi::ComputeKernelResource::Buffer(*pairs_buf)},
              {"UniqueCount", Rhi::ComputeKernelResource::Buffer(*unique_count_buf)},

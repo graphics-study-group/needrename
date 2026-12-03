@@ -1,5 +1,7 @@
 #include "Framework/MainClass.h"
 #include "Render/FullRenderSystem.h"
+#include "Rhi/Backend/Vulkan/VulkanHandles.h"
+#include "Rhi/Backend/Vulkan/VulkanStructs.h"
 
 #include <Physics/gpu_algorithm/RadixSort.h>
 
@@ -104,11 +106,13 @@ namespace {
         };
 
         const auto &queues = rsys.GetDeviceInterface().GetQueueInfo();
-        auto cb = rsys.GetDevice().allocateCommandBuffers(
-            vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
-        )[0];
+        auto cb = ToVulkanDevice(rsys.GetDeviceInterface().GetDevice())
+                      .allocateCommandBuffers(
+                          vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
+                      )[0];
+        Rhi::CommandEncoder record_encoder{Rhi::FromVulkan(cb)};
         cb.begin(vk::CommandBufferBeginInfo{});
-        sorter.Record(cb, buffers, capacity, max_key_value);
+        sorter.Record(record_encoder, buffers, capacity, max_key_value);
         cb.end();
         Submit(rsys, cb);
 
@@ -333,13 +337,15 @@ int main() {
         };
 
         const auto &queues = rsys->GetDeviceInterface().GetQueueInfo();
-        auto cb = rsys->GetDevice().allocateCommandBuffers(
-            vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
-        )[0];
+        auto cb = ToVulkanDevice(rsys->GetDeviceInterface().GetDevice())
+                      .allocateCommandBuffers(
+                          vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
+                      )[0];
+        Rhi::CommandEncoder record_encoder{Rhi::FromVulkan(cb)};
         bool threw = false;
         cb.begin(vk::CommandBufferBeginInfo{});
         try {
-            sorter.Record(cb, buffers, 0u, 4096u);
+            sorter.Record(record_encoder, buffers, 0u, 4096u);
         } catch (...) {
             threw = true;
         }
@@ -368,15 +374,17 @@ int main() {
         count_buf->Flush();
 
         const auto &queues = rsys->GetDeviceInterface().GetQueueInfo();
-        auto cb = rsys->GetDevice().allocateCommandBuffers(
-            vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
-        )[0];
+        auto cb = ToVulkanDevice(rsys->GetDeviceInterface().GetDevice())
+                      .allocateCommandBuffers(
+                          vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
+                      )[0];
+        Rhi::CommandEncoder record_encoder{Rhi::FromVulkan(cb)};
         cb.begin(vk::CommandBufferBeginInfo{});
 
         bool zero_bound_threw = false;
         try {
             const RadixSortBuffers buffers{.keys = keys.get(), .count = count_buf.get()};
-            sorter.Record(cb, buffers, kCapacity, 0u);
+            sorter.Record(record_encoder, buffers, kCapacity, 0u);
         } catch (const std::invalid_argument &) {
             zero_bound_threw = true;
         } catch (...) {
@@ -386,7 +394,7 @@ int main() {
         bool oversize_threw = false;
         try {
             const RadixSortBuffers buffers{.keys = keys.get(), .count = count_buf.get()};
-            sorter.Record(cb, buffers, kCapacity * 2u, 4096u);
+            sorter.Record(record_encoder, buffers, kCapacity * 2u, 4096u);
         } catch (const std::runtime_error &) {
             oversize_threw = true;
         } catch (...) {
@@ -401,7 +409,7 @@ int main() {
                 .payload = payload.get(),
                 .count = count_buf.get(),
             };
-            sorter.Record(cb, buffers, kCapacity, 4096u);
+            sorter.Record(record_encoder, buffers, kCapacity, 4096u);
         } catch (const std::runtime_error &) {
             short_payload_threw = true;
         } catch (...) {

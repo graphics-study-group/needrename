@@ -1,31 +1,24 @@
-#include "CommandBuffer.h"
+#include "Render/Pipeline/CommandBuffer.h"
 
-#include "Render/AttachmentUtilsFunc.h"
-#include "Render/Pipeline/Material/MaterialInstance.h"
-#include "Render/Pipeline/Material/MaterialLibrary.h"
-#include "Render/Pipeline/Renderer/Camera.h"
-#include "Render/Pipeline/Renderer/IVertexBasedRenderer.h"
-#include "Render/Pipeline/Renderer/VertexAttribute.h"
-#include "Render/RenderSystem.h"
-#include "Render/RenderSystem/CameraManager.h"
-#include "Render/RenderSystem/FrameManager.h"
+#if defined(ENGINE_RHI_BACKEND_VULKAN)
+// Recording a render command buffer reaches Vulkan for the parts the seam does not cover yet:
+// the debug label region and the attachment utilities. Both are no-ops or absent on the other
+// backend, which is why they sit behind the switch.
+#include "Render/Backend/Vulkan/AttachmentUtilsFunc.h"
+#include "Rhi/Backend/Vulkan/MemoryAccessHelper.hpp"
+#include "Rhi/Backend/Vulkan/VulkanDebugUtils.h"
+#include "Rhi/Backend/Vulkan/VulkanHandles.h"
+#include "Rhi/Backend/Vulkan/VulkanImageUtils.h"
+#endif
+
 #include "Render/RenderSystem/IPresentProvider.h"
-#include "Render/RenderSystem/RendererManager.h"
-#include "Render/Resource/MaterialInstanceManager.h"
-#include "Render/Resource/MemoryAccessHelper.hpp"
-#include "Render/Resource/RenderTargetTexture.h"
-#include "Rhi/Buffer/DeviceBuffer.h"
-#include "Rhi/Device/DebugUtils.h"
-#include "Rhi/Texture/Texture.h"
-
 #include <SDL3/SDL.h>
 #include <glm.hpp>
-#include <vulkan/vulkan.hpp>
 
 namespace Engine {
 
-    CommandBuffer::CommandBuffer(RenderSystem &system, vk::CommandBuffer _cb, uint32_t frame_in_flight) :
-        m_system(system), cb(_cb), m_inflight_frame_index(frame_in_flight) {
+    CommandBuffer::CommandBuffer(RenderSystem &system, Rhi::CommandEncoder &encoder, uint32_t frame_in_flight) :
+        m_system(system), cb(encoder.GetHandle()), m_encoder(&encoder), m_inflight_frame_index(frame_in_flight) {
     }
 
     // ── Transfer ────────────────────────────────────────────────────────────
@@ -68,31 +61,21 @@ namespace Engine {
         assert(src_area.x0 < src_area.x1 && src_area.y0 < src_area.y1 && src_area.z0 < src_area.z1);
         assert(dst_area.x0 < dst_area.x1 && dst_area.y0 < dst_area.y1 && dst_area.z0 < src_area.z1);
 
-        vk::ImageBlit2 blit{
-            vk::ImageSubresourceLayers{
-                vk::ImageAspectFlagBits::eColor,
-                src_area.mip_level,
-                src_area.array_layer_base,
-                src_area.array_layer_count
-            },
-            {vk::Offset3D{src_area.x0, src_area.y0, src_area.z0}, vk::Offset3D{src_area.x1, src_area.y1, src_area.z1}},
-            vk::ImageSubresourceLayers{
-                vk::ImageAspectFlagBits::eColor,
-                dst_area.mip_level,
-                dst_area.array_layer_base,
-                dst_area.array_layer_count
-            },
-            {vk::Offset3D{dst_area.x0, dst_area.y0, dst_area.z0}, vk::Offset3D{dst_area.x1, dst_area.y1, dst_area.z1}},
-        };
-        vk::BlitImageInfo2 bii{
-            src.GetImage(),
-            vk::ImageLayout::eTransferSrcOptimal,
-            dst.GetImage(),
-            vk::ImageLayout::eTransferDstOptimal,
-            {blit},
-            vk::Filter::eLinear
-        };
-        cb.blitImage2(bii);
+        Rhi::ImageBlitDescription blit{};
+        blit.source = src.GetImage();
+        blit.destination = dst.GetImage();
+        blit.aspect = Rhi::ImageAspect::Color;
+        blit.source_mip = src_area.mip_level;
+        blit.source_layer = src_area.array_layer_base;
+        blit.source_layer_count = src_area.array_layer_count;
+        blit.destination_mip = dst_area.mip_level;
+        blit.destination_layer = dst_area.array_layer_base;
+        blit.destination_layer_count = dst_area.array_layer_count;
+        blit.source_min = Rhi::Offset3D{src_area.x0, src_area.y0, src_area.z0};
+        blit.source_max = Rhi::Offset3D{src_area.x1, src_area.y1, src_area.z1};
+        blit.destination_min = Rhi::Offset3D{dst_area.x0, dst_area.y0, dst_area.z0};
+        blit.destination_max = Rhi::Offset3D{dst_area.x1, dst_area.y1, dst_area.z1};
+        m_encoder->BlitImage(blit, true);
     }
 
     void CommandBuffer::RecordCopyImageToBuffer(
@@ -100,46 +83,37 @@ namespace Engine {
     ) {
         const auto &desc = image.GetTextureDescription();
 
-        // Pre-barrier: source image into a copyable layout.
-        vk::ImageMemoryBarrier2 pre_barrier{
-            vk::PipelineStageFlagBits2::eAllCommands,
-            GetAccessFlags({last_access}),
-            vk::PipelineStageFlagBits2::eAllTransfer,
-            vk::AccessFlagBits2::eTransferRead,
-            GetImageLayout({last_access}),
-            vk::ImageLayout::eTransferSrcOptimal,
-            vk::QueueFamilyIgnored,
-            vk::QueueFamilyIgnored,
-            image.GetImage(),
-            vk::ImageSubresourceRange{vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1}
-        };
-        cb.pipelineBarrier2(vk::DependencyInfo{{}, {}, {}, pre_barrier});
+        // Pre-barrier: source image into a copyable layout. The transition is one
+        // the caller knows the shape of - a single mip and layer, colour aspect,
+        // read by a copy - so it is recorded through the seam.
+        Rhi::ImageBarrier pre_barrier{};
+        pre_barrier.image = image.GetImage();
+        pre_barrier.aspect = Rhi::ImageAspect::Color;
+        pre_barrier.base_mip = 0;
+        pre_barrier.mip_count = 1;
+        pre_barrier.base_layer = 0;
+        pre_barrier.layer_count = 1;
+        pre_barrier.from = {last_access};
+        pre_barrier.to = {Rhi::MemoryAccessTypeImageBits::TransferRead};
+        pre_barrier.from_scope = Rhi::PipelineScope::Unspecified;
+        pre_barrier.to_scope = Rhi::PipelineScope::Transfer;
+        m_encoder->Barrier(pre_barrier);
 
-        vk::BufferImageCopy region{
-            0, // bufferOffset
-            0, // bufferRowLength (tight packing)
-            0, // bufferImageHeight
-            vk::ImageSubresourceLayers{vk::ImageAspectFlagBits::eColor, 0, 0, 1},
-            vk::Offset3D{0, 0, 0},
-            vk::Extent3D{desc.width, desc.height, desc.depth}
-        };
-        cb.copyImageToBuffer(image.GetImage(), vk::ImageLayout::eTransferSrcOptimal, dst.GetBuffer(), region);
+        m_encoder->CopyImageToBuffer(
+            image.GetImage(),
+            dst.GetBuffer(),
+            Rhi::Extent3D{desc.width, desc.height, desc.depth},
+            Rhi::ImageAspect::Color
+        );
 
         // Post-barrier: restore the source image to its nominal layout so the
         // frame-completion blit (or any later pass) still observes it.
-        vk::ImageMemoryBarrier2 post_barrier{
-            vk::PipelineStageFlagBits2::eAllTransfer,
-            vk::AccessFlagBits2::eTransferRead,
-            vk::PipelineStageFlagBits2::eAllCommands,
-            vk::AccessFlagBits2::eMemoryRead,
-            vk::ImageLayout::eTransferSrcOptimal,
-            GetImageLayout({last_access}),
-            vk::QueueFamilyIgnored,
-            vk::QueueFamilyIgnored,
-            image.GetImage(),
-            vk::ImageSubresourceRange{vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1}
-        };
-        cb.pipelineBarrier2(vk::DependencyInfo{{}, {}, {}, post_barrier});
+        Rhi::ImageBarrier post_barrier = pre_barrier;
+        post_barrier.from = {Rhi::MemoryAccessTypeImageBits::TransferRead};
+        post_barrier.to = {};
+        post_barrier.from_scope = Rhi::PipelineScope::Transfer;
+        post_barrier.to_scope = Rhi::PipelineScope::Unspecified;
+        m_encoder->Barrier(post_barrier);
     }
 
     // ── Render pass ─────────────────────────────────────────────────────────
@@ -147,105 +121,104 @@ namespace Engine {
     void CommandBuffer::BeginRendering(
         const AttachmentUtils::AttachmentDescription &color,
         const AttachmentUtils::AttachmentDescription &depth,
-        vk::Extent2D extent,
+        Rhi::Extent2D extent,
         const std::string &name
     ) {
-        std::vector<vk::RenderingAttachmentInfo> color_attachment;
+        Rhi::RenderPassDescription description{};
+        description.area = Rhi::Rect2D{Rhi::Offset2D{0, 0}, Rhi::Extent2D{extent.width, extent.height}};
 
         if (color.texture) {
-            color_attachment.push_back(GetVkAttachmentInfo(color, vk::ImageLayout::eColorAttachmentOptimal));
+            Rhi::ColorAttachmentDescription attachment{};
+            attachment.view = color.texture->GetImageView(color.range);
+            attachment.load = AttachmentUtils::ToRhiLoadOperation(color.load_op);
+            attachment.store = AttachmentUtils::ToRhiStoreOperation(color.store_op);
+            attachment.clear = AttachmentUtils::ToRhiClearColor(color.clear_value);
+            description.color_attachments.push_back(attachment);
             m_pripr.color_attachment_format[0] = color.texture->GetTextureDescription().format;
             m_pripr.color_attachment_format[1] = Rhi::ImageFormat::UNDEFINED;
         } else {
             m_pripr.color_attachment_format[0] = Rhi::ImageFormat::UNDEFINED;
         }
 
-        vk::RenderingAttachmentInfo depth_attachment;
         if (depth.texture) {
-            depth_attachment = vk::RenderingAttachmentInfo{
-                GetVkAttachmentInfo(depth, vk::ImageLayout::eDepthStencilAttachmentOptimal)
-            };
+            description.depth_attachment.view = depth.texture->GetImageView(depth.range);
+            description.depth_attachment.load = AttachmentUtils::ToRhiLoadOperation(depth.load_op);
+            description.depth_attachment.store = AttachmentUtils::ToRhiStoreOperation(depth.store_op);
+            description.depth_attachment.clear_depth = AttachmentUtils::ToRhiClearDepth(depth.clear_value);
             m_pripr.depth_stencil_attachment_format = depth.texture->GetTextureDescription().format;
         } else {
             m_pripr.depth_stencil_attachment_format = Rhi::ImageFormat::UNDEFINED;
         }
 
-        vk::RenderingInfo info{
-            vk::RenderingFlags{0},
-            vk::Rect2D{{0, 0}, extent},
-            1,
-            0,
-            color_attachment,
-            depth.texture ? &depth_attachment : nullptr,
-            nullptr
-        };
-        DEBUG_CMD_START_LABEL(cb, name.c_str());
-        cb.beginRendering(info);
+#if defined(ENGINE_RHI_BACKEND_VULKAN)
+        DEBUG_CMD_START_LABEL(Rhi::ToVulkanCommandBuffer(cb), name.c_str());
+#endif
+        m_encoder->BeginRenderPass(description);
     }
 
     void CommandBuffer::BeginRendering(
         const std::vector<AttachmentUtils::AttachmentDescription> &colors,
         const AttachmentUtils::AttachmentDescription depth,
-        vk::Extent2D extent,
+        Rhi::Extent2D extent,
         const std::string &name
     ) {
-        std::vector<vk::RenderingAttachmentInfo> color_attachment_info(colors.size(), vk::RenderingAttachmentInfo{});
         assert(colors.size() < 8 && "At most 8 color rendering targets are supported.");
+
+        Rhi::RenderPassDescription description{};
+        description.area = Rhi::Rect2D{Rhi::Offset2D{0, 0}, Rhi::Extent2D{extent.width, extent.height}};
+        description.color_attachments.reserve(colors.size());
         for (size_t i = 0; i < colors.size(); i++) {
-            color_attachment_info[i] = GetVkAttachmentInfo(colors[i], vk::ImageLayout::eColorAttachmentOptimal);
+            Rhi::ColorAttachmentDescription attachment{};
+            attachment.view = colors[i].texture->GetImageView(colors[i].range);
+            attachment.load = AttachmentUtils::ToRhiLoadOperation(colors[i].load_op);
+            attachment.store = AttachmentUtils::ToRhiStoreOperation(colors[i].store_op);
+            attachment.clear = AttachmentUtils::ToRhiClearColor(colors[i].clear_value);
+            description.color_attachments.push_back(attachment);
             m_pripr.color_attachment_format[i] = colors[i].texture->GetTextureDescription().format;
         }
         if (colors.size() < 8) {
             m_pripr.color_attachment_format[colors.size()] = Rhi::ImageFormat::UNDEFINED;
         }
 
-        vk::RenderingAttachmentInfo depth_attachment_info{};
         if (depth.texture) {
-            depth_attachment_info = GetVkAttachmentInfo(depth, vk::ImageLayout::eDepthStencilAttachmentOptimal);
+            description.depth_attachment.view = depth.texture->GetImageView(depth.range);
+            description.depth_attachment.load = AttachmentUtils::ToRhiLoadOperation(depth.load_op);
+            description.depth_attachment.store = AttachmentUtils::ToRhiStoreOperation(depth.store_op);
+            description.depth_attachment.clear_depth = AttachmentUtils::ToRhiClearDepth(depth.clear_value);
             m_pripr.depth_stencil_attachment_format = depth.texture->GetTextureDescription().format;
         } else {
             m_pripr.depth_stencil_attachment_format = Rhi::ImageFormat::UNDEFINED;
         }
 
-        vk::RenderingInfo info{
-            vk::RenderingFlags{0},
-            vk::Rect2D{{0, 0}, extent},
-            1,
-            0,
-            color_attachment_info,
-            depth.texture ? &depth_attachment_info : nullptr,
-            nullptr
-        };
-
-        DEBUG_CMD_START_LABEL(cb, name.c_str());
-        cb.beginRendering(info);
+#if defined(ENGINE_RHI_BACKEND_VULKAN)
+        DEBUG_CMD_START_LABEL(Rhi::ToVulkanCommandBuffer(cb), name.c_str());
+#endif
+        // A render pass starts with no pipeline, whichever backend records it: the interface
+        // requires one to be set inside every pass, so the cached "already bound" state from
+        // the previous pass has to be forgotten here.
+        m_bound_material_pipeline.reset();
+        m_encoder->BeginRenderPass(description);
     }
 
     void CommandBuffer::EndRendering() {
-        cb.endRendering();
-        DEBUG_CMD_END_LABEL(cb);
+        m_encoder->EndRenderPass();
+#if defined(ENGINE_RHI_BACKEND_VULKAN)
+        DEBUG_CMD_END_LABEL(Rhi::ToVulkanCommandBuffer(cb));
+#endif
         m_pripr = {};
     }
 
     // ── Scene / Camera / Material ───────────────────────────────────────────
 
     void CommandBuffer::BindSceneResources(const RenderSystemState::SceneDataManager &sdm) {
-        cb.bindDescriptorSets(
-            vk::PipelineBindPoint::eGraphics,
-            sdm.GetCommonPipelineLayout(),
-            0,
-            {sdm.GetLightDescriptorSet(m_inflight_frame_index)},
-            {}
+        m_encoder->BindGraphicsDescriptorSet(
+            0, sdm.GetLightDescriptorSet(m_inflight_frame_index), sdm.GetCommonPipelineLayout()
         );
     }
 
     void CommandBuffer::BindCameraResources(const RenderSystemState::CameraManager &cm) {
-        cb.bindDescriptorSets(
-            vk::PipelineBindPoint::eGraphics,
-            cm.GetCommonPipelineLayout(),
-            1,
-            {cm.GetDescriptorSet(m_inflight_frame_index)},
-            {}
+        m_encoder->BindGraphicsDescriptorSet(
+            1, cm.GetDescriptorSet(m_inflight_frame_index), cm.GetCommonPipelineLayout()
         );
     }
 
@@ -253,44 +226,30 @@ namespace Engine {
         const auto &pipeline = tpl.GetPipeline();
         const auto &pipeline_layout = tpl.GetPipelineLayout();
 
-        bool bind_new_pipeline = false;
-        if (!m_bound_material_pipeline.has_value()) {
-            bind_new_pipeline = true;
-        } else if (pipeline != m_bound_material_pipeline.value().first
-                   || pipeline_layout != m_bound_material_pipeline.value().second) {
-            bind_new_pipeline = true;
-        }
-        if (bind_new_pipeline) {
-            cb.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline);
-            m_bound_material_pipeline = std::make_pair(pipeline, pipeline_layout);
-        }
+        // Bound unconditionally. A pipeline is state of the pass it was set in, not of the
+        // command buffer: the standard interface requires one to be set inside every pass, and a
+        // pass may begin anywhere - the render graph wraps some of them, a shadow pass begins
+        // several of its own - so a cache here remembers something that expires without notice.
+        // Binding again costs one call per draw.
+        m_encoder->BindGraphicsPipeline(pipeline, pipeline_layout);
+        m_bound_material_pipeline = std::make_pair(pipeline, pipeline_layout);
 
         if (!tpl.HasMaterialData()) return;
 
         // Refresh the set on every bind, so the epoch the arena records for it
         // stays an upper bound on the epochs whose command buffers use it.
         auto material_binding = material.UpdateGPUInfo(tpl, m_inflight_frame_index);
-        if (material_binding.set) {
-            cb.bindDescriptorSets(
-                vk::PipelineBindPoint::eGraphics,
-                pipeline_layout,
-                2,
-                {material_binding.set},
-                material_binding.dynamic_offsets
+        if (material_binding.set.IsValid()) {
+            m_encoder->BindGraphicsDescriptorSet(
+                2, material_binding.set, pipeline_layout, material_binding.dynamic_offsets
             );
         }
     }
 
     // ── Viewport ────────────────────────────────────────────────────────────
 
-    void CommandBuffer::SetupViewport(float vpWidth, float vpHeight, vk::Rect2D scissor) {
-        vk::Viewport vp;
-        vp.setWidth(vpWidth).setHeight(vpHeight);
-        vp.setX(0.0f).setY(0.0f);
-        vp.setMaxDepth(1.0f).setMinDepth(0.0f);
-
-        cb.setViewport(0, 1, &vp);
-        cb.setScissor(0, 1, &scissor);
+    void CommandBuffer::SetupViewport(float vpWidth, float vpHeight, Rhi::Rect2D scissor) {
+        m_encoder->SetViewport(vpWidth, vpHeight, scissor);
     }
 
     // ── Drawing ─────────────────────────────────────────────────────────────
@@ -307,33 +266,48 @@ namespace Engine {
         const IVertexBasedRenderer &mesh, const glm::mat4 &model_matrix, int32_t camera_index, int32_t model_mat_index
     ) {
         auto bindings = mesh.GetVertexAttributeBufferBindings();
-        std::vector<vk::DeviceSize> offsets{};
-        std::vector<vk::Buffer> buffers{};
-        offsets.resize(bindings.size());
-        buffers.resize(bindings.size());
-        for (size_t i = 0; i < bindings.size(); i++) {
-            offsets[i] = bindings[i].offset;
-            buffers[i] = bindings[i].buffer->GetBuffer();
+        if (SDL_getenv("NEEDRENAME_DIAG_DRAW") != nullptr) {
+            static int logged = 0;
+            if (logged < 40) {
+                logged++;
+                const glm::vec3 sx{model_matrix[0]};
+                const glm::vec3 sy{model_matrix[1]};
+                const glm::vec3 sz{model_matrix[2]};
+                SDL_LogInfo(
+                    SDL_LOG_CATEGORY_RENDER,
+                    "DIAG draw %d: %u verts, scale %.4f %.4f %.4f, pos %.3f %.3f %.3f, %zu bindings, first offset %llu",
+                    logged,
+                    mesh.GetVertexAttributeCount(),
+                    glm::length(sx),
+                    glm::length(sy),
+                    glm::length(sz),
+                    model_matrix[3][0],
+                    model_matrix[3][1],
+                    model_matrix[3][2],
+                    bindings.size(),
+                    bindings.empty() ? 0ull : static_cast<unsigned long long>(bindings[0].offset)
+                );
+            }
         }
-
-        cb.bindVertexBuffers(0, buffers, offsets);
+        std::vector<Rhi::BufferHandle> buffers{};
+        std::vector<uint64_t> offsets{};
+        buffers.reserve(bindings.size());
+        offsets.reserve(bindings.size());
+        for (size_t i = 0; i < bindings.size(); i++) {
+            offsets.push_back(bindings[i].offset);
+            buffers.push_back(bindings[i].buffer->GetBuffer());
+        }
+        m_encoder->BindVertexBuffers(buffers, offsets);
         auto indices = mesh.GetIndexBufferBinding();
-        cb.bindIndexBuffer(indices.buffer->GetBuffer(), indices.offset, vk::IndexType::eUint32);
-
+        m_encoder->BindIndexBuffer(indices.buffer->GetBuffer(), indices.offset, true);
         struct {
             glm::mat4 m;
             int32_t i;
             int32_t mi;
         } push_constants{.m = model_matrix, .i = camera_index, .mi = model_mat_index};
 
-        cb.pushConstants(
-            m_bound_material_pipeline.value().second,
-            vk::ShaderStageFlagBits::eAllGraphics,
-            0,
-            sizeof(push_constants),
-            reinterpret_cast<const void *>(&push_constants)
-        );
-        cb.drawIndexed(mesh.GetIndexCount(), 1, 0, 0, 0);
+        m_encoder->PushConstants(std::as_bytes(std::span{&push_constants, 1}));
+        m_encoder->DrawIndexed(mesh.GetIndexCount(), 1, 0, 0, 0);
     }
 
     void CommandBuffer::DrawRenderers(const std::string &tag, const RendererList &renderers) {
@@ -346,7 +320,7 @@ namespace Engine {
     }
 
     void CommandBuffer::DrawRenderers(
-        const std::string &tag, const RendererList &renderers, int32_t camera_index, vk::Extent2D extent
+        const std::string &tag, const RendererList &renderers, int32_t camera_index, Rhi::Extent2D extent
     ) {
         auto &renderer_manager = m_system.GetRendererManager();
         auto *material_manager = m_system.GetRenderResourceManager<RenderSystemState::MaterialInstanceManager>();
@@ -354,7 +328,7 @@ namespace Engine {
         BindSceneResources(m_system.GetSceneDataManager());
         BindCameraResources(m_system.GetCameraManager());
 
-        vk::Rect2D scissor{{0, 0}, extent};
+        Rhi::Rect2D scissor{{0, 0}, extent};
         this->SetupViewport(extent.width, extent.height, scissor);
         for (const auto &rid : renderers) {
             auto material_handle = renderer_manager.GetMaterialResourceHandle(rid);
@@ -379,7 +353,9 @@ namespace Engine {
     // ── Reset ───────────────────────────────────────────────────────────────
 
     void CommandBuffer::Reset() noexcept {
-        cb.reset();
+#if defined(ENGINE_RHI_BACKEND_VULKAN)
+        Rhi::ToVulkanCommandBuffer(cb).reset();
+#endif
         m_bound_material_pipeline.reset();
     }
 

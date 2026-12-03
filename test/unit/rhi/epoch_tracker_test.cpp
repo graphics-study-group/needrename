@@ -25,6 +25,11 @@
 #include <vk_mem_alloc.h>
 #include <vulkan/vulkan.hpp>
 
+// The handle conversions are how the test reaches the device's Vulkan objects,
+// so they are needed in every configuration; only the CRT reporting setup below
+// is Debug-only.
+#include <Rhi/Backend/Vulkan/VulkanHandles.h>
+
 #if defined(_MSC_VER) && !defined(NDEBUG)
 #include <crtdbg.h>
 #include <cstdlib>
@@ -46,9 +51,7 @@ static bool g_pass = true;
 /// @brief Number of live VMA allocations, used to observe that device memory was
 /// actually freed (or deliberately not freed).
 static uint32_t LiveAllocationCount(AllocatorState &allocator) {
-    VmaTotalStatistics stats{};
-    vmaCalculateStatistics(allocator.GetAllocator(), &stats);
-    return stats.total.statistics.allocationCount;
+    return static_cast<uint32_t>(allocator.GetLiveAllocationCount());
 }
 
 // ── Assertion (death) scenarios, run in a child process ─────────────────────
@@ -65,7 +68,6 @@ static int RunDeathScenario(const char *name) {
         .window = nullptr,
         .application_name = "EpochTracker death scenario",
         .application_version = 0,
-        .dynamic_dispatcher = nullptr,
     };
     DeviceInterface gpu_device{cfg};
 
@@ -113,10 +115,9 @@ int main(int argc, char **argv) {
         .window = nullptr,
         .application_name = "Rhi::EpochTracker Test",
         .application_version = 0,
-        .dynamic_dispatcher = nullptr,
     };
     DeviceInterface gpu_device{cfg};
-    const auto device = gpu_device.GetDevice();
+    const auto device = Rhi::ToVulkanDevice(gpu_device.GetDevice());
     CHECK(device && "Rhi must create a Vulkan device headlessly.");
 
     // The tracked allocator: its retire sink is the tracker, so every buffer
@@ -146,7 +147,7 @@ int main(int argc, char **argv) {
         const uint32_t before = LiveAllocationCount(plain_allocator);
         {
             auto allocation = plain_allocator.AllocateBuffer({BufferTypeBits::CopyTo}, 256, "Hand-off test buffer");
-            CHECK(allocation.GetBuffer() != nullptr);
+            CHECK(allocation.GetBuffer().IsValid());
         }
         CHECK(tracker.GetParkedResourceCount() == 1u && "destruction must hand off exactly once");
         CHECK(
@@ -166,7 +167,7 @@ int main(int argc, char **argv) {
         const uint32_t before = LiveAllocationCount(plain_allocator);
         {
             auto allocation = plain_allocator.AllocateBuffer({BufferTypeBits::CopyTo}, 256, "No tracker buffer");
-            CHECK(allocation.GetBuffer() != nullptr);
+            CHECK(allocation.GetBuffer().IsValid());
         }
         CHECK(
             LiveAllocationCount(plain_allocator) == before
@@ -354,12 +355,12 @@ int main(int argc, char **argv) {
         CHECK(tracker.GetParkedResourceCount() == 1u);
 
         auto live = DeviceBuffer::CreateUnique(plain_allocator, {BufferTypeBits::CopyTo}, 256, "Still-live buffer");
-        CHECK(live != nullptr && live->GetBuffer() != nullptr);
+        CHECK(live != nullptr && Rhi::ToVulkanBuffer(live->GetBuffer()) != nullptr);
 
         device.waitIdle();
         tracker.ReleaseAllParked();
         CHECK(tracker.GetParkedResourceCount() == 0u && "an idle wait must release every parked resource");
-        CHECK(live->GetBuffer() != nullptr && "live resources are untouched by an idle release");
+        CHECK(Rhi::ToVulkanBuffer(live->GetBuffer()) != nullptr && "live resources are untouched by an idle release");
 
         // The epoch is still open and still delays the prefix: an idle release
         // is not a substitute for reporting.
@@ -382,7 +383,7 @@ int main(int argc, char **argv) {
             auto allocation = DeviceBuffer::CreateUnique(
                 context.GetAllocatorState(), {BufferTypeBits::CopyTo}, 256, "DeviceContext buffer"
             );
-            CHECK(allocation != nullptr && allocation->GetBuffer() != nullptr);
+            CHECK(allocation != nullptr && Rhi::ToVulkanBuffer(allocation->GetBuffer()) != nullptr);
         }
         // Destroyed with no epoch open: the upper-bound condition holds already,
         // so it is freed immediately rather than parked.

@@ -17,7 +17,7 @@ namespace Engine {
         RendererList m_renderer_handles{};
 
     public:
-        REFL_SER_ENABLE RendererComponent(const GameObject &parent);
+        REFL_ENABLE RendererComponent(const GameObject &parent);
         virtual ~RendererComponent();
 
         /// @brief Get the transform which transforms local coordinate

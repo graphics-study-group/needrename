@@ -1,7 +1,10 @@
 #ifndef ENGINE_RHI_HASHER_INCLUDED
 #define ENGINE_RHI_HASHER_INCLUDED
 
+#include <bit>
 #include <cstdint>
+#include <string_view>
+#include <type_traits>
 
 namespace Engine::Rhi {
     template <typename T>
@@ -38,14 +41,10 @@ namespace Engine::Rhi {
             u32(static_cast<uint32_t>(value));
         }
 
-        /**
-         * @brief Hashing a Vulkan-Hpp flag.
-         */
-        template <typename T>
-        inline void f(vk::Flags<T> value) noexcept {
-            static_assert(std::is_convertible_v<typename vk::Flags<T>::MaskType, uint32_t>);
-            u32(static_cast<vk::Flags<T>::MaskType>(value));
-        }
+        // A Vulkan-Hpp flag overload used to sit here. It made a public header
+        // depend on a backend type, which is exactly what this change removed from
+        // every other one; it is now in the Vulkan backend's own HasherVulkan.hpp,
+        // included only by backend units.
 
         inline void s32(int32_t value) noexcept {
             u32(uint32_t(value));
@@ -68,6 +67,19 @@ namespace Engine::Rhi {
         template <HashableVulkanHppHandle T>
         inline void handle(T h) {
             u64(std::bit_cast<uintptr_t>(static_cast<typename T::CType>(h)));
+        }
+
+        /**
+         * @brief Hash a flag set or an enumeration by its underlying value.
+         *
+         * The Vulkan caches hash their create-info structures field by field, and almost every
+         * field is a flag set (`vk::Flags<...>`) or an enumeration. Both convert to their mask
+         * type, which is what lets one overload serve them.
+         */
+        template <typename T>
+            requires requires(const T &value) { static_cast<uint32_t>(value); }
+        inline void f(const T &value) noexcept {
+            u32(static_cast<uint32_t>(value));
         }
 
         /**

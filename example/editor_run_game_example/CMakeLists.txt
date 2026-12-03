@@ -4,13 +4,11 @@ get_filename_component(ProjectId ${CMAKE_CURRENT_LIST_DIR} NAME)
 project(${ProjectId} LANGUAGES CXX)
 add_executable(${ProjectId} main.cpp CustomComponent.cpp)
 
-# There seems to be some bugs hiding, as only PUBLIC dependencies are scanned
-# by the reflection parser.
+# The reflection parser scans public dependencies.
 target_link_libraries(${ProjectId} PUBLIC EngineEditor Engine)
 
 set(all_include_dirs)
 get_include_directories_for_target(${ProjectId} all_include_dirs)
-
 add_reflection_parser(
     target_name meta_${ProjectId}
     reflection_search_files "${CMAKE_CURRENT_SOURCE_DIR}/CustomComponent.h"
@@ -22,4 +20,4 @@ add_dependencies(${ProjectId} meta_${ProjectId})
 target_link_libraries(${ProjectId} PRIVATE meta_${ProjectId})
 
 set_target_properties(${ProjectId} PROPERTIES FOLDER engine_examples)
-
+engine_configure_browser_example(${ProjectId})

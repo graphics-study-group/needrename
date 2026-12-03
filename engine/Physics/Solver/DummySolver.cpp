@@ -1,7 +1,5 @@
 #include "DummySolver.h"
 
-#include <vulkan/vulkan.hpp>
-
 #include <Physics/PhysicsDispatch.h>
 #include <Physics/PhysicsScene.h>
 #include <Physics/PhysicsSpirvLoader.h>
@@ -66,7 +64,7 @@ namespace Engine {
         return m_impl->config;
     }
 
-    void DummySolver::GPUStep(vk::CommandBuffer cb) {
+    void DummySolver::GPUStep(Rhi::CommandEncoder &encoder) {
         const auto gpu = m_bound_scene->GetGpuBuffers();
 
         if (gpu.rigid_body_alive == nullptr || gpu.rigid_body_slot_count == 0u) {
@@ -77,7 +75,7 @@ namespace Engine {
         // second step acquires nothing.
         m_impl->EnsureLoaded();
 
-        DispatchBarrier(cb);
+        DispatchBarrier(encoder);
 
         const uint32_t body_wg = (gpu.rigid_body_slot_count + 63u) / 64u;
 
@@ -86,7 +84,7 @@ namespace Engine {
             glm::vec4(m_impl->config.gravity.x, m_impl->config.gravity.y, m_impl->config.gravity.z, effective_dt);
 
         m_impl->compute_kernel->Dispatch(
-            cb,
+            encoder,
             {{"RigidBodyAlive", *gpu.rigid_body_alive},
              {"RigidBodyCenterPosition", *gpu.rigid_body_center_world_position},
              {"RigidBodyCenterRotation", *gpu.rigid_body_center_world_rotation}},
@@ -97,7 +95,7 @@ namespace Engine {
         );
     }
 
-    void DummySolver::GPUCalcModelMatrices(vk::CommandBuffer cb, Rhi::ComputeBuffer &target) {
+    void DummySolver::GPUCalcModelMatrices(Rhi::CommandEncoder &encoder, Rhi::ComputeBuffer &target) {
         const auto gpu = m_bound_scene->GetGpuBuffers();
 
         if (gpu.rigid_body_alive == nullptr || gpu.rigid_body_slot_count == 0u) {
@@ -125,10 +123,10 @@ namespace Engine {
 
         // The production is separate from the step, so it records the barrier
         // that makes the poses it reads visible.
-        DispatchBarrier(cb);
+        DispatchBarrier(encoder);
 
         m_impl->model_matrix_kernel->Dispatch(
-            cb,
+            encoder,
             {{"RigidBodyAlive", *gpu.rigid_body_alive},
              {"RigidBodyCenterPosition", *gpu.rigid_body_center_world_position},
              {"RigidBodyCenterRotation", *gpu.rigid_body_center_world_rotation},

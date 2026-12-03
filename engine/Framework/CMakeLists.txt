@@ -1,6 +1,6 @@
 file(GLOB_RECURSE SOURCE "./*.cpp")
 
-add_library(EngineFramework SHARED ${SOURCE})
+add_library(EngineFramework ${SOURCE})
 target_compile_definitions(EngineFramework PRIVATE FRAMEWORK_DLL_EXPORTS)
 target_link_libraries(EngineFramework
     PUBLIC
@@ -13,7 +13,7 @@ target_link_libraries(EngineFramework
     EngineAssetCore
     EngineRhi
     EngineCore
-    EngineDepVulkan
+    EngineDepRhiBackend
     EngineDepSdl
     EngineDepJson
     EngineDepImgui
@@ -32,7 +32,7 @@ filter_files_with_reflection_macros(FRAMEWORK_HEADERS FRAMEWORK_REFLECTION_HEADE
 set(framework_include_dirs)
 foreach(dep IN ITEMS
     EngineLibHeaderInterface AnnoRefl EngineDepGlm EngineDepJson EngineDepSdl
-    EngineDepVulkan EngineDepImgui fastgltf tinyxml2 tinyobjloader stb)
+    EngineDepRhiBackend EngineDepImgui fastgltf tinyxml2 tinyobjloader stb)
     get_include_directories_for_target(${dep} framework_include_dirs)
 endforeach()
 
@@ -46,17 +46,15 @@ add_reflection_parser(
 add_dependencies(EngineFramework meta_framework)
 target_link_libraries(EngineFramework PRIVATE meta_framework)
 
-# Copy third-party DLLs that are not natively built into the bin directory.
-# SDL3 is an imported target (SDL3_ROOT dev package); libktx overrides LIBRARY_OUTPUT_DIRECTORY.
-add_custom_command(TARGET EngineFramework POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-    $<TARGET_FILE:SDL3::SDL3-shared>
-    $<TARGET_FILE:ktx>
-    $<TARGET_FILE:EngineCore>
-    $<TARGET_FILE:EngineAssetCore>
-    $<TARGET_FILE:EnginePhysics>
-    $<TARGET_FILE:EngineRender>
-    $<TARGET_FILE:EngineFramework>
-    $<TARGET_FILE_DIR:EngineFramework>
-    COMMENT "Copying SDL3, libktx, and engine DLLs to output directory"
-)
+# Engine modules already share the global output directory. Only SDL3 and
+# libktx need copying from their own dependency output locations.
+if (NOT EMSCRIPTEN)
+    add_custom_command(TARGET EngineFramework POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_FILE:SDL3::SDL3-shared>
+            $<TARGET_FILE:ktx>
+            $<TARGET_FILE_DIR:EngineFramework>
+        COMMENT "Copying SDL3 and libktx to the runtime output directory"
+    )
+endif()
+

@@ -9,9 +9,9 @@
 #include <limits>
 #include <memory>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
-#include <vulkan/vulkan.hpp>
 
 namespace Engine::Rhi {
     class DeviceContext;
@@ -29,18 +29,18 @@ namespace Engine::Rhi {
         /// @brief Binding number within the descriptor set.
         uint32_t binding{0};
         /// @brief Descriptor type the binding is declared with.
-        vk::DescriptorType type{vk::DescriptorType::eUniformBuffer};
+        DescriptorType type{DescriptorType::UniformBuffer};
         /// @brief Image view, for image bindings.
         ViewRef image_view{};
         /// @brief Sampler, for combined-image-sampler bindings.
         SamplerRef sampler{};
         /// @brief Layout the sampled image is in.
-        vk::ImageLayout image_layout{vk::ImageLayout::eReadOnlyOptimal};
+        ResourceState image_layout{ResourceState::ShaderReadOnly};
         /// @brief Buffer, for buffer bindings.
         BufferRef buffer{};
         /// @brief Byte offset into the buffer.
         size_t offset{0};
-        /// @brief Byte range of the buffer binding (`vk::WholeSize` for all of it).
+        /// @brief Byte range of the buffer binding; the maximum size means all of it.
         size_t range{std::numeric_limits<size_t>::max()};
 
         /**
@@ -62,7 +62,7 @@ namespace Engine::Rhi {
      * for a later epoch.
      */
     struct RHI_API DescriptorSetBinding {
-        vk::DescriptorSet set{};
+        DescriptorSetHandle set{};
         /// @brief Dynamic offsets, in the order of the set's dynamic bindings.
         std::vector<uint32_t> dynamic_offsets{};
     };
@@ -139,9 +139,7 @@ namespace Engine::Rhi {
          *
          * @param name Debug name applied to the layout.
          */
-        DescriptorSetLayoutRef ResolveLayout(
-            const vk::DescriptorSetLayoutCreateInfo &layout, const char *name = nullptr
-        );
+        DescriptorSetLayoutRef ResolveLayout(const DescriptorSetLayout &layout, const char *name = nullptr);
 
         /**
          * @brief Pool layer: allocate a set for a layout, without knowing its contents.
@@ -154,7 +152,7 @@ namespace Engine::Rhi {
          * @param layout A layout this arena resolved through `ResolveLayout`.
          * @param name Debug name applied to the set.
          */
-        vk::DescriptorSet AcquireRawSet(DescriptorSetLayoutRef layout, std::string_view name = {});
+        DescriptorSetHandle AcquireRawSet(DescriptorSetLayoutRef layout, std::string_view name = {});
 
         /**
          * @brief Cache layer: return the set for a content, writing it on a miss.
@@ -171,7 +169,7 @@ namespace Engine::Rhi {
          * @param layout A layout this arena resolved through `ResolveLayout`.
          * @param content The resolved bindings the arena writes on a miss.
          */
-        vk::DescriptorSet Acquire(
+        DescriptorSetHandle Acquire(
             DescriptorSetLayoutRef layout,
             uint32_t set_id,
             bool enforce_dynamic_uniform,

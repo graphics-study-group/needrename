@@ -108,13 +108,19 @@ float sampleShadowCascade(
 
     const vec4 light_space = light_vp * vec4(offset_position, 1.0);
     const vec3 projected = light_space.xyz / light_space.w;
-    const vec2 uv = projected.xy * 0.5 + 0.5;
+    // The y scale is the backend's framebuffer convention: a texture's v axis and a
+    // framebuffer's rows both run downwards, while the clip space y differs between
+    // backends. See `shadow_uv_scale_bias` in `interface.glsl`.
+    const vec4 uv_transform = scene.casting_lights.shadow_uv_scale_bias[lightIndex];
+    const vec2 uv = projected.xy * uv_transform.xy + uv_transform.zw;
     const float radius = SHADOW_PCF_RADIUS / SHADOWMAP_SIZE;
 
     float shadow = 0.0;
     for (int i = 0; i < SHADOW_PCF_TAPS; ++i) {
         const vec2 offset = rotateOffset(SHADOW_POISSON_DISK[i], rotation) * radius;
-        shadow += texture(light_shadowmaps[lightIndex], vec4(uv + offset, float(cascade), projected.z));
+        // One binding covers every casting light: `MAX_SHADOW_CASTING_LIGHTS` is 1, so the
+        // light index selects nothing and the map holds that light's cascades.
+        shadow += texture(light_shadowmaps, vec4(uv + offset, float(cascade), projected.z));
     }
     return shadow / float(SHADOW_PCF_TAPS);
 }

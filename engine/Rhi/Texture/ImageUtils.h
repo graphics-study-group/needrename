@@ -36,6 +36,26 @@ namespace Engine::Rhi {
         R32G32B32A32SFloat,
         /// 32 bit floating point depth buffer.
         D32SFLOAT,
+        /// R32 image as a single precision floating point.
+        R32SFloat,
+        /// R32-G32 image as single precision floating points.
+        R32G32SFloat,
+        /// R32-G32-B32 image as single precision floating points.
+        R32G32B32SFloat,
+        /// R32 image as an unsigned integer.
+        R32UInt,
+        /// R16-G16 image as unsigned integers.
+        R16G16UInt,
+        /// R8-G8-B8-A8 image as unsigned integers.
+        R8G8B8A8UInt,
+        /// B8-G8-R8-A8 image as unsigned normalized real numbers.
+        B8G8R8A8UNorm,
+        /// B8-G8-R8-A8 image in sRGB space.
+        B8G8R8A8SRGB,
+        /// R8-G8-B8 image as unsigned normalized real numbers.
+        R8G8B8UNorm,
+        /// R8-G8-B8 image in sRGB space.
+        R8G8B8SRGB,
     };
 
     /// @brief Description of a texture
@@ -125,6 +145,90 @@ namespace Engine::Rhi {
         /// Default elementwise equality operator
         bool operator==(const SamplerDesc &) const = default;
     };
+    /// @brief Whether ktx can transcode this format to Basis.
+    constexpr bool CanCompressToBasis(ImageFormat format) {
+        return format == ImageFormat::R8G8B8A8UNorm || format == ImageFormat::R8G8B8A8SRGB;
+    }
+
+    /**
+     * @brief The VkFormat number of a format, for APIs that speak Vulkan's numbering.
+     *
+     * libktx identifies a texture by a `vkFormat` field because that is the vocabulary its
+     * container uses. The numbers are the specification's, not this backend's: nothing here
+     * creates a Vulkan image, and the only consumer is the ktx asset loaders.
+     */
+    constexpr uint32_t GetVkFormatValue(ImageFormat format) {
+        switch (format) {
+        case ImageFormat::R8G8B8A8UNorm:
+            return 37; // VK_FORMAT_R8G8B8A8_UNORM
+        case ImageFormat::R8G8B8A8SNorm:
+            return 38; // VK_FORMAT_R8G8B8A8_SNORM
+        case ImageFormat::R8G8B8A8SRGB:
+            return 43; // VK_FORMAT_R8G8B8A8_SRGB
+        case ImageFormat::B8G8R8A8UNorm:
+            return 44; // VK_FORMAT_B8G8R8A8_UNORM
+        case ImageFormat::B8G8R8A8SRGB:
+            return 50; // VK_FORMAT_B8G8R8A8_SRGB
+        case ImageFormat::R32SFloat:
+            return 100; // VK_FORMAT_R32_SFLOAT
+        case ImageFormat::R32G32SFloat:
+            return 103; // VK_FORMAT_R32G32_SFLOAT
+        case ImageFormat::R32G32B32A32SFloat:
+            return 109; // VK_FORMAT_R32G32B32A32_SFLOAT
+        case ImageFormat::D32SFLOAT:
+            return 126; // VK_FORMAT_D32_SFLOAT
+        default:
+            return 0; // VK_FORMAT_UNDEFINED
+        }
+    }
 } // namespace Engine::Rhi
 
+namespace Engine::Rhi {
+    /**
+     * @brief Bytes one texel of a format occupies.
+     *
+     * The table lived in the Vulkan backend, which was the only place that needed it
+     * until a second backend wanted the same answer. It has nothing to do with a
+     * graphics API: it is the format's own definition.
+     *
+     * A format missing from the table returns zero, which is what a caller multiplying
+     * by it will notice immediately. `R32G32B32SFloat` is worth a note: a three-
+     * component 32-bit format has no equivalent in the standard WebGPU list, so the
+     * table states its size while the format mapping reports it as unsupported.
+     */
+    constexpr uint16_t GetPixelSize(ImageFormat format) {
+        switch (format) {
+        case ImageFormat::R8G8B8A8SNorm:
+        case ImageFormat::R8G8B8A8UNorm:
+        case ImageFormat::R8G8B8A8SRGB:
+        case ImageFormat::R8G8B8A8UInt:
+        case ImageFormat::B8G8R8A8UNorm:
+        case ImageFormat::B8G8R8A8SRGB:
+        case ImageFormat::R11G11B10UFloat:
+        case ImageFormat::R32SFloat:
+        case ImageFormat::R32UInt:
+        case ImageFormat::D32SFLOAT:
+            return 4;
+        case ImageFormat::R16G16UInt:
+            return 4;
+        case ImageFormat::R32G32SFloat:
+            return 8;
+        case ImageFormat::R32G32B32SFloat:
+            return 12;
+        case ImageFormat::R32G32B32A32SFloat:
+            return 16;
+        default:
+            return 0;
+        }
+    }
+
+    /// @brief Whether a format carries a depth aspect.
+    ///
+    /// It lived in the Vulkan image utilities while Vulkan was the only backend that had to
+    /// pick an aspect for a transition. It is a property of the format, and the render graph
+    /// asks it on both backends.
+    constexpr bool HasDepthAspect(ImageFormat format) {
+        return format == ImageFormat::D32SFLOAT;
+    }
+} // namespace Engine::Rhi
 #endif // ENGINE_RHI_IMAGEUTILS_INCLUDED

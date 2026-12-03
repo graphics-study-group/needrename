@@ -1,7 +1,38 @@
-file(GLOB_RECURSE SOURCE "./*.cpp")
+# Only the selected backend is compiled. Everything outside Backend/ is shared.
+file(GLOB_RECURSE RENDER_ALL_SOURCES "./*.cpp")
+set(SOURCE "")
+foreach(_src IN LISTS RENDER_ALL_SOURCES)
+    if (ENGINE_RHI_BACKEND_VULKAN AND _src MATCHES "/Backend/WebGPU/")
+        continue()
+    endif()
+    if (ENGINE_RHI_BACKEND_WEBGPU AND _src MATCHES "/Backend/Vulkan/")
+        continue()
+    endif()
+    # Runtime GLSL compilation is the Vulkan runtime's path; build-time compilation
+    # lives in the native shader tooling. A build without the GLSL compiler ships
+    # baked SPIR-V, so the compiler and its glslang includer are not built there at
+    # all - which is what lets the browser link without glslang. The stub that keeps
+    # ShaderCompiler's interface exists is the mirror case and is not built where the
+    # real compiler is.
+    if (NOT ENGINE_SHADER_COMPILER_HAS_GLSLANG AND _src MATCHES "/Asset/Shader/(ShaderCompiler|ShaderIncluder)\\.cpp$")
+        continue()
+    endif()
+    if (ENGINE_SHADER_COMPILER_HAS_GLSLANG AND _src MATCHES "/Asset/Shader/ShaderCompilerUnavailable\\.cpp$")
+        continue()
+    endif()
+    # The render graph builder compiles on both backends now: the ordering it computes is portable
+    # and each backend's transitions sit behind their own switch inside the file.
+    list(APPEND SOURCE "${_src}")
+endforeach()
 file(GLOB_RECURSE HEADER_PRIVATE "./*.hpp")
 
-add_library(EngineRender SHARED ${SOURCE})
+# glslang is only needed where shaders are compiled at run time.
+set(GLSLANG_DEP "")
+if (ENGINE_RHI_BACKEND_VULKAN)
+    set(GLSLANG_DEP glslang)
+endif()
+
+add_library(EngineRender ${SOURCE})
 target_compile_definitions(EngineRender PRIVATE RENDER_DLL_EXPORTS)
 target_link_libraries(EngineRender
     PUBLIC
@@ -13,10 +44,10 @@ target_link_libraries(EngineRender
     EngineRhi
     EngineCore
     EngineConfigHeader
-    EngineDepVulkan
+    EngineDepRhiBackend
     EngineDepSdl
     EngineDepImgui
-    glslang
+    ${GLSLANG_DEP}
     ktx
     stb
 )
@@ -30,7 +61,7 @@ filter_files_with_reflection_macros(RENDER_HEADERS RENDER_REFLECTION_HEADERS)
 set(render_include_dirs)
 foreach(dep IN ITEMS
     EngineLibHeaderInterface AnnoRefl EngineDepGlm EngineDepJson EngineDepSdl
-    EngineDepVulkan EngineDepImgui ktx stb)
+    EngineDepRhiBackend EngineDepImgui ktx stb)
     get_include_directories_for_target(${dep} render_include_dirs)
 endforeach()
 
@@ -43,3 +74,5 @@ add_reflection_parser(
 )
 add_dependencies(EngineRender meta_render)
 target_link_libraries(EngineRender PRIVATE meta_render)
+
+

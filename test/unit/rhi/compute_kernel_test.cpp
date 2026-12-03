@@ -12,12 +12,12 @@
 // Every scenario builds its own headless DeviceContext with no render system.
 
 #include "Render/Asset/Shader/ShaderCompiler.h"
+#include "Rhi/Backend/Vulkan/VulkanStructs.h"
 #include "Rhi/Buffer/ComputeBuffer.h"
 #include "Rhi/Device/AllocatorState.h"
 #include "Rhi/Device/DeviceContext.h"
 #include "Rhi/Device/DeviceInterface.h"
 #include "Rhi/Device/MemoryTypes.h"
-#include "Rhi/Device/Structs.h"
 #include "Rhi/Pipeline/ComputeKernel.h"
 #include "Rhi/Resource/DescriptorArena.h"
 #include "Rhi/Texture/Texture.h"
@@ -34,6 +34,7 @@
 #include <vulkan/vulkan.hpp>
 
 #ifdef _MSC_VER
+#include <Rhi/Backend/Vulkan/VulkanHandles.h>
 #include <crtdbg.h>
 #include <stdlib.h>
 #endif
@@ -51,10 +52,10 @@ static bool g_pass = true;
     } while (0)
 
 namespace {
-    /// @brief Handles carry no `operator==` under typesafe conversion.
+    /// @brief Compare two portable handles by the identity they name.
     template <typename T>
     bool Same(T lhs, T rhs) {
-        return static_cast<typename T::CType>(lhs) == static_cast<typename T::CType>(rhs);
+        return lhs.GetValue() == rhs.GetValue();
     }
 
     /// @brief Storage buffers at non-contiguous binding numbers within set 0.
@@ -142,7 +143,6 @@ void main() {
             .window = nullptr,
             .application_name = "Rhi::ComputeKernel Test",
             .application_version = 0,
-            .dynamic_dispatcher = nullptr,
         }};
         std::vector<std::unique_ptr<ComputeBuffer>> buffers{};
         std::vector<std::unique_ptr<Texture>> textures{};
@@ -161,9 +161,11 @@ void main() {
 
         vk::CommandBuffer Begin() {
             const auto &queues = context.GetDeviceInterface().GetQueueInfo();
-            auto cb = context.GetDevice().allocateCommandBuffers(
-                vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
-            )[0];
+            auto cb =
+                Rhi::ToVulkanDevice(context.GetDevice())
+                    .allocateCommandBuffers(
+                        vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
+                    )[0];
             cb.begin(vk::CommandBufferBeginInfo{});
             return cb;
         }
@@ -204,6 +206,7 @@ void main() {
             f.context.RequestComputeKernel("test/oversize-push", Compile(SHADER_PUSH), "Oversize kernel");
         ComputeBuffer &buffer = f.MakeBuffer(4096, false);
         auto cb = f.Begin();
+        Rhi::CommandEncoder encoder{Rhi::FromVulkan(cb)};
 
         struct TooLarge {
             float values[8];
@@ -212,7 +215,7 @@ void main() {
 
         const TooLarge oversized{};
         kernel.Dispatch(
-            cb,
+            encoder,
             {{"Input", ComputeKernelResource::Buffer(buffer)}, {"Output", ComputeKernelResource::Buffer(buffer)}},
             1,
             1,
@@ -309,11 +312,13 @@ int main(int argc, char **argv) {
         const auto resource_out = ComputeKernelResource::Buffer(output, output_offset, ELEMENT_COUNT * sizeof(float));
 
         auto cb = f.Begin();
+
+        Rhi::CommandEncoder encoder{Rhi::FromVulkan(cb)};
         // Two dispatches in opposite dictionary orders: the arena must key both
         // to one set, because the entries are ordered by binding number.
         const size_t minted_before = f.Arena().GetMintedSetCount();
-        kernel.Dispatch(cb, {{"Input", resource_in}, {"Output", resource_out}}, 1, 1, 1);
-        kernel.Dispatch(cb, {{"Output", resource_out}, {"Input", resource_in}}, 1, 1, 1);
+        kernel.Dispatch(encoder, {{"Input", resource_in}, {"Output", resource_out}}, 1, 1, 1);
+        kernel.Dispatch(encoder, {{"Output", resource_out}, {"Input", resource_in}}, 1, 1, 1);
         f.Submit(cb);
 
         CHECK(f.Arena().GetMintedSetCount() == minted_before + 1u && "dictionary order must not change set identity");
@@ -353,8 +358,10 @@ int main(int argc, char **argv) {
         }
 
         auto cb = f.Begin();
+
+        Rhi::CommandEncoder encoder{Rhi::FromVulkan(cb)};
         kernel.Dispatch(
-            cb,
+            encoder,
             {{"Params", ComputeKernelResource::Buffer(uniform, uniform_offset, 16)},
              {"Input", ComputeKernelResource::Buffer(input, storage_offset, ELEMENT_COUNT * sizeof(float))},
              {"Output", ComputeKernelResource::Buffer(output, storage_offset, ELEMENT_COUNT * sizeof(float))}},
@@ -399,8 +406,9 @@ int main(int argc, char **argv) {
 
         const PushBlock push{{3.5f, 0.0f, 0.0f, 0.0f}};
         auto cb = f.Begin();
+        Rhi::CommandEncoder encoder{Rhi::FromVulkan(cb)};
         kernel.Dispatch(
-            cb,
+            encoder,
             {{"Input", ComputeKernelResource::Buffer(input, storage_offset, ELEMENT_COUNT * sizeof(float))},
              {"Output", ComputeKernelResource::Buffer(output, storage_offset, ELEMENT_COUNT * sizeof(float))}},
             1,
@@ -437,6 +445,8 @@ int main(int argc, char **argv) {
         const vk::ImageSubresourceRange range{vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
 
         auto cb = f.Begin();
+
+        Rhi::CommandEncoder encoder{Rhi::FromVulkan(cb)};
         const vk::ImageMemoryBarrier2 input_to_general{
             vk::PipelineStageFlagBits2::eNone,
             {},
@@ -446,7 +456,7 @@ int main(int argc, char **argv) {
             vk::ImageLayout::eGeneral,
             VK_QUEUE_FAMILY_IGNORED,
             VK_QUEUE_FAMILY_IGNORED,
-            input.GetImage(),
+            Engine::Rhi::ToVulkanImage(input.GetImage()),
             range
         };
         const vk::ImageMemoryBarrier2 output_to_general{
@@ -458,12 +468,12 @@ int main(int argc, char **argv) {
             vk::ImageLayout::eGeneral,
             VK_QUEUE_FAMILY_IGNORED,
             VK_QUEUE_FAMILY_IGNORED,
-            output.GetImage(),
+            Engine::Rhi::ToVulkanImage(output.GetImage()),
             range
         };
         const vk::ImageMemoryBarrier2 to_general[2] = {input_to_general, output_to_general};
         cb.pipelineBarrier2(vk::DependencyInfo{vk::DependencyFlags{}, 0, nullptr, 0, nullptr, 2, to_general});
-        cb.clearColorImage(input.GetImage(), vk::ImageLayout::eGeneral, clear, range);
+        cb.clearColorImage(Engine::Rhi::ToVulkanImage(input.GetImage()), vk::ImageLayout::eGeneral, clear, range);
 
         const vk::ImageMemoryBarrier2 input_to_sampled{
             vk::PipelineStageFlagBits2::eTransfer,
@@ -474,14 +484,14 @@ int main(int argc, char **argv) {
             vk::ImageLayout::eReadOnlyOptimal,
             VK_QUEUE_FAMILY_IGNORED,
             VK_QUEUE_FAMILY_IGNORED,
-            input.GetImage(),
+            Engine::Rhi::ToVulkanImage(input.GetImage()),
             range
         };
         const vk::ImageMemoryBarrier2 to_sampled[1] = {input_to_sampled};
         cb.pipelineBarrier2(vk::DependencyInfo{vk::DependencyFlags{}, 0, nullptr, 0, nullptr, 1, to_sampled});
 
         kernel.Dispatch(
-            cb,
+            encoder,
             {{"inputImage", ComputeKernelResource::Image(input)},
              {"outputImage", ComputeKernelResource::Image(output)}},
             1,
@@ -498,15 +508,15 @@ int main(int argc, char **argv) {
             vk::ImageLayout::eTransferSrcOptimal,
             VK_QUEUE_FAMILY_IGNORED,
             VK_QUEUE_FAMILY_IGNORED,
-            output.GetImage(),
+            Engine::Rhi::ToVulkanImage(output.GetImage()),
             range
         };
         const vk::ImageMemoryBarrier2 to_transfer[1] = {output_to_transfer};
         cb.pipelineBarrier2(vk::DependencyInfo{vk::DependencyFlags{}, 0, nullptr, 0, nullptr, 1, to_transfer});
         cb.copyImageToBuffer(
-            output.GetImage(),
+            Engine::Rhi::ToVulkanImage(output.GetImage()),
             vk::ImageLayout::eTransferSrcOptimal,
-            readback.GetBuffer(),
+            Rhi::ToVulkanBuffer(readback.GetBuffer()),
             {vk::BufferImageCopy{
                 0,
                 0,
@@ -544,9 +554,11 @@ int main(int argc, char **argv) {
 
         auto cb = f.Begin();
 
+        Rhi::CommandEncoder encoder{Rhi::FromVulkan(cb)};
+
         bool undeclared_threw = false;
         try {
-            kernel.Dispatch(cb, {{"NotDeclared", resource}}, 1, 1, 1);
+            kernel.Dispatch(encoder, {{"NotDeclared", resource}}, 1, 1, 1);
         } catch (const std::runtime_error &e) {
             const std::string message = e.what();
             undeclared_threw = message.find("Validation kernel") != std::string::npos
@@ -556,7 +568,7 @@ int main(int argc, char **argv) {
 
         bool omitted_threw = false;
         try {
-            kernel.Dispatch(cb, {{"Input", resource}}, 1, 1, 1);
+            kernel.Dispatch(encoder, {{"Input", resource}}, 1, 1, 1);
         } catch (const std::runtime_error &e) {
             const std::string message = e.what();
             omitted_threw =
@@ -566,7 +578,7 @@ int main(int argc, char **argv) {
 
         bool complete_passed = true;
         try {
-            kernel.Dispatch(cb, {{"Input", resource}, {"Output", ComputeKernelResource::Buffer(output)}}, 1, 1, 1);
+            kernel.Dispatch(encoder, {{"Input", resource}, {"Output", ComputeKernelResource::Buffer(output)}}, 1, 1, 1);
         } catch (const std::runtime_error &) {
             complete_passed = false;
         }
@@ -599,7 +611,9 @@ int main(int argc, char **argv) {
             ComputeKernelResource::Buffer(second, storage_offset, ELEMENT_COUNT * sizeof(float));
 
         auto cb = f.Begin();
-        kernel.Dispatch(cb, {{"Input", resource_first}, {"Output", resource_second}}, 1, 1, 1);
+
+        Rhi::CommandEncoder encoder{Rhi::FromVulkan(cb)};
+        kernel.Dispatch(encoder, {{"Input", resource_first}, {"Output", resource_second}}, 1, 1, 1);
         // The caller places the one barrier its dependency needs; the kernel
         // adds none of its own.
         const vk::MemoryBarrier2 barrier{
@@ -610,7 +624,7 @@ int main(int argc, char **argv) {
         };
         const vk::MemoryBarrier2 dependencies[1] = {barrier};
         cb.pipelineBarrier2(vk::DependencyInfo{vk::DependencyFlags{}, 1, dependencies, 0, nullptr, 0, nullptr});
-        kernel.Dispatch(cb, {{"Input", resource_second}, {"Output", resource_first}}, 1, 1, 1);
+        kernel.Dispatch(encoder, {{"Input", resource_second}, {"Output", resource_first}}, 1, 1, 1);
         f.Submit(cb);
 
         first.Invalidate(0, first.GetSize());

@@ -24,7 +24,6 @@
 #include <cassert>
 #include <exception>
 #include <fstream>
-#include <glslang/Public/ShaderLang.h>
 #include <nlohmann/json.hpp>
 
 extern "C"
@@ -124,8 +123,15 @@ namespace Engine {
         SDL_SetLogPriorities(sdl_logPrior);
         this->window = nullptr;
 
-        if (sdl_window_flags == 0)
-            sdl_window_flags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+        if (sdl_window_flags == 0) {
+            // The window flag names the presentation API the window is for. Asking
+            // for a Vulkan window on a backend that does not use Vulkan is what makes
+            // SDL_CreateWindow fail with "Vulkan support is not configured".
+            sdl_window_flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+#if defined(ENGINE_RHI_BACKEND_VULKAN)
+            sdl_window_flags |= SDL_WINDOW_VULKAN;
+#endif
+        }
         if (opt->instantQuit) return;
 
         const bool is_headless = opt->headless;
@@ -138,12 +144,11 @@ namespace Engine {
             .window = is_headless ? nullptr : this->window->GetWindow(),
             .application_name = opt->title.c_str(),
             .application_version = 0,
-            .dynamic_dispatcher = nullptr,
         };
         this->m_device_context = std::make_unique<Rhi::DeviceContext>(cfg);
-        const vk::Extent2D render_extent = is_headless
-                                               ? vk::Extent2D{(uint32_t)opt->resol_x, (uint32_t)opt->resol_y}
-                                               : vk::Extent2D{0, 0}; // windowed: render system derives from SDL pixels
+        const Rhi::Extent2D render_extent =
+            is_headless ? Rhi::Extent2D{(uint32_t)opt->resol_x, (uint32_t)opt->resol_y}
+                        : Rhi::Extent2D{0, 0}; // windowed: render system derives from SDL pixels
         this->renderer = std::make_shared<RenderSystem>(this->window, *this->m_device_context, render_extent);
         this->physics = std::make_shared<PhysicsSystem>();
         this->world = std::make_shared<WorldSystem>();
@@ -234,11 +239,17 @@ namespace Engine {
         return shader_compiler;
     }
 
-    void MainClass::SetRenderGraph(
-        std::unique_ptr<RenderGraph> render_graph, RGTextureHandle final_color_attachment_id
-    ) {
-        this->render_graph = std::move(render_graph);
+    void MainClass::SetRenderGraph(std::unique_ptr<RenderGraph> graph, RGTextureHandle final_color_attachment_id) {
+        this->render_graph = std::move(graph);
         this->m_final_color_attachment_id = final_color_attachment_id;
+    }
+
+    void MainClass::SetDiagnosticSkip(DiagnosticSkip skip) noexcept {
+        diagnostic_skip = static_cast<uint32_t>(skip);
+    }
+
+    MainClass::DiagnosticSkip MainClass::GetDiagnosticSkip() noexcept {
+        return static_cast<DiagnosticSkip>(diagnostic_skip);
     }
 
     void MainClass::RunOneFrame() {
@@ -261,7 +272,7 @@ namespace Engine {
             if (this->input) input->ProcessEvent(&event);
         }
 
-        if (this->input) this->input->Update(time->GetDeltaTime());
+        if (this->input) this->input->Update(time->GetDeltaTimeInSeconds());
         this->world->GetMainSceneRef().FlushCmdQueue();
         // TODO: add input event
         this->world->GetMainSceneRef().AddTickEvent();
@@ -283,7 +294,7 @@ namespace Engine {
         // only when the extent changes. Interim shim (see design): the camera
         // system lacks a size-notification mechanism; the projection matrix is
         // lazily recomputed each frame, so no resize event is needed.
-        const vk::Extent2D present_extent = this->renderer->GetPresentProvider().GetExtent();
+        const Rhi::Extent2D present_extent = this->renderer->GetPresentProvider().GetExtent();
         if ((present_extent.width > 0 && present_extent.height > 0)
             && (present_extent.width != m_last_present_width || present_extent.height != m_last_present_height)) {
             m_last_present_width = present_extent.width;
@@ -305,15 +316,27 @@ namespace Engine {
         // Physics prepares itself inside GPUStep, then records its compute passes;
         // physics + rendering share one CB.
         auto cb = this->renderer->GetFrameManager().BeginMainCommandBuffer();
-        this->physics->GPUStep(cb.GetCommandBuffer()); // physics solvers record their compute passes
+        // A diagnosis switch: the browser's first frame is where a heap bug shows, and the work
+        // below is what it records. Set NEEDRENAME_SKIP_* (desktop) or state the same skip
+        // through SetDiagnosticSkip (any runtime) to leave a part of it out.
+        const auto skip = static_cast<uint32_t>(GetDiagnosticSkip());
+        const bool skip_physics = (skip & static_cast<uint32_t>(DiagnosticSkip::Physics)) != 0
+                                  || SDL_getenv("NEEDRENAME_SKIP_PHYSICS") != nullptr;
+        const bool skip_matrices = (skip & static_cast<uint32_t>(DiagnosticSkip::ModelMatrices)) != 0
+                                   || SDL_getenv("NEEDRENAME_SKIP_MODEL_MATRICES") != nullptr;
+        const bool skip_passes = (skip & static_cast<uint32_t>(DiagnosticSkip::Passes)) != 0
+                                 || SDL_getenv("NEEDRENAME_SKIP_PASSES") != nullptr;
+        if (!skip_physics) {
+            this->physics->GPUStep(cb.GetEncoder()); // physics solvers record their compute passes
+        }
         // Calculate model matrices for main scene
-        if (phys_scene != nullptr) {
+        if (phys_scene != nullptr && !skip_matrices) {
             this->physics->GPUCalcModelMatrices(
-                *phys_scene, cb.GetCommandBuffer(), this->renderer->GetSceneDataManager().GetModelMatricesBuffer()
+                *phys_scene, cb.GetEncoder(), this->renderer->GetSceneDataManager().GetModelMatricesBuffer()
             );
         }
-        if (this->render_graph && this->render_graph->GetNumPasses() > 0) {
-            this->render_graph->RecordAllPasses(cb.GetCommandBuffer());
+        if (!skip_passes && this->render_graph && this->render_graph->GetNumPasses() > 0) {
+            this->render_graph->RecordAllPasses(cb.GetEncoder());
         }
 
         // Phase 3: Frame completion — ends the main CB, records the copy CB,

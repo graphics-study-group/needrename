@@ -118,8 +118,8 @@ namespace Engine {
         MaterialTemplate(
             RenderSystem &system,
             MaterialTemplateSinglePassProperties &properties,
-            const std::vector<vk::ShaderModule> &shaders,
-            vk::PipelineLayout layout,
+            const std::vector<Rhi::ShaderModuleHandle> &shaders,
+            Rhi::PipelineLayoutHandle layout,
             Rhi::DescriptorSetLayoutRef desc_set_layout,
             const Rhi::SPLayout &reflected,
             const PipelineRuntimeInfo &attribute,
@@ -131,26 +131,16 @@ namespace Engine {
         /**
          * @brief Get the pipeline for a specific pass index.
          *
-         * @return vk::Pipeline The pipeline associated with
-         * the specified pass index.
+         * @return The pipeline the pass records with.
          */
-        vk::Pipeline GetPipeline() const noexcept;
+        Rhi::PipelineHandle GetPipeline() const noexcept;
 
         /**
          * @brief Get the pipeline layout for a specific pass index.
          *
-         * @return vk::PipelineLayout
-         * The pipeline layout associated with the specified pass index.
+         * @return The layout its bindings and constants belong to.
          */
-        vk::PipelineLayout GetPipelineLayout() const noexcept;
-
-        /**
-         * @brief Get the layout of the per-material descriptor set.
-         *
-         * @return The layout the arena resolved, or null when the reflected
-         * layout declares no per-material set.
-         */
-        vk::DescriptorSetLayout GetDescriptorSetLayout() const noexcept;
+        Rhi::PipelineLayoutHandle GetPipelineLayout() const noexcept;
 
         /**
          * @brief Get the layout of the per-material descriptor set, with its

@@ -3,6 +3,7 @@
 #include <cassert>
 #include <chrono>
 #include <fstream>
+#include <iostream>
 
 #include "Asset/AssetManager/AssetManager.h"
 #include "Core/Functional/SDLWindow.h"
@@ -97,12 +98,20 @@ auto BuildRenderGraph(
     MaterialInstance *material,
     IVertexBasedRenderer *mesh,
     RenderTargetTexture *blurred = nullptr,
-    Rhi::ComputeKernel *kernel = nullptr
+    Rhi::ComputeKernel *kernel = nullptr,
+    Rhi::DeviceBuffer *readback = nullptr
 ) {
     using IAT = Engine::Rhi::MemoryAccessTypeImageBits;
     RenderGraphBuilder rgb{*rsys};
     auto c = rgb.ImportExternalResource(*color);
     auto d = rgb.ImportExternalResource(*depth);
+    // Imported once: a second import of the same texture would be a different
+    // node in the graph, and the barrier that lets the readback see the render
+    // would not be recorded.
+    std::optional<RGTextureHandle> blurred_handle{};
+    if (blurred != nullptr) {
+        blurred_handle = rgb.ImportExternalResource(*blurred);
+    }
 
     rgb.AddPass(
         RenderGraphPassBuilder{*rsys}
@@ -126,21 +135,18 @@ auto BuildRenderGraph(
                 pri.color_attachment_format[1] = Rhi::ImageFormat::UNDEFINED;
                 pri.depth_stencil_attachment_format = depth->GetTextureDescription().format;
 
-                cb.SetupViewport(extent.width, extent.height, {{0, 0}, extent});
+                cb.SetupViewport(
+                    static_cast<float>(extent.width),
+                    static_cast<float>(extent.height),
+                    {{0, 0}, {extent.width, extent.height}}
+                );
                 cb.BindSceneResources(rsys->GetSceneDataManager());
                 cb.BindCameraResources(rsys->GetCameraManager());
                 auto tpl = material->GetLibrary().FindMaterialTemplate("", pri);
                 assert(tpl);
                 cb.BindMaterial(*material, *tpl);
                 // Push model matrix...
-                vk::CommandBuffer rcb = cb.GetCommandBuffer();
-                rcb.pushConstants(
-                    material->GetLibrary().FindMaterialTemplate("", pri)->GetPipelineLayout(),
-                    vk::ShaderStageFlagBits::eAllGraphics,
-                    0,
-                    sizeof(RenderSystemState::RendererManager::RendererDataStruct),
-                    reinterpret_cast<const void *>(&EYE4)
-                );
+                cb.GetEncoder().PushConstants(std::as_bytes(std::span{&EYE4, 1}));
                 cb.DrawMesh(*mesh);
             })
             .WrapRenderPass()
@@ -157,8 +163,9 @@ auto BuildRenderGraph(
                 .UseImage(gb, IAT::ShaderRandomWrite)
                 .SetAffinity(RenderGraphPassAffinity::Compute)
                 .SetPassFunction([blurred, kernel, color](CommandBuffer &cb, const RenderGraph &) {
+                    Rhi::CommandEncoder &encoder = cb.GetEncoder();
                     kernel->Dispatch(
-                        cb.GetCommandBuffer(),
+                        encoder,
                         {{"inputImage", Rhi::ComputeKernelResource::Image(*color)},
                          {"outputImage", Rhi::ComputeKernelResource::Image(*blurred)}},
                         blurred->GetTextureDescription().width / 16 + 1,
@@ -169,6 +176,31 @@ auto BuildRenderGraph(
                 .Get()
         );
     }
+    // Copy the composed frame into a buffer so the test can assert that something
+    // was drawn. Without it the test passes on a frame that drew nothing - which
+    // it did until the material's texture was bound to a name the shader knows.
+    if (readback != nullptr) {
+        const auto rb = rgb.ImportExternalResource(*readback);
+        const auto target_handle = blurred_handle.has_value() ? *blurred_handle : c;
+        rgb.AddPass(
+            RenderGraphPassBuilder{*rsys}
+                .SetName("Frame Readback")
+                .UseImage(target_handle, IAT::TransferRead)
+                .UseBuffer(rb, {Rhi::MemoryAccessTypeBufferBits::TransferWrite})
+                .SetAffinity(RenderGraphPassAffinity::Transfer)
+                .SetPassFunction([target_handle, readback](CommandBuffer &cb, const RenderGraph &graph) {
+                    auto target = graph.GetInternalTextureResource(target_handle);
+                    cb.GetEncoder().CopyImageToBuffer(
+                        target->GetImage(),
+                        readback->GetBuffer(),
+                        Rhi::Extent3D{target->GetTextureDescription().width, target->GetTextureDescription().height, 1},
+                        Rhi::ImageAspect::Color
+                    );
+                })
+                .Get()
+        );
+    }
+
     return rgb.BuildRenderGraph();
 }
 
@@ -218,7 +250,7 @@ int main(int argc, char **argv) {
     auto test_material_instance = std::make_unique<MaterialInstance>(*rsys, test_library_handle);
     test_material_instance->AssignVectorVariable("Material::ambient_color", glm::vec4(0.0, 0.0, 0.0, 0.0));
     test_material_instance->AssignVectorVariable("Material::specular_color", glm::vec4(1.0, 1.0, 1.0, 64.0));
-    test_material_instance->AssignTexture("base_texture", allocated_image_texture);
+    test_material_instance->AssignTexture("base_tex", allocated_image_texture);
 
     // Prepare mesh
     auto test_mesh_asset = am->CreateAsset<LowerPlaneMeshAsset>();
@@ -264,7 +296,22 @@ int main(int argc, char **argv) {
     Rhi::ComputeKernel &gaussian_blur_kernel =
         RequestComputeKernel(rsys->GetDeviceContext(), *cs_ref.as<ShaderAsset>());
 
-    auto nonblur{BuildRenderGraph(rsys.get(), color.get(), depth.get(), test_material_instance.get(), &test_mesh)};
+    auto readback_buffer = Rhi::DeviceBuffer::CreateUnique(
+        rsys->GetAllocatorState(),
+        Rhi::BufferType{Rhi::BufferTypeBits::ReadbackFromDevice},
+        static_cast<size_t>(desc.width) * static_cast<size_t>(desc.height) * 4u
+    );
+
+    auto nonblur{BuildRenderGraph(
+        rsys.get(),
+        color.get(),
+        depth.get(),
+        test_material_instance.get(),
+        &test_mesh,
+        nullptr,
+        nullptr,
+        readback_buffer.get()
+    )};
     auto blur{BuildRenderGraph(
         rsys.get(),
         color.get(),
@@ -272,7 +319,8 @@ int main(int argc, char **argv) {
         test_material_instance.get(),
         &test_mesh,
         postproc.get(),
-        &gaussian_blur_kernel
+        &gaussian_blur_kernel,
+        readback_buffer.get()
     )};
 
     bool quited = false;
@@ -320,6 +368,26 @@ int main(int argc, char **argv) {
     }
 
     rsys->WaitForIdle();
+
+    // The frame was composed; if nothing was drawn the readback is uniformly black.
+    // This is the assertion that found the material binding its texture to a name
+    // the shader does not use - it reported success while drawing nothing.
+    {
+        const auto *pixels = reinterpret_cast<const uint8_t *>(readback_buffer->GetVMAddress());
+        const size_t pixel_count = static_cast<size_t>(desc.width) * static_cast<size_t>(desc.height);
+        size_t non_black = 0;
+        for (size_t i = 0; i < pixel_count; i++) {
+            if (pixels[i * 4 + 0] != 0 || pixels[i * 4 + 1] != 0 || pixels[i * 4 + 2] != 0) {
+                non_black++;
+            }
+        }
+        if (non_black < pixel_count / 100) {
+            std::cerr << "New material test FAILED: only " << non_black << " of " << pixel_count
+                      << " pixels are not black; the scene did not draw." << std::endl;
+            return 1;
+        }
+        SDL_LogInfo(0, "New material test: %zu of %zu pixels are not black.", non_black, pixel_count);
+    }
 
     return 0;
 }

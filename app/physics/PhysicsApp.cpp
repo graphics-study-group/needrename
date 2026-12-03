@@ -1,4 +1,5 @@
 #include "PhysicsApp.h"
+
 #include <Core/FileSystem/DataRoot.h>
 
 #include "CameraControllerComponent.h"
@@ -32,16 +33,18 @@
 #include <Render/UserInterface/GUISystem.h>
 #include <Rhi/Buffer/ComputeBuffer.h>
 #include <Rhi/Buffer/DeviceBuffer.h>
+#include <Rhi/Command/CommandBuffer.h>
+#include <Rhi/Command/CommandEncoder.h>
+#include <Rhi/Device/DeviceContext.h>
+#include <Rhi/Device/Fence.h>
 #include <Rhi/Device/MemoryAccessTypes.h>
 #include <Rhi/Device/MemoryTypes.h>
-#include <Rhi/Device/Structs.h>
 #include <Rhi/Submission/EpochTracker.h>
-#include <Rhi/Texture/ImageUtilsFunc.h>
+#include <Rhi/Texture/ImageUtils.h>
 #include <SDL3/SDL.h>
 #include <glm.hpp>
 #include <gtc/quaternion.hpp>
 #include <imgui.h>
-#include <vulkan/vulkan.hpp>
 
 #include <cstring>
 
@@ -188,14 +191,13 @@ namespace AppPhysics {
 
         /// @brief Host staging for all six body fields (one buffer per field).
         ///
-        /// Each buffer is both a transfer destination (the GPU->CPU copy at the end
-        /// of every `Step` refreshes it) and a transfer source (the upload copies it
-        /// back). Together they hold "current simulated state + pending round
-        /// writes": a `SetBodyValue`/`AddJointTorque` slot write overlays the
-        /// refreshed baseline, and the whole-field upload applies the round's
-        /// complete picture.
+        /// Each buffer is the transfer source of the per-step upload and the target
+        /// of the host-side baseline refresh described on `readback_staging`. Together
+        /// the six hold "current simulated state + pending round writes": a
+        /// `SetBodyValue`/`AddJointTorque` slot write overlays the refreshed baseline,
+        /// and the whole-field upload applies the round's complete picture.
         ///
-        /// The readback refresh is what gives every field the one-round write
+        /// The baseline refresh is what gives every field the one-round write
         /// lifetime: state fields get the integrated result (so their effect
         /// persists through the simulation state), while the force/torque fields get
         /// the solver-cleared values (so a force or torque never acts twice).
@@ -210,6 +212,25 @@ namespace AppPhysics {
 
         /// @brief Field-indexed view of the host staging; owns nothing.
         std::array<Rhi::DeviceBuffer *, 6> field_staging{};
+
+        /// @brief GPU -> CPU transport for the six fields, one buffer per field.
+        ///
+        /// These are the transfer destinations of the per-step readback copy. They are
+        /// separate from `field_staging` because a backend can refuse to have one
+        /// buffer be both: on WebGPU a read-back target is mapped read-only, while a
+        /// host-written staging buffer is a host copy published with a queue write, and
+        /// the standard interface makes those two usage sets mutually exclusive. So the
+        /// device writes here, and `ConsumeReadback` folds the result into the
+        /// authoritative host staging on the CPU - which is the same "refresh the
+        /// baseline" step, just done by the host instead of by the copy engine.
+        std::array<std::unique_ptr<Rhi::DeviceBuffer>, 6> readback_staging{};
+
+        /// @brief Whether a readback copy has been recorded but not yet consumed.
+        ///
+        /// Mutable because every state query is `const` but still has to observe the
+        /// last step's result.
+        mutable bool readback_pending{false};
+
         /// @brief Whole-field dirty flags gating the upload copies in `Step`.
         std::array<bool, 6> any_dirty{false, false, false, false, false, false};
 
@@ -237,31 +258,67 @@ namespace AppPhysics {
             return static_cast<size_t>(field);
         }
 
-        /// @brief Record the physics SoA -> staging copies for every field.
+        /// @brief Record the physics SoA -> readback staging copies for every field.
         ///
-        /// This is the per-step baseline refresh: after the solve, every field's
-        /// staging holds the authoritative post-step values, so no write from an
-        /// earlier round can resurface.
-        void RecordBodyStateCopy(vk::CommandBuffer cb) {
+        /// This is the per-step readback: after the solve, the transport buffers hold
+        /// the authoritative post-step values, so no write from an earlier round can
+        /// resurface once `ConsumeReadback` folds them into the host staging.
+        ///
+        /// A read-back buffer that a previous read left mapped is given back to the
+        /// device first: a mapped buffer cannot be a copy destination, and the failure
+        /// would land frames away from the read that caused it.
+        void RecordBodyStateCopy(Rhi::CommandEncoder &encoder) {
             if (slot_count == 0) {
                 return;
             }
             const size_t bytes = FieldBytes();
-            // The step's writes must complete before the readback reads them: the
-            // solver's compute passes write the state channels, and the physics
-            // system's fill writes the consumed force/torque channels.
-            const vk::MemoryBarrier2 before_copy{
-                vk::PipelineStageFlagBits2::eComputeShader | vk::PipelineStageFlagBits2::eTransfer,
-                vk::AccessFlagBits2::eShaderStorageWrite | vk::AccessFlagBits2::eTransferWrite,
-                vk::PipelineStageFlagBits2::eTransfer,
-                vk::AccessFlagBits2::eTransferRead
-            };
-            cb.pipelineBarrier2(vk::DependencyInfo{{}, {before_copy}, {}, {}});
             for (size_t i = 0; i < field_src.size(); ++i) {
-                if (!field_src[i] || !field_staging[i]) {
+                Rhi::DeviceBuffer *destination = readback_staging[i].get();
+                if (!field_src[i] || destination == nullptr) {
                     continue;
                 }
-                cb.copyBuffer(field_src[i]->GetBuffer(), field_staging[i]->GetBuffer(), vk::BufferCopy{0, 0, bytes});
+                destination->ReleaseReadback();
+                // `CopyBuffer` is the recording layer's own transfer: it states the
+                // ordering the step's compute writes need before this read, which is
+                // why no `Barrier` is paired with it here.
+                encoder.CopyBuffer(field_src[i]->GetBuffer(), destination->GetBuffer(), bytes);
+            }
+            // The copies are recorded, so the next read (or the next step) owes the host
+            // staging a refresh. Set after recording rather than after submit so a read
+            // that happens between the two still waits for the copy it was told about.
+            readback_pending = true;
+        }
+
+        /// @brief Fold the recorded readback into the authoritative host staging.
+        ///
+        /// This is the baseline refresh. It runs lazily - on the first state query or
+        /// the next `Step` - so a page, which cannot block on the device, pays the wait
+        /// at the point it actually needs the data instead of inside `Step`.
+        ///
+        /// Asking a read-back buffer for its address is what waits for the copy that
+        /// filled it, which is the only synchronization this path needs.
+        void ConsumeReadback() const {
+            if (!readback_pending) {
+                return;
+            }
+            readback_pending = false;
+            const size_t bytes = FieldBytes();
+            if (bytes == 0u) {
+                return;
+            }
+            for (size_t i = 0; i < readback_staging.size(); ++i) {
+                Rhi::DeviceBuffer *source = readback_staging[i].get();
+                Rhi::DeviceBuffer *destination = field_staging[i];
+                if (source == nullptr || destination == nullptr) {
+                    continue;
+                }
+                source->PrepareReadback();
+                source->Invalidate(0, bytes);
+                const std::byte *from = source->GetVMAddress();
+                if (from == nullptr) {
+                    continue;
+                }
+                std::memcpy(destination->GetVMAddress(), from, bytes);
             }
         }
 
@@ -278,26 +335,9 @@ namespace AppPhysics {
             }
         }
 
-        /// @brief Discard the host cache of the shared field staging so CPU reads
-        /// observe the device-written readback (defensive; a no-op on coherent
-        /// memory).
-        void InvalidateSharedFieldStaging() {
-            for (auto *buffer :
-                 {pos_staging.get(),
-                  rot_staging.get(),
-                  linvel_staging.get(),
-                  angvel_staging.get(),
-                  force_staging.get(),
-                  torque_staging.get()}) {
-                if (buffer) {
-                    buffer->Invalidate(0, FieldBytes());
-                }
-            }
-        }
-
         /// @brief Record the dirty host staging -> GPU buffer copies into a command buffer.
         /// Called before GPUStep so the solver reads the overridden values.
-        void RecordBodyStateUpload(vk::CommandBuffer cb) {
+        void RecordBodyStateUpload(Rhi::CommandEncoder &encoder) {
             if (slot_count == 0) {
                 return;
             }
@@ -306,7 +346,7 @@ namespace AppPhysics {
                 if (!any_dirty[i] || !field_src[i] || !field_staging[i]) {
                     continue;
                 }
-                cb.copyBuffer(field_staging[i]->GetBuffer(), field_src[i]->GetBuffer(), vk::BufferCopy{0, 0, bytes});
+                encoder.CopyBuffer(field_staging[i]->GetBuffer(), field_src[i]->GetBuffer(), bytes);
             }
         }
 
@@ -372,6 +412,9 @@ namespace AppPhysics {
         /// erase the earlier one's torque, which makes a chained leg physically
         /// unable to hold or move its joints.
         void RunActuators() {
+            // The measurement is of the current known state, so the last step's
+            // readback has to be in the host staging before it is taken.
+            ConsumeReadback();
             const auto *rot = reinterpret_cast<const glm::vec4 *>(rot_staging->GetVMAddress());
             const auto *avel = reinterpret_cast<const glm::vec4 *>(angvel_staging->GetVMAddress());
             auto *torque = reinterpret_cast<glm::vec4 *>(torque_staging->GetVMAddress());
@@ -428,6 +471,7 @@ namespace AppPhysics {
         /// it is exactly what a read returns before the first step. Only the commit
         /// state is kept; later steps do not touch it.
         void RecordInitialSnapshot() {
+            ConsumeReadback();
             InitialSnapshot snap;
             const size_t count = slot_count;
             if (count > 0) {
@@ -491,12 +535,14 @@ namespace AppPhysics {
                 com_offsets[slot] = adaptor.GetComOffsetLocal(slot);
             }
 
-            // Allocate the six shared staging buffers (fixed size, frozen), one per
-            // BodyField. They are both transfer source (upload) and transfer
-            // destination (readback), with mapped host random access. Uniform usage
-            // is what lets the round's write lifetime be one rule for every field.
+            // Allocate the six authoritative staging buffers (fixed size, frozen),
+            // one per BodyField. They are the transfer source of the upload and the
+            // host-side target of the baseline refresh, with mapped host random
+            // access: uniform usage is what lets the round's write lifetime be one
+            // rule for every field.
             const size_t bytes = FieldBytes();
-            const Rhi::BufferType shared_type{Rhi::BufferTypeBits::ReadbackFromDevice, Rhi::BufferTypeBits::CopyFrom};
+            const Rhi::BufferType shared_type{Rhi::BufferTypeBits::StagingToDevice};
+            const Rhi::BufferType readback_type{Rhi::BufferTypeBits::ReadbackFromDevice};
             const auto &alloc = renderer->GetAllocatorState();
             pos_staging = Rhi::DeviceBuffer::CreateUnique(alloc, shared_type, bytes, "Physics pos staging");
             rot_staging = Rhi::DeviceBuffer::CreateUnique(alloc, shared_type, bytes, "Physics rot staging");
@@ -511,31 +557,52 @@ namespace AppPhysics {
             field_staging[BodyFieldIndex(BodyField::ExternalForce)] = force_staging.get();
             field_staging[BodyFieldIndex(BodyField::ExternalTorque)] = torque_staging.get();
 
+            readback_staging[BodyFieldIndex(BodyField::Position)] =
+                Rhi::DeviceBuffer::CreateUnique(alloc, readback_type, bytes, "Physics pos readback");
+            readback_staging[BodyFieldIndex(BodyField::Rotation)] =
+                Rhi::DeviceBuffer::CreateUnique(alloc, readback_type, bytes, "Physics rot readback");
+            readback_staging[BodyFieldIndex(BodyField::LinearVelocity)] =
+                Rhi::DeviceBuffer::CreateUnique(alloc, readback_type, bytes, "Physics linvel readback");
+            readback_staging[BodyFieldIndex(BodyField::AngularVelocity)] =
+                Rhi::DeviceBuffer::CreateUnique(alloc, readback_type, bytes, "Physics angvel readback");
+            readback_staging[BodyFieldIndex(BodyField::ExternalForce)] =
+                Rhi::DeviceBuffer::CreateUnique(alloc, readback_type, bytes, "Physics extforce readback");
+            readback_staging[BodyFieldIndex(BodyField::ExternalTorque)] =
+                Rhi::DeviceBuffer::CreateUnique(alloc, readback_type, bytes, "Physics exttorque readback");
+
+            // Zero the host staging so a field that is uploaded before its first
+            // readback (a caller's very first write) starts from a defined baseline
+            // instead of uninitialized bytes. The seed copy below replaces it.
+            for (auto *buffer : field_staging) {
+                if (buffer != nullptr) {
+                    std::memset(buffer->GetVMAddress(), 0, bytes);
+                    buffer->Flush(0, bytes);
+                }
+            }
+
             // One-time seed copy so state reads are legal before the first Step.
             auto &dc = renderer->GetDeviceContext();
             const auto &dev_iface = dc.GetDeviceInterface();
-            auto device = dev_iface.GetDevice();
-            auto cbs = device.allocateCommandBuffersUnique(
-                vk::CommandBufferAllocateInfo{
-                    dev_iface.GetQueueInfo().graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1
-                }
-            );
-            auto cb = std::move(cbs[0]);
-            cb->begin(vk::CommandBufferBeginInfo{vk::CommandBufferUsageFlagBits::eOneTimeSubmit});
-            RecordBodyStateCopy(cb.get());
-            cb->end();
+            {
+                auto buffers = Rhi::CommandBuffer::Create(dc, Rhi::CommandBufferPool::GraphicsOneTime, 1);
+                Rhi::CommandBuffer &cb = buffers[0];
+                cb.Begin();
+                Rhi::CommandEncoder encoder{cb.GetHandle()};
+                RecordBodyStateCopy(encoder);
+                cb.End();
 
-            vk::UniqueFence fence = device.createFenceUnique(vk::FenceCreateInfo{});
-            vk::CommandBufferSubmitInfo cbsinfo{cb.get()};
-            vk::SubmitInfo2 sinfo{vk::SubmitFlags{}, {}, {cbsinfo}, {}};
-            dev_iface.GetQueueInfo().graphicsQueue.submit2(sinfo, fence.get());
-            auto wait_result = device.waitForFences({fence.get()}, true, std::numeric_limits<uint64_t>::max());
-            if (wait_result != vk::Result::eSuccess) {
-                throw std::runtime_error("PhysicsApp: physics readback seed copy wait failed");
+                const Rhi::Fence fence = Rhi::Fence::Create(dev_iface, false);
+                Rhi::Submission submission{};
+                submission.command_buffers.push_back(cb.GetHandle());
+                dc.Submit(submission, fence.GetHandle());
+                if (!dc.WaitForFence(fence.GetHandle(), std::numeric_limits<uint64_t>::max())) {
+                    throw std::runtime_error("PhysicsApp: physics readback seed copy wait failed");
+                }
             }
 
-            // The seed copy was device work: make it visible to host reads.
-            InvalidateSharedFieldStaging();
+            // The seed copy was device work: fold it into the host staging so reads
+            // before the first Step return the loaded pose.
+            ConsumeReadback();
 
             physics_readback_built = true;
         }
@@ -622,7 +689,7 @@ namespace AppPhysics {
         // color format, which `BuildDefaultRenderGraph` fixes at R8G8B8A8UNorm.
         impl.gui = cmc->GetGUISystem().get();
         if (impl.mode == AppMode::Windowed && impl.gui != nullptr) {
-            impl.gui->CreateVulkanBackend(*impl.renderer, Rhi::GetVkFormat(Rhi::ImageFormat::R8G8B8A8UNorm));
+            impl.gui->CreateBackend(*impl.renderer, Rhi::ImageFormat::R8G8B8A8UNorm);
         } else {
             impl.gui = nullptr;
         }
@@ -984,23 +1051,18 @@ namespace AppPhysics {
 
             auto &dc = impl.renderer->GetDeviceContext();
             const auto &dev_iface = dc.GetDeviceInterface();
-            auto device = dev_iface.GetDevice();
-            auto cbs = device.allocateCommandBuffersUnique(
-                vk::CommandBufferAllocateInfo{
-                    dev_iface.GetQueueInfo().graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1
-                }
-            );
-            auto cb = std::move(cbs[0]);
-            cb->begin(vk::CommandBufferBeginInfo{vk::CommandBufferUsageFlagBits::eOneTimeSubmit});
-            impl.physics->GPUCalcModelMatrices(*phys_scene, cb.get(), scene_data.GetModelMatricesBuffer());
-            cb->end();
+            auto buffers = Rhi::CommandBuffer::Create(dc, Rhi::CommandBufferPool::GraphicsOneTime, 1);
+            Rhi::CommandBuffer &cb = buffers[0];
+            cb.Begin();
+            Rhi::CommandEncoder model_matrix_encoder{cb.GetHandle()};
+            impl.physics->GPUCalcModelMatrices(*phys_scene, model_matrix_encoder, scene_data.GetModelMatricesBuffer());
+            cb.End();
 
-            vk::UniqueFence fence = device.createFenceUnique(vk::FenceCreateInfo{});
-            vk::CommandBufferSubmitInfo cbsinfo{cb.get()};
-            vk::SubmitInfo2 sinfo{vk::SubmitFlags{}, {}, {cbsinfo}, {}};
-            dev_iface.GetQueueInfo().graphicsQueue.submit2(sinfo, fence.get());
-            auto wait_result = device.waitForFences({fence.get()}, true, std::numeric_limits<uint64_t>::max());
-            if (wait_result != vk::Result::eSuccess) {
+            const Rhi::Fence fence = Rhi::Fence::Create(dev_iface, false);
+            Rhi::Submission submission{};
+            submission.command_buffers.push_back(cb.GetHandle());
+            dc.Submit(submission, fence.GetHandle());
+            if (!dc.WaitForFence(fence.GetHandle(), std::numeric_limits<uint64_t>::max())) {
                 throw std::runtime_error("PhysicsApp: physics model-matrix seed wait failed");
             }
         }
@@ -1047,17 +1109,14 @@ namespace AppPhysics {
         // DeviceInterface, replacing the SubmissionHelper in this design.
         auto &dc = impl.renderer->GetDeviceContext();
         const auto &dev_iface = dc.GetDeviceInterface();
-        auto device = dev_iface.GetDevice();
-        const auto &queue_info = dev_iface.GetQueueInfo();
 
-        vk::CommandBufferAllocateInfo cbainfo{queue_info.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1};
-        auto cbs = device.allocateCommandBuffersUnique(cbainfo);
-        auto cb = std::move(cbs[0]);
+        auto buffers = Rhi::CommandBuffer::Create(dc, Rhi::CommandBufferPool::GraphicsOneTime, 1);
+        Rhi::CommandBuffer &cb = buffers[0];
         // Open the epoch this step's submission belongs to before recording
         auto &epoch_tracker = dc.GetEpochTracker();
         const Rhi::EpochWatermark step_epoch = epoch_tracker.BeginEpoch();
-        vk::CommandBufferBeginInfo cbbinfo{vk::CommandBufferUsageFlagBits::eOneTimeSubmit};
-        cb->begin(cbbinfo);
+        cb.Begin();
+        Rhi::CommandEncoder step_encoder{cb.GetHandle()};
         try {
             // Measure joint state from the last readback and write actuator torques
             // into the ExternalTorque staging before the solver reads them.
@@ -1065,21 +1124,21 @@ namespace AppPhysics {
             // Make pending host writes device-visible once per dirty field, then
             // upload the dirty fields so the solver reads the overridden values.
             impl.FlushDirtyFieldStaging();
-            impl.RecordBodyStateUpload(cb.get());
-            impl.physics->GPUStep(cb.get());
+            impl.RecordBodyStateUpload(step_encoder);
+            impl.physics->GPUStep(step_encoder);
             // Produce model matrices on the same command buffer, after the step, so
             // that a render frame following this step observes the new poses.
             if (impl.mode != AppMode::PhysicsOnly) {
                 if (auto *phys_scene = impl.scene->GetPhysicsScene()) {
                     auto &scene_data = impl.renderer->GetSceneDataManager();
                     scene_data.EnsureModelMatricesCapacity(phys_scene->GetGpuBuffers().rigid_body_slot_count);
-                    impl.physics->GPUCalcModelMatrices(*phys_scene, cb.get(), scene_data.GetModelMatricesBuffer());
+                    impl.physics->GPUCalcModelMatrices(*phys_scene, step_encoder, scene_data.GetModelMatricesBuffer());
                 }
             }
             // Physics readback: copy the SoA into resident staging in the same CB,
             // so the existing fence wait makes the state CPU-visible on return.
-            impl.RecordBodyStateCopy(cb.get());
-            cb->end();
+            impl.RecordBodyStateCopy(step_encoder);
+            cb.End();
         } catch (...) {
             // Nothing reached the queue, so the epoch produced no GPU work and
             // must not be left to stall the completed prefix.
@@ -1087,14 +1146,21 @@ namespace AppPhysics {
             throw;
         }
 
-        vk::UniqueFence fence = device.createFenceUnique(vk::FenceCreateInfo{});
-        vk::CommandBufferSubmitInfo cbsinfo{cb.get()};
-        vk::SubmitInfo2 sinfo{vk::SubmitFlags{}, {}, {cbsinfo}, {}};
-        queue_info.graphicsQueue.submit2(sinfo, fence.get());
-        auto wait_result = device.waitForFences({fence.get()}, true, std::numeric_limits<uint64_t>::max());
-        if (wait_result != vk::Result::eSuccess) {
+        const Rhi::Fence fence = Rhi::Fence::Create(dev_iface, false);
+        Rhi::Submission submission{};
+        submission.command_buffers.push_back(cb.GetHandle());
+        dc.Submit(submission, fence.GetHandle());
+#if defined(__EMSCRIPTEN__)
+        // A page cannot block on the device: a work-done callback only arrives when the browser
+        // turns its event loop, and this thread is holding it. The submission is queued and the next
+        // readback waits for it through the map instead - which is what the browser build of
+        // `WaitForFence` does when it is handed a zero budget.
+        dc.WaitForFence(fence.GetHandle(), 0);
+#else
+        if (!dc.WaitForFence(fence.GetHandle(), std::numeric_limits<uint64_t>::max())) {
             throw std::runtime_error("PhysicsApp: physics submission wait failed");
         }
+#endif
         // The completion signal of this step's own submission has been observed
         epoch_tracker.ReportComplete(step_epoch);
 
@@ -1102,12 +1168,17 @@ namespace AppPhysics {
         // flags so unset fields are not re-uploaded next step.
         impl.any_dirty.fill(false);
 
-        // The readback copy was device work: make it visible to host reads before
-        // any state query returns.
-        impl.InvalidateSharedFieldStaging();
+        // The readback copy was device work: on a backend that was waited on it is
+        // already complete, so the baseline can be refreshed here. A page never waited,
+        // so it leaves the refresh to the first state query - the map there is what
+        // waits, and it happens outside this recording thread's event-loop ownership.
+#if !defined(__EMSCRIPTEN__)
+        impl.ConsumeReadback();
+#endif
 
-        // Post-wait: physics writes are visible before the next render frame.
-        impl.renderer->WaitForIdle();
+        // No wait after the fence: it already proves this step's work has run, and the next render
+        // frame's submission waits on the step's own work through the queue's ordering. A second
+        // device-wide wait here would be exactly the block a frame path is meant not to have.
     }
 
     void PhysicsApp::RenderNextFrame() {
@@ -1196,7 +1267,7 @@ namespace AppPhysics {
         // stable across a resize (see design D4). Interim shim — no camera-API
         // commitment.
         if (impl.camera_component) {
-            const vk::Extent2D present_extent = impl.renderer->GetPresentProvider().GetExtent();
+            const Rhi::Extent2D present_extent = impl.renderer->GetPresentProvider().GetExtent();
             if ((present_extent.width > 0 && present_extent.height > 0)
                 && (present_extent.width != impl.last_present_width
                     || present_extent.height != impl.last_present_height)) {
@@ -1214,9 +1285,10 @@ namespace AppPhysics {
             }
         }
 
-        if (impl.renderer->StartFrame() == std::numeric_limits<uint32_t>::max()) {
-            // Swapchain out of date / minimized: skip this frame and try again
-            // next call. A previous render-readback capture remains valid.
+        const uint32_t frame_index = impl.renderer->TryStartFrame();
+        if (frame_index == Engine::k_frame_busy || frame_index == std::numeric_limits<uint32_t>::max()) {
+            // The slot is still in flight, or the presentation target is out of date: skip this
+            // frame and try again next call. A previous render-readback capture remains valid.
             return;
         }
 
@@ -1231,7 +1303,7 @@ namespace AppPhysics {
         }
         auto cb = impl.renderer->GetFrameManager().BeginMainCommandBuffer();
         if (impl.render_graph && impl.render_graph->GetNumPasses() > 0) {
-            impl.render_graph->RecordAllPasses(cb.GetCommandBuffer());
+            impl.render_graph->RecordAllPasses(cb.GetEncoder());
         }
 
         // Opt-in render readback: record a copy of the final RTT into the
@@ -1249,6 +1321,9 @@ namespace AppPhysics {
         if (impl.render_readback_enabled && impl.render_graph) {
             auto *final_tex = impl.render_graph->GetInternalTextureResource(impl.final_color_id);
             impl.EnsureRenderStaging(*final_tex);
+            // The previous frame's capture has been read by now; a mapped buffer cannot be the
+            // destination of this frame's copy.
+            impl.render_staging->ReleaseReadback();
             cb.RecordCopyImageToBuffer(*final_tex, *impl.render_staging, final_last_access);
             impl.render_frame_id = impl.has_render_capture ? impl.render_frame_id + 1 : 0;
             impl.has_render_capture = true;
@@ -1372,6 +1447,7 @@ namespace AppPhysics {
         if (id == INVALID_BODY_ID || id >= impl.body_to_slot.size()) {
             throw std::out_of_range("PhysicsApp: invalid BodyId");
         }
+        impl.ConsumeReadback();
         const auto *pos = reinterpret_cast<const glm::vec4 *>(impl.pos_staging->GetVMAddress());
         const auto *rot = reinterpret_cast<const glm::vec4 *>(impl.rot_staging->GetVMAddress());
         const auto *lvel = reinterpret_cast<const glm::vec4 *>(impl.linvel_staging->GetVMAddress());
@@ -1417,6 +1493,7 @@ namespace AppPhysics {
             throw std::logic_error("PhysicsApp: GetBodyStates called before CommitScene");
         }
         const uint32_t cnt = impl.slot_count;
+        impl.ConsumeReadback();
         return {
             {impl.body_to_slot.data(), impl.body_to_slot.size()},
             {impl.com_offsets.data(), impl.com_offsets.size()},
@@ -1444,10 +1521,12 @@ namespace AppPhysics {
 
         const size_t idx = Impl::BodyFieldIndex(field);
         const uint32_t slot = impl.body_to_slot[id];
-        // Plain host store into the field's staging: for the four readback-backed
-        // fields that staging is the same buffer state reads use, so the write is
-        // observable immediately. No Vulkan call here — Step flushes once per dirty
-        // field.
+        // Take the pending readback first: the write overlays the refreshed baseline,
+        // so a write made between Step calls is not clobbered by that step's result.
+        impl.ConsumeReadback();
+        // Plain host store into the field's staging: that staging is the buffer state
+        // reads use, so the write is observable immediately. No device call here - Step
+        // flushes once per dirty field.
         auto *dst = reinterpret_cast<glm::vec4 *>(impl.field_staging[idx]->GetVMAddress());
         dst[slot] = value;
         impl.any_dirty[idx] = true;
@@ -1460,6 +1539,10 @@ namespace AppPhysics {
         }
         const auto &snap = *impl.initial_snapshot;
         const size_t bytes = impl.FieldBytes();
+
+        // The reset overwrites the whole baseline, so the last step's readback is not
+        // allowed to land on top of it afterwards.
+        impl.ConsumeReadback();
 
         if (bytes > 0) {
             // Restore pose and velocity through the shared staging: reads observe the
@@ -1515,6 +1598,7 @@ namespace AppPhysics {
 
         // Resolve the world-space hinge axis from the latest readback rotations:
         // the recorded axis lives in the parent's frame (finalized at CommitScene).
+        impl.ConsumeReadback();
         const auto &rec = impl.m_joints[joint];
         const auto *rot = reinterpret_cast<const glm::vec4 *>(impl.rot_staging->GetVMAddress());
         const glm::vec4 rp = rot[impl.body_to_slot[rec.parent]];

@@ -5,7 +5,6 @@
 #include <Rhi/Submission/SubmissionHelper.h>
 
 #include <SDL3/SDL.h>
-#include <vulkan/vulkan.hpp>
 
 #include <algorithm>
 #include <cassert>
@@ -110,17 +109,16 @@ namespace Engine {
         m_gpu_hinge_joints.reset();
         m_gpu_hinge_joint_alive.reset();
         m_gpu_fixed_joint_color_ids.reset();
-        m_gpu_fixed_joint_color_offsets.reset();
         m_gpu_hinge_joint_color_ids.reset();
-        m_gpu_hinge_joint_color_offsets.reset();
+        m_fixed_joint_color_ids_cpu.clear();
+        m_hinge_joint_color_ids_cpu.clear();
 
         m_shape_filter_data.clear();
 
         m_gpu_rigid_body_alive.reset();
         m_gpu_rigid_body_mass.reset();
         m_gpu_rigid_body_static_friction.reset();
-        m_gpu_rigid_body_dynamic_friction.reset();
-        m_gpu_rigid_body_restitution.reset();
+        m_gpu_rigid_body_material.reset();
         m_gpu_rigid_body_is_kinematic.reset();
         m_gpu_rigid_body_center_world_position.reset();
         m_gpu_rigid_body_center_world_rotation.reset();
@@ -135,8 +133,7 @@ namespace Engine {
         m_gpu_shape_type.reset();
         m_gpu_shape_bound_rigid_body.reset();
         m_gpu_shape_feature.reset();
-        m_gpu_shape_local_position.reset();
-        m_gpu_shape_local_rotation.reset();
+        m_gpu_shape_local_transforms.reset();
         m_gpu_shape_world_position.reset();
         m_gpu_shape_world_rotation.reset();
 
@@ -284,8 +281,7 @@ namespace Engine {
             m_gpu_rigid_body_alive.get(),
             m_gpu_rigid_body_mass.get(),
             m_gpu_rigid_body_static_friction.get(),
-            m_gpu_rigid_body_dynamic_friction.get(),
-            m_gpu_rigid_body_restitution.get(),
+            m_gpu_rigid_body_material.get(),
             m_gpu_rigid_body_is_kinematic.get(),
             m_gpu_rigid_body_center_world_position.get(),
             m_gpu_rigid_body_center_world_rotation.get(),
@@ -299,8 +295,7 @@ namespace Engine {
             m_gpu_shape_type.get(),
             m_gpu_shape_bound_rigid_body.get(),
             m_gpu_shape_feature.get(),
-            m_gpu_shape_local_position.get(),
-            m_gpu_shape_local_rotation.get(),
+            m_gpu_shape_local_transforms.get(),
             m_gpu_shape_world_position.get(),
             m_gpu_shape_world_rotation.get(),
             m_gpu_shape_filter_data.get(),
@@ -309,9 +304,7 @@ namespace Engine {
             m_gpu_hinge_joints.get(),
             m_gpu_hinge_joint_alive.get(),
             m_gpu_fixed_joint_color_ids.get(),
-            m_gpu_fixed_joint_color_offsets.get(),
             m_gpu_hinge_joint_color_ids.get(),
-            m_gpu_hinge_joint_color_offsets.get(),
             m_gpu_rigid_body_slot_count,
             m_gpu_shape_slot_count,
             static_cast<uint32_t>(m_fixed_joints.size()),
@@ -365,11 +358,9 @@ namespace Engine {
         EnsureBuffer<float>(
             m_gpu_rigid_body_static_friction, allocator, m_gpu_rigid_body_slot_count, "Physics RB StaticFriction"
         );
-        EnsureBuffer<float>(
-            m_gpu_rigid_body_dynamic_friction, allocator, m_gpu_rigid_body_slot_count, "Physics RB DynamicFriction"
-        );
-        EnsureBuffer<float>(
-            m_gpu_rigid_body_restitution, allocator, m_gpu_rigid_body_slot_count, "Physics RB Restitution"
+        // Two floats per body: the record the velocity accumulator reads whole.
+        EnsureBuffer<glm::vec2>(
+            m_gpu_rigid_body_material, allocator, m_gpu_rigid_body_slot_count, "Physics RB Material"
         );
         EnsureBuffer<uint32_t>(
             m_gpu_rigid_body_is_kinematic, allocator, m_gpu_rigid_body_slot_count, "Physics RB IsKinematic"
@@ -403,11 +394,9 @@ namespace Engine {
             m_gpu_shape_bound_rigid_body, allocator, m_gpu_shape_slot_count, "Physics Shape BoundRB"
         );
         EnsureBuffer<glm::vec4>(m_gpu_shape_feature, allocator, m_gpu_shape_slot_count, "Physics Shape Feature");
-        EnsureBuffer<glm::vec4>(
-            m_gpu_shape_local_position, allocator, m_gpu_shape_slot_count, "Physics Shape LocalPos"
-        );
-        EnsureBuffer<glm::vec4>(
-            m_gpu_shape_local_rotation, allocator, m_gpu_shape_slot_count, "Physics Shape LocalRot"
+        // One record per shape: { position, rotation, bound body } - the unit the kernels read.
+        EnsureBuffer<ShapeRecordGpu>(
+            m_gpu_shape_local_transforms, allocator, m_gpu_shape_slot_count, "Physics Shape LocalTrs"
         );
         EnsureBuffer<glm::vec4>(
             m_gpu_shape_world_position, allocator, m_gpu_shape_slot_count, "Physics Shape WorldPos"
@@ -431,8 +420,11 @@ namespace Engine {
         submission.EnqueueBufferSubmission(*m_gpu_rigid_body_alive, MakeSpan(m_rigid_body_alive));
         submission.EnqueueBufferSubmission(*m_gpu_rigid_body_mass, MakeSpan(m_rigid_body_mass));
         submission.EnqueueBufferSubmission(*m_gpu_rigid_body_static_friction, MakeSpan(m_rigid_body_static_friction));
-        submission.EnqueueBufferSubmission(*m_gpu_rigid_body_dynamic_friction, MakeSpan(m_rigid_body_dynamic_friction));
-        submission.EnqueueBufferSubmission(*m_gpu_rigid_body_restitution, MakeSpan(m_rigid_body_restitution));
+        m_rigid_body_material_scratch.resize(m_gpu_rigid_body_slot_count);
+        for (uint32_t i = 0; i < m_gpu_rigid_body_slot_count; ++i) {
+            m_rigid_body_material_scratch[i] = glm::vec2(m_rigid_body_dynamic_friction[i], m_rigid_body_restitution[i]);
+        }
+        submission.EnqueueBufferSubmission(*m_gpu_rigid_body_material, MakeSpan(m_rigid_body_material_scratch));
         submission.EnqueueBufferSubmission(*m_gpu_rigid_body_is_kinematic, MakeSpan(m_rigid_body_is_kinematic));
         submission.EnqueueBufferSubmission(
             *m_gpu_rigid_body_center_world_position, MakeSpan(m_rigid_body_center_world_position)
@@ -451,9 +443,13 @@ namespace Engine {
         submission.EnqueueBufferSubmission(*m_gpu_shape_type, MakeSpan(m_shape_type));
         submission.EnqueueBufferSubmission(*m_gpu_shape_bound_rigid_body, MakeSpan(m_shape_to_rigid_body));
         submission.EnqueueBufferSubmission(*m_gpu_shape_feature, MakeSpan(m_shape_feature));
-        submission.EnqueueBufferSubmission(*m_gpu_shape_local_position, MakeSpan(m_shape_local_position));
-        submission.EnqueueBufferSubmission(*m_gpu_shape_local_rotation, MakeSpan(m_shape_local_rotation));
-        submission.EnqueueBufferSubmission(*m_gpu_shape_world_position, MakeSpan(m_shape_world_position));
+        m_shape_record_scratch.resize(m_gpu_shape_slot_count);
+        for (uint32_t i = 0; i < m_gpu_shape_slot_count; ++i) {
+            m_shape_record_scratch[i].position = m_shape_local_position[i];
+            m_shape_record_scratch[i].rotation = m_shape_local_rotation[i];
+            m_shape_record_scratch[i].bound_body = glm::uvec4(m_shape_to_rigid_body[i], 0u, 0u, 0u);
+        }
+        submission.EnqueueBufferSubmission(*m_gpu_shape_local_transforms, MakeSpan(m_shape_record_scratch));
         submission.EnqueueBufferSubmission(*m_gpu_shape_world_rotation, MakeSpan(m_shape_world_rotation));
 
         submission.EnqueueBufferSubmission(*m_gpu_shape_filter_data, MakeSpan(m_shape_filter_data));
@@ -468,36 +464,23 @@ namespace Engine {
         }
 
         // The color buckets are pure CPU data derived from the graph, so they
-        // are uploaded only on the frame that rebuilt them. A type with no alive
-        // joint still gets a (size-1) buffer so the sweep's bindings stay valid.
+        // are uploaded only on the frame that rebuilt them. Each type publishes
+        // its ids into its own buffer; per-color ranges stay CPU-side and reach
+        // the shaders through the per-color push constants. An empty list still
+        // gets a size-1 buffer so the binding stays valid.
         if (colors_rebuilt) {
+            m_fixed_joint_color_ids_cpu.assign(m_fixed_joint_colors.ids.begin(), m_fixed_joint_colors.ids.end());
+            m_hinge_joint_color_ids_cpu.assign(m_hinge_joint_colors.ids.begin(), m_hinge_joint_colors.ids.end());
+
             EnsureBuffer<uint32_t>(
-                m_gpu_fixed_joint_color_ids, allocator, m_fixed_joint_colors.ids.size(), "Physics FixedJoint ColorIds"
+                m_gpu_fixed_joint_color_ids, allocator, m_fixed_joint_color_ids_cpu.size(), "Physics FixedJointColorIds"
             );
             EnsureBuffer<uint32_t>(
-                m_gpu_fixed_joint_color_offsets,
-                allocator,
-                m_fixed_joint_colors.offsets.size(),
-                "Physics FixedJoint ColorOffsets"
-            );
-            EnsureBuffer<uint32_t>(
-                m_gpu_hinge_joint_color_ids, allocator, m_hinge_joint_colors.ids.size(), "Physics HingeJoint ColorIds"
-            );
-            EnsureBuffer<uint32_t>(
-                m_gpu_hinge_joint_color_offsets,
-                allocator,
-                m_hinge_joint_colors.offsets.size(),
-                "Physics HingeJoint ColorOffsets"
+                m_gpu_hinge_joint_color_ids, allocator, m_hinge_joint_color_ids_cpu.size(), "Physics HingeJointColorIds"
             );
 
-            submission.EnqueueBufferSubmission(*m_gpu_fixed_joint_color_ids, MakeSpan(m_fixed_joint_colors.ids));
-            submission.EnqueueBufferSubmission(
-                *m_gpu_fixed_joint_color_offsets, MakeSpan(m_fixed_joint_colors.offsets)
-            );
-            submission.EnqueueBufferSubmission(*m_gpu_hinge_joint_color_ids, MakeSpan(m_hinge_joint_colors.ids));
-            submission.EnqueueBufferSubmission(
-                *m_gpu_hinge_joint_color_offsets, MakeSpan(m_hinge_joint_colors.offsets)
-            );
+            submission.EnqueueBufferSubmission(*m_gpu_fixed_joint_color_ids, MakeSpan(m_fixed_joint_color_ids_cpu));
+            submission.EnqueueBufferSubmission(*m_gpu_hinge_joint_color_ids, MakeSpan(m_hinge_joint_color_ids_cpu));
         }
     }
 

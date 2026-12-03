@@ -17,8 +17,8 @@
 // belongs to, or the invalid-slot key when the slot has no owner this substep
 // (no such contact, or an out-of-range owner index).  The entry pass reads no
 // body state; whether a body actually receives a contribution is decided by the
-// accumulate shader's guards, and a slot that is never written stays inert
-// because the value buffer is cleared every iteration.
+// accumulate shader's guards, and a slot that is not scattered stays inert
+// because the accumulate invocation that owns it zeroes it first.
 //
 // The invalid-slot key is `body_count` (the live body slot count), which the
 // entry pass receives as a per-dispatch value in its push-constant block.  It is

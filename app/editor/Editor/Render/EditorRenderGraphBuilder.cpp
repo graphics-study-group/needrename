@@ -1,4 +1,5 @@
 #include "EditorRenderGraphBuilder.h"
+
 #include <Asset/AssetDatabase/FileSystemDatabase.h>
 #include <Asset/AssetRef.h>
 #include <Framework/MainClass.h>
@@ -23,8 +24,6 @@
 
 #include <Editor/Widget/GameWidget.h>
 #include <Editor/Widget/SceneWidget.h>
-
-#include <vulkan/vulkan.hpp>
 
 namespace Editor {
     using namespace Engine;
@@ -123,12 +122,12 @@ namespace Editor {
                      AttachmentUtils::DepthClearValue{1.0f, 0U}}
                 )
                 .SetPassFunction([&system, scene_widget](CommandBuffer &cb, const RenderGraph &) {
-                    vk::Extent2D extent{
+                    const Rhi::Extent2D extent{
                         static_cast<uint32_t>(scene_widget->m_viewport_size.x),
                         static_cast<uint32_t>(scene_widget->m_viewport_size.y)
                     };
-                    vk::Rect2D scissor{{0, 0}, extent};
-                    cb.SetupViewport(extent.width, extent.height, scissor);
+                    const Rhi::Rect2D scissor{{0, 0}, extent};
+                    cb.SetupViewport(static_cast<float>(extent.width), static_cast<float>(extent.height), scissor);
                     system.GetCameraManager().SetActiveCameraIndex(scene_widget->GetCameraIndex());
                     cb.DrawRenderers(
                         "Lit",
@@ -140,7 +139,7 @@ namespace Editor {
                         cb,
                         system.GetFrameManager().GetFrameInFlight(),
                         system.GetCameraManager().GetPVMatForSkybox(),
-                        extent
+                        Rhi::Extent2D{extent.width, extent.height}
                     );
                 })
                 .WrapRenderPass();
@@ -161,8 +160,9 @@ namespace Editor {
                                   texture_height,
                                   scene_hdr_color_id,
                                   scene_widget_color_id](CommandBuffer &cb, const RenderGraph &rg) {
+                    Rhi::CommandEncoder &bloom_encoder = cb.GetEncoder();
                     bloom_kernel.Dispatch(
-                        cb.GetCommandBuffer(),
+                        bloom_encoder,
                         {{"inputImage",
                           Rhi::ComputeKernelResource::Image(*rg.GetInternalTextureResource(scene_hdr_color_id))},
                          {"outputImage",
@@ -199,12 +199,12 @@ namespace Editor {
                      AttachmentUtils::DepthClearValue{1.0f, 0U}}
                 )
                 .SetPassFunction([&system, game_widget, world_system](CommandBuffer &cb, const RenderGraph &) {
-                    vk::Extent2D extent{
+                    const Rhi::Extent2D extent{
                         static_cast<uint32_t>(game_widget->m_viewport_size.x),
                         static_cast<uint32_t>(game_widget->m_viewport_size.y)
                     };
-                    vk::Rect2D scissor{{0, 0}, extent};
-                    cb.SetupViewport(extent.width, extent.height, scissor);
+                    const Rhi::Rect2D scissor{{0, 0}, extent};
+                    cb.SetupViewport(static_cast<float>(extent.width), static_cast<float>(extent.height), scissor);
                     auto camera = world_system->GetActiveCamera();
                     if (camera == nullptr) {
                         return;
@@ -220,7 +220,7 @@ namespace Editor {
                         cb,
                         system.GetFrameManager().GetFrameInFlight(),
                         system.GetCameraManager().GetPVMatForSkybox(),
-                        extent
+                        Rhi::Extent2D{extent.width, extent.height}
                     );
                 })
                 .WrapRenderPass();
@@ -241,8 +241,9 @@ namespace Editor {
                                   texture_height,
                                   game_hdr_color_id,
                                   game_widget_color_id](CommandBuffer &cb, const RenderGraph &rg) {
+                    Rhi::CommandEncoder &bloom_encoder = cb.GetEncoder();
                     bloom_kernel.Dispatch(
-                        cb.GetCommandBuffer(),
+                        bloom_encoder,
                         {{"inputImage",
                           Rhi::ComputeKernelResource::Image(*rg.GetInternalTextureResource(game_hdr_color_id))},
                          {"outputImage",
@@ -270,7 +271,7 @@ namespace Editor {
                      AttachmentUtils::StoreOperation::Store}
                 )
                 .SetPassFunction([gui_system](CommandBuffer &cb, const RenderGraph &) {
-                    gui_system->DrawGUI(cb.GetCommandBuffer());
+                    gui_system->DrawGUI(cb.GetEncoder());
                 })
                 .WrapRenderPass()
                 .Get()

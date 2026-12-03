@@ -11,14 +11,17 @@
 
 #include <algorithm>
 #include <string>
-#include <vulkan/vulkan.hpp>
 
 namespace Engine {
     using RenderSystemState::RendererManager;
     using RenderSystemState::SceneDataManager;
 
     std::vector<RGTextureHandle> AddShadowCascadePasses(
-        RenderGraphBuilder &builder, RenderSystem &system, RGBufferHandle model_matrices
+        RenderGraphBuilder &builder,
+        RenderSystem &system,
+        RGBufferHandle model_matrices,
+        bool add_passes,
+        bool add_draws
     ) {
         auto &scene_data = system.GetSceneDataManager();
 
@@ -40,7 +43,7 @@ namespace Engine {
          * Shadowmap passes — one per budgeted slot, each rendering all of its
          * light's cascades into their own array layer.
          */
-        for (size_t light = 0; light < shadow_ids.size(); light++) {
+        for (size_t light = 0; light < shadow_ids.size() && add_passes; light++) {
             auto pass_builder = RenderGraphPassBuilder{system}.SetName("Shadowmap Pass " + std::to_string(light));
             pass_builder.UseBuffer(
                 model_matrices, Rhi::MemoryAccessTypeBuffer(Rhi::MemoryAccessTypeBufferBits::ShaderRandomRead)
@@ -54,15 +57,20 @@ namespace Engine {
                          AttachmentUtils::StoreOperation::Store,
                          AttachmentUtils::DepthClearValue{1.0f, 0U}}
                     )
-                    .SetPassFunction([&system, light, shadow_caster_filter, shadow_id = shadow_ids[light]](
+                    .SetPassFunction([&system, light, shadow_caster_filter, add_draws, shadow_id = shadow_ids[light]](
                                          CommandBuffer &cb, const RenderGraph &rg
                                      ) {
                         const auto &scene_data = system.GetSceneDataManager();
+                        // Every draw in this pass binds the scene set, and that set names the
+                        // shadow maps. They are this pass's attachments, so the set is switched to
+                        // the variant that names the fallback map for its duration - a pass may not
+                        // list one of its own attachments as a resource.
+                        SceneDataManager::ShadowPassScope shadow_pass_scope{scene_data};
                         auto *shadow_map_target = rg.GetInternalTextureResource(shadow_id);
-                        const vk::Extent2D shadow_map_extent{
+                        const Rhi::Extent2D shadow_map_extent{
                             SceneDataManager::SHADOWMAP_SIZE, SceneDataManager::SHADOWMAP_SIZE
                         };
-                        vk::Rect2D shadow_map_scissor{{0, 0}, shadow_map_extent};
+                        const Rhi::Rect2D shadow_map_scissor{{0, 0}, shadow_map_extent};
 
                         if (light >= scene_data.GetNumShadowCastingLights()) return;
                         // A light is still missing its cascades on the very first
@@ -76,17 +84,25 @@ namespace Engine {
                             // array texture is cleared: the slot must never keep
                             // contents from an earlier frame, whichever cascade the
                             // shading ends up reading.
-                            cb.BeginRendering(
-                                {nullptr},
-                                {shadow_map_target,
-                                 {},
-                                 AttachmentUtils::LoadOperation::Clear,
-                                 AttachmentUtils::StoreOperation::Store,
-                                 AttachmentUtils::DepthClearValue{1.0f, 0U}},
-                                shadow_map_extent,
-                                "Shadowmap Pass"
-                            );
-                            cb.EndRendering();
+                            //
+                            // One layer at a time, because a render pass attachment is a
+                            // single layer on every backend the seam targets: a view that
+                            // spans the array is not an attachment, and asking for one is
+                            // what a backend reports as "multiview required".
+                            const auto &description = shadow_map_target->GetTextureDescription();
+                            for (uint32_t layer = 0; layer < description.array_layers; layer++) {
+                                cb.BeginRendering(
+                                    {nullptr},
+                                    {shadow_map_target,
+                                     Rhi::TextureSubresourceRange{layer, 1, 0, 1},
+                                     AttachmentUtils::LoadOperation::Clear,
+                                     AttachmentUtils::StoreOperation::Store,
+                                     AttachmentUtils::DepthClearValue{1.0f, 0U}},
+                                    shadow_map_extent,
+                                    "Shadowmap Pass"
+                                );
+                                cb.EndRendering();
+                            }
                             return;
                         }
 
@@ -104,13 +120,19 @@ namespace Engine {
                                 shadow_map_extent,
                                 "Shadowmap Pass"
                             );
-                            cb.SetupViewport(shadow_map_extent.width, shadow_map_extent.height, shadow_map_scissor);
-                            cb.DrawRenderers(
-                                "Shadowmap",
-                                renderers,
-                                static_cast<int32_t>(light * SceneDataManager::MAX_SHADOW_CASCADES + cascade),
-                                shadow_map_extent
+                            cb.SetupViewport(
+                                static_cast<float>(shadow_map_extent.width),
+                                static_cast<float>(shadow_map_extent.height),
+                                shadow_map_scissor
                             );
+                            if (add_draws) {
+                                cb.DrawRenderers(
+                                    "Shadowmap",
+                                    renderers,
+                                    static_cast<int32_t>(light * SceneDataManager::MAX_SHADOW_CASCADES + cascade),
+                                    shadow_map_extent
+                                );
+                            }
                             cb.EndRendering();
                         }
                     })

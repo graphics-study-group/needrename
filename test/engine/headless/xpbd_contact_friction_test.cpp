@@ -1,3 +1,5 @@
+#include "Rhi/Backend/Vulkan/VulkanHandles.h"
+#include "Rhi/Backend/Vulkan/VulkanStructs.h"
 // xpbd_contact_friction_test.cpp — Contact friction coverage for the XPBD GPU
 // solver: the analytic per-substep tangential velocity reduction, the
 // mass / velocity-iteration / sliding-direction invariances, the stick-slip
@@ -197,9 +199,12 @@ namespace {
             // the first measurement is a real displacement rather than whatever
             // the freshly allocated staging buffer held.
             const auto &queues = rsys.GetDeviceInterface().GetQueueInfo();
-            auto cb = rsys.GetDevice().allocateCommandBuffers(
-                vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
-            )[0];
+            auto cb =
+                ToVulkanDevice(rsys.GetDeviceInterface().GetDevice())
+                    .allocateCommandBuffers(
+                        vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
+                    )[0];
+            Rhi::CommandEncoder record_encoder{Rhi::FromVulkan(cb)};
             cb.begin(vk::CommandBufferBeginInfo{});
             RecordReadback(cb);
             cb.end();
@@ -215,9 +220,21 @@ namespace {
             }
             const size_t bytes = static_cast<size_t>(gpu.rigid_body_slot_count) * sizeof(glm::vec4);
             const vk::BufferCopy copy{0u, 0u, bytes};
-            cb.copyBuffer(gpu.rigid_body_center_world_position->GetBuffer(), pos_staging->GetBuffer(), copy);
-            cb.copyBuffer(gpu.rigid_body_linear_velocity->GetBuffer(), linvel_staging->GetBuffer(), copy);
-            cb.copyBuffer(gpu.rigid_body_angular_velocity->GetBuffer(), angvel_staging->GetBuffer(), copy);
+            cb.copyBuffer(
+                Rhi::ToVulkanBuffer(gpu.rigid_body_center_world_position->GetBuffer()),
+                Rhi::ToVulkanBuffer(pos_staging->GetBuffer()),
+                copy
+            );
+            cb.copyBuffer(
+                Rhi::ToVulkanBuffer(gpu.rigid_body_linear_velocity->GetBuffer()),
+                Rhi::ToVulkanBuffer(linvel_staging->GetBuffer()),
+                copy
+            );
+            cb.copyBuffer(
+                Rhi::ToVulkanBuffer(gpu.rigid_body_angular_velocity->GetBuffer()),
+                Rhi::ToVulkanBuffer(angvel_staging->GetBuffer()),
+                copy
+            );
         }
 
         void AfterStep() {
@@ -230,11 +247,15 @@ namespace {
         void Step(uint32_t steps) {
             for (uint32_t i = 0; i < steps; ++i) {
                 const auto &queues = rsys.GetDeviceInterface().GetQueueInfo();
-                auto cb = rsys.GetDevice().allocateCommandBuffers(
-                    vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
-                )[0];
+                auto cb = ToVulkanDevice(rsys.GetDeviceInterface().GetDevice())
+                              .allocateCommandBuffers(
+                                  vk::CommandBufferAllocateInfo{
+                                      queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1
+                                  }
+                              )[0];
+                Rhi::CommandEncoder record_encoder{Rhi::FromVulkan(cb)};
                 cb.begin(vk::CommandBufferBeginInfo{});
-                physics.GPUStep(cb);
+                physics.GPUStep(record_encoder);
                 RecordReadback(cb);
                 cb.end();
                 queues.graphicsQueue.submit(vk::SubmitInfo{{}, {}, {cb}, {}});
@@ -378,11 +399,14 @@ int main() {
 
         for (uint32_t step = 0u; step < 15u; ++step) {
             const auto &queues = rsys->GetDeviceInterface().GetQueueInfo();
-            auto cb = rsys->GetDevice().allocateCommandBuffers(
-                vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
-            )[0];
+            auto cb =
+                ToVulkanDevice(rsys->GetDeviceInterface().GetDevice())
+                    .allocateCommandBuffers(
+                        vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
+                    )[0];
+            Rhi::CommandEncoder record_encoder{Rhi::FromVulkan(cb)};
             cb.begin(vk::CommandBufferBeginInfo{});
-            physics.GPUStep(cb);
+            physics.GPUStep(record_encoder);
             light.RecordReadback(cb);
             heavy.RecordReadback(cb);
             cb.end();
@@ -428,11 +452,14 @@ int main() {
 
         for (uint32_t step = 0u; step < 15u; ++step) {
             const auto &queues = rsys->GetDeviceInterface().GetQueueInfo();
-            auto cb = rsys->GetDevice().allocateCommandBuffers(
-                vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
-            )[0];
+            auto cb =
+                ToVulkanDevice(rsys->GetDeviceInterface().GetDevice())
+                    .allocateCommandBuffers(
+                        vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
+                    )[0];
+            Rhi::CommandEncoder record_encoder{Rhi::FromVulkan(cb)};
             cb.begin(vk::CommandBufferBeginInfo{});
-            physics.GPUStep(cb);
+            physics.GPUStep(record_encoder);
             few.RecordReadback(cb);
             many.RecordReadback(cb);
             cb.end();
@@ -478,11 +505,14 @@ int main() {
         float reduction_y = 0.0f;
         for (uint32_t step = 0u; step < 10u; ++step) {
             const auto &queues = rsys->GetDeviceInterface().GetQueueInfo();
-            auto cb = rsys->GetDevice().allocateCommandBuffers(
-                vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
-            )[0];
+            auto cb =
+                ToVulkanDevice(rsys->GetDeviceInterface().GetDevice())
+                    .allocateCommandBuffers(
+                        vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
+                    )[0];
+            Rhi::CommandEncoder record_encoder{Rhi::FromVulkan(cb)};
             cb.begin(vk::CommandBufferBeginInfo{});
-            physics.GPUStep(cb);
+            physics.GPUStep(record_encoder);
             slide_x.RecordReadback(cb);
             slide_y.RecordReadback(cb);
             cb.end();
@@ -655,12 +685,15 @@ int main() {
         auto published_count = [&](uint32_t capacity) -> uint32_t {
             narrow.BindToScene(f.scene, broad, capacity, config.contact_margin);
 
-            auto detect_cb = rsys->GetDevice().allocateCommandBuffers(
-                vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
-            )[0];
+            auto detect_cb =
+                ToVulkanDevice(rsys->GetDeviceInterface().GetDevice())
+                    .allocateCommandBuffers(
+                        vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
+                    )[0];
+            Rhi::CommandEncoder record_encoder{Rhi::FromVulkan(detect_cb)};
             detect_cb.begin(vk::CommandBufferBeginInfo{});
-            broad.Record(detect_cb);
-            narrow.Record(detect_cb);
+            broad.Record(record_encoder);
+            narrow.Record(record_encoder);
             detect_cb.end();
             queues.graphicsQueue.submit(vk::SubmitInfo{{}, {}, {detect_cb}, {}});
             rsys->WaitForIdle();
@@ -672,12 +705,16 @@ int main() {
             if (count_buffer == nullptr) {
                 return 0u;
             }
-            auto copy_cb = rsys->GetDevice().allocateCommandBuffers(
-                vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
-            )[0];
+            auto copy_cb =
+                ToVulkanDevice(rsys->GetDeviceInterface().GetDevice())
+                    .allocateCommandBuffers(
+                        vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
+                    )[0];
             copy_cb.begin(vk::CommandBufferBeginInfo{});
             copy_cb.copyBuffer(
-                count_buffer->GetBuffer(), count_staging->GetBuffer(), vk::BufferCopy{0u, 0u, sizeof(uint32_t)}
+                Rhi::ToVulkanBuffer(count_buffer->GetBuffer()),
+                Rhi::ToVulkanBuffer(count_staging->GetBuffer()),
+                vk::BufferCopy{0u, 0u, sizeof(uint32_t)}
             );
             copy_cb.end();
             queues.graphicsQueue.submit(vk::SubmitInfo{{}, {}, {copy_cb}, {}});

@@ -1,6 +1,8 @@
 #ifndef ENGINE_PHYSICS_XPBDGPUSOLVER_INCLUDED
 #define ENGINE_PHYSICS_XPBDGPUSOLVER_INCLUDED
 
+#include "Rhi/Command/CommandEncoder.h"
+
 #include "../physics_export.h"
 #include "ISolver.h"
 
@@ -34,16 +36,6 @@ namespace Engine {
         uint32_t max_cells_per_shape = 8;
         uint32_t max_global_shape_count = 128;
         uint32_t fallback_all_pairs_threshold = 32;
-
-        /**
-         * @brief Largest joint color the single-workgroup sweep may process.
-         *
-         * When every color of a joint type holds at most this many joints, the
-         * whole color sequence is recorded as one dispatch whose only workgroup
-         * walks the colors in order. Otherwise each color gets its own dispatch.
-         * Zero disables the sweep.
-         */
-        uint32_t joint_sweep_max_color_width = 64u;
     };
 
     /**
@@ -70,8 +62,8 @@ namespace Engine {
         XpbdGpuSolver(XpbdGpuSolver &&) = delete;
         XpbdGpuSolver &operator=(XpbdGpuSolver &&) = delete;
 
-        void GPUStep(vk::CommandBuffer cb) override;
-        void GPUCalcModelMatrices(vk::CommandBuffer cb, Rhi::ComputeBuffer &target) override;
+        void GPUStep(Rhi::CommandEncoder &encoder) override;
+        void GPUCalcModelMatrices(Rhi::CommandEncoder &encoder, Rhi::ComputeBuffer &target) override;
         bool IsInitialized() const noexcept override;
 
         void SetConfig(const XpbdConfig &config) noexcept;

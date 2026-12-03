@@ -123,11 +123,17 @@ cmake --preset linux-debug
 # Build
 cmake --build --preset linux-debug
 
-# Test
+# Test (runs the build tree's executables)
 ctest --preset linux-debug
+
+# Run an executable from any directory
+./build/debug/output/Debug/bin/physics_rigid_body_example 300
 ```
 
-A `linux-release` preset is also available.
+A `linux-release` preset is also available. Each configuration is laid out as an
+install prefix in `build/<tree>/output/<config>/`: executables in `bin/` and the
+staged data root in `share/needrename/` beside them, so a program started there
+finds its data by proximity.
 
 ## Install and SDK
 

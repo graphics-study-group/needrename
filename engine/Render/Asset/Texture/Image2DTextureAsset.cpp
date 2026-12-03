@@ -1,7 +1,9 @@
 #include "Image2DTextureAsset.h"
 
 #include <AnnoRefl/serialization.h>
-#include <Rhi/Texture/ImageUtilsFunc.h>
+#if defined(ENGINE_RHI_BACKEND_VULKAN)
+#include <Rhi/Backend/Vulkan/VulkanImageUtils.h>
+#endif
 #include <SDL3/SDL_log.h>
 #include <ktx.h>
 
@@ -43,9 +45,18 @@ namespace {
      *
      * The data should be the image pixel data decoded from an image file, without any header, metadata or compression.
      */
-    ktxTexture2 *Create2DTextureFromData(int width, int height, vk::Format format, const std::byte *data, size_t size) {
+    ktxTexture2 *Create2DTextureFromData(
+        int width, int height, Engine::Rhi::ImageFormat format, const std::byte *data, size_t size
+    ) {
+#if defined(ENGINE_RHI_BACKEND_VULKAN)
+        const vk::Format vk_format = Engine::Rhi::GetVkFormat(format);
+#else
+        // ktx identifies a texture by Vulkan's format number. The number is the specification's,
+        // not this backend's: the container asks for it whichever API fills the texture in.
+        const uint32_t vk_format = Engine::Rhi::GetVkFormatValue(format);
+#endif
         ktxTextureCreateInfo create_info{};
-        create_info.vkFormat = static_cast<ktx_uint32_t>(format);
+        create_info.vkFormat = static_cast<ktx_uint32_t>(vk_format);
         create_info.baseWidth = static_cast<ktx_uint32_t>(width);
         create_info.baseHeight = static_cast<ktx_uint32_t>(height);
         create_info.baseDepth = 1;
@@ -87,12 +98,12 @@ namespace Engine {
     void Image2DTextureAsset::SetDecodedData(
         int width, int height, int channel, std::vector<std::byte> data, Rhi::ImageFormat format, unsigned mip_level
     ) {
-        const vk::Format vk_format = Rhi::GetVkFormat(format);
-        if (vk_format == vk::Format::eUndefined) {
+        // The format is named portably; whether it is one this loader can
+        // handle is a question about the enum, not about Vulkan.
+        if (format == Rhi::ImageFormat::UNDEFINED) {
             throw std::runtime_error("Unsupported image format for texture.");
         }
-
-        ktxTexture2 *texture = Create2DTextureFromData(width, height, vk_format, data.data(), data.size());
+        ktxTexture2 *texture = Create2DTextureFromData(width, height, format, data.data(), data.size());
         if (texture == nullptr) {
             throw std::runtime_error("Failed to create KTX2 texture from decoded data.");
         }

@@ -4,6 +4,7 @@
 #include "Rhi/Device/BindingRef.h"
 #include "Rhi/Device/MemoryAllocation.h"
 #include "Rhi/Device/MemoryTypes.h"
+#include "Rhi/RhiTypes.h"
 #include "Rhi/rhi_export.h"
 
 #include <memory>
@@ -54,7 +55,7 @@ namespace Engine::Rhi {
         );
 
         /// @brief Get the underlying Vulkan buffer object.
-        vk::Buffer GetBuffer() const;
+        BufferHandle GetBuffer() const;
 
         /**
          * @brief Get this buffer's binding reference: its handle plus its
@@ -86,6 +87,19 @@ namespace Engine::Rhi {
          * cleaning up.
          */
         std::byte *GetVMAddress();
+
+        /// @brief Make a readback buffer's contents addressable before they are read.
+        ///
+        /// A backend whose mapping is asynchronous needs this called from a place that is not
+        /// already dispatching the device's events; the frame pump calls it before it invokes a
+        /// readback callback.
+        void PrepareReadback();
+
+        /// @brief Give a readback buffer back to the device once its contents have been read.
+        ///
+        /// A buffer that is still mapped cannot be written by the device, so a read-back buffer
+        /// that is reused frame after frame is unmapped here before the next copy targets it.
+        void ReleaseReadback();
 
         /**
          * @brief Flush the memory write to be visible on device.

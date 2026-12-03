@@ -203,10 +203,10 @@ namespace Engine {
     void Input::ButtonAxis::ProcessEvent(SDL_Event *event) {
         if ((event->type == SDL_EVENT_KEY_DOWN || event->type == SDL_EVENT_KEY_UP) && event->key.repeat == false) {
             if (k_name_code_map.find(m_positive) != k_name_code_map.end()
-                && event->key.scancode == k_name_code_map.at(m_positive))
+                && static_cast<uint32_t>(event->key.scancode) == k_name_code_map.at(m_positive))
                 m_value += event->key.down ? 1.0f : -1.0f;
             if (k_name_code_map.find(m_negative) != k_name_code_map.end()
-                && event->key.scancode == k_name_code_map.at(m_negative))
+                && static_cast<uint32_t>(event->key.scancode) == k_name_code_map.at(m_negative))
                 m_value += event->key.down ? -1.0f : 1.0f;
             m_value = std::clamp(m_value, -1.0f, 1.0f);
         } else if (event->type == SDL_EVENT_MOUSE_BUTTON_DOWN || event->type == SDL_EVENT_MOUSE_BUTTON_UP) {

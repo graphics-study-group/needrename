@@ -56,9 +56,9 @@ public:
 };
 
 int main(int argc, char **argv) {
-    int max_frame_count = std::numeric_limits<int>::max();
+    uint64_t max_frame_count = std::numeric_limits<long long>::max();
     if (argc > 1) {
-        max_frame_count = std::atoll(argv[1]);
+        max_frame_count = std::max(1ll, std::atoll(argv[1]));
         if (max_frame_count == 0) return -1;
     }
 
@@ -182,7 +182,7 @@ int main(int argc, char **argv) {
     transform.SetScale({1.0f, 1.0f, 1.0f});
     camera_go.SetTransform(transform);
     auto &camera_comp = camera_go.template AddComponent<CameraComponent>();
-    camera_comp.m_camera->set_aspect_ratio(1.0 * opt.resol_x / opt.resol_y);
+    camera_comp.m_camera->set_aspect_ratio(1.0f * opt.resol_x / opt.resol_y);
     camera_go.template AddComponent<ControlComponent>();
     cmc->GetWorldSystem()->SetActiveCamera(camera_comp.GetHandle(), &cmc->GetRenderSystem()->GetCameraManager());
 

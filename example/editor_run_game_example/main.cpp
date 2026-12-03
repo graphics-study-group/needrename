@@ -2,12 +2,17 @@
 #include <SDL3/SDL.h>
 #include <cassert>
 #include <charconv>
+#include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <limits>
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <vulkan/vulkan.hpp>
+
+#if defined(__EMSCRIPTEN__)
+#include <emscripten.h>
+#endif
 
 #include <Asset/AssetDatabase/FileSystemDatabase.h>
 #include <Asset/AssetManager/AssetManager.h>
@@ -25,6 +30,7 @@
 #include <Physics/PhysicsScene.h>
 #include <Physics/PhysicsSystem.h>
 #include <Render/FullRenderSystem.h>
+#include <Render/RenderSystem/IPresentProvider.h>
 #include <Render/UserInterface/GUISystem.h>
 #include <SDL3/SDL.h>
 
@@ -39,6 +45,26 @@
 #include "meta_editor_run_game_example/reflection_init.inc"
 
 using namespace Engine;
+
+#if defined(__EMSCRIPTEN__)
+namespace {
+    /// The engine resolves its data root by looking next to the executable. A page has no such
+    /// place, so the tree is preloaded at `/` and the root is pointed there.
+    struct DataRootForBrowser {
+        DataRootForBrowser() {
+            setenv("NEEDRENAME_DATA_ROOT", "/", 0);
+        }
+    };
+    const DataRootForBrowser g_data_root_for_browser{};
+
+    /// A frame bound from the page URL, used by a headless capture: `?frames=N`.
+    int64_t BrowserFrameLimit() {
+        const char *search = emscripten_run_script_string("window.location.search");
+        const char *marker = search != nullptr ? std::strstr(search, "frames=") : nullptr;
+        return marker != nullptr ? std::atoll(marker + 7) : 0;
+    }
+} // namespace
+#endif
 
 namespace {
     struct ExampleOptions {
@@ -138,22 +164,32 @@ int RunExample(int argc, char **argv) {
     std::filesystem::path project_template_path(ProjectsDir());
     project_template_path = project_template_path / "test_project";
 
-    // Runtime scratch: materialise the working project in the current working
-    // directory, never in the source tree or the (read-only) data root.
-    const std::filesystem::path project_path = std::filesystem::path("temp_project");
+    // Runtime scratch: the working copy of the project is materialised in the
+    // platform's temporary directory. It must not land in the working directory,
+    // because that may be the product directory, which has to stay exactly what
+    // the build assembled. `--keep-project` logs the path for inspection.
+    const std::filesystem::path project_path = std::filesystem::temp_directory_path() / "needrename_editor_project";
 
     SDL_Init(SDL_INIT_VIDEO);
 
-    int displayIndex = 1;
-    auto displayMode = SDL_GetDesktopDisplayMode(displayIndex);
+    int screenWidth = 1280;
+    int screenHeight = 720;
+#if defined(__EMSCRIPTEN__)
+    // A page has exactly one display, and its reported size is the browser window's; the engine
+    // sizes the canvas from these numbers, so they are the page's viewport rather than a mode.
+#else
+    // Prefer the second monitor when there is one (the editor was written for a dual-head setup),
+    // and fall back to the primary when there is not.
+    auto displayMode = SDL_GetDesktopDisplayMode(1);
     if (displayMode == nullptr) {
-        SDL_Log("Failed to get display mode: %s", SDL_GetError());
-        SDL_Quit();
-        return -1;
+        displayMode = SDL_GetDesktopDisplayMode(0);
     }
-    int screenWidth = displayMode->w;
-    int screenHeight = displayMode->h;
-    SDL_Log("Screen Resolution: %dx%d @ %fHz", screenWidth, screenHeight, displayMode->refresh_rate);
+    if (displayMode != nullptr) {
+        screenWidth = displayMode->w;
+        screenHeight = displayMode->h;
+    }
+    SDL_Log("Screen Resolution: %dx%d", screenWidth, screenHeight);
+#endif
     StartupOptions opt{.resol_x = (int)(screenWidth * 0.9), .resol_y = (int)(screenHeight * 0.9), .title = "Editor"};
 
     ResetExampleProject(project_template_path, project_path);
@@ -168,7 +204,7 @@ int RunExample(int argc, char **argv) {
     auto asys = cmc->GetAssetManager();
     auto world = cmc->GetWorldSystem();
     auto gui = cmc->GetGUISystem();
-    gui->CreateVulkanBackend(*rsys, Rhi::GetVkFormat(Engine::Rhi::ImageFormat::R8G8B8A8UNorm));
+    gui->CreateBackend(*rsys, Engine::Rhi::ImageFormat::R8G8B8A8UNorm);
 
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Loading project");
     cmc->LoadProject(project_path);
@@ -197,8 +233,17 @@ int RunExample(int argc, char **argv) {
 
     auto rgb = std::make_unique<Editor::EditorRenderGraphBuilder>(*cmc->GetRenderSystem());
     RGTextureHandle final_color_id, scene_color_id, game_color_id;
+    // Build the graph at the size the window actually presents at, not at the display's size: the
+    // final target is copied into the surface, and a mismatch would present a sub-rectangle.
+    const Rhi::Extent2D present_extent = rsys->GetPresentProvider().GetExtent();
     auto rg = rgb->BuildEditorRenderGraph(
-        screenWidth, screenHeight, scene_widget.get(), game_widget.get(), scene_color_id, game_color_id, final_color_id
+        present_extent.width,
+        present_extent.height,
+        scene_widget.get(),
+        game_widget.get(),
+        scene_color_id,
+        game_color_id,
+        final_color_id
     );
 
     auto scene_texture = rg->GetInternalTextureResource(scene_color_id);
@@ -221,8 +266,24 @@ int RunExample(int argc, char **argv) {
 
     bool onQuit = false;
     int64_t frame_count = 0;
-    while (!onQuit && frame_count < options.max_frame_count) {
+    int64_t max_frames = options.max_frame_count;
+#if defined(__EMSCRIPTEN__)
+    // A page has no command line the shell can set from a URL, and a headless capture needs a
+    // finite run; `?frames=N` is that bound. Without it the editor runs until the page is closed.
+    if (max_frames == std::numeric_limits<int64_t>::max()) {
+        const int64_t browser_limit = BrowserFrameLimit();
+        if (browser_limit > 0) {
+            max_frames = browser_limit;
+        }
+    }
+#endif
+    while (!onQuit && frame_count < max_frames) {
         ++frame_count;
+#if defined(__EMSCRIPTEN__)
+        // This loop is what turns the page: the frame's waits poll the WebGPU instance, and a
+        // browser only delivers those callbacks once control returns to it.
+        emscripten_sleep(1);
+#endif
         cmc->GetTimeSystem()->NextFrame();
 
         asys->LoadAssetsInQueue();
@@ -259,7 +320,7 @@ int RunExample(int argc, char **argv) {
             if (game_widget->m_accept_input) cmc->GetInputSystem()->ProcessEvent(&event);
         }
 
-        if (game_widget->m_accept_input) cmc->GetInputSystem()->Update(cmc->GetTimeSystem()->GetDeltaTime());
+        if (game_widget->m_accept_input) cmc->GetInputSystem()->Update(cmc->GetTimeSystem()->GetDeltaTimeInSeconds());
         else cmc->GetInputSystem()->ResetAxes();
         world->GetMainSceneRef().FlushCmdQueue();
 
@@ -289,7 +350,7 @@ int RunExample(int argc, char **argv) {
         auto cb = rsys->GetFrameManager().BeginMainCommandBuffer();
 
         if (main_window.m_is_playing) {
-            cmc->GetPhysicsSystem()->GPUStep(cb.GetCommandBuffer());
+            cmc->GetPhysicsSystem()->GPUStep(cb.GetEncoder());
         }
         // Model matrix production is NOT gated on the play state: the physics
         // driven renderers read their transforms from this buffer in both
@@ -297,10 +358,10 @@ int RunExample(int argc, char **argv) {
         // before the render graph's passes.
         if (auto *phys_scene = world->GetMainSceneRef().GetPhysicsScene()) {
             cmc->GetPhysicsSystem()->GPUCalcModelMatrices(
-                *phys_scene, cb.GetCommandBuffer(), rsys->GetSceneDataManager().GetModelMatricesBuffer()
+                *phys_scene, cb.GetEncoder(), rsys->GetSceneDataManager().GetModelMatricesBuffer()
             );
         }
-        rg->RecordAllPasses(cb.GetCommandBuffer());
+        rg->RecordAllPasses(cb.GetEncoder());
 
         rsys->CompleteFrame(
             *rg->GetInternalTextureResource(final_color_id), Rhi::MemoryAccessTypeImageBits::ColorAttachmentWrite

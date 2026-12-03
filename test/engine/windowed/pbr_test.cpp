@@ -3,6 +3,7 @@
 #include <cassert>
 #include <chrono>
 #include <fstream>
+#include <iostream>
 #include <numbers>
 
 #include "Render/FullRenderSystem.h"
@@ -147,6 +148,11 @@ glm::vec3 GetCartesian(float zenith, float azimuth) {
 }
 
 void PrepareGui() {
+    // A build with no UI backend has no ImGui context, and every ImGui call dereferences it. The
+    // scene does not need the panel: it is skipped, and the pass that would draw it draws nothing.
+    if (ImGui::GetCurrentContext() == nullptr) {
+        return;
+    }
     ImGuiWindowFlags flags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse;
     ImGui::SetNextWindowPos({10, 10});
     ImGui::SetNextWindowSize(ImVec2{300, 300});
@@ -213,7 +219,7 @@ int main(int argc, char **argv) {
     pbr_material->Instantiate(*pbr_material_assets.first);
 
     auto gsys = cmc->GetGUISystem();
-    gsys->CreateVulkanBackend(*rsys, Rhi::GetVkFormat(Engine::Rhi::ImageFormat::R8G8B8A8UNorm));
+    gsys->CreateBackend(*rsys, Engine::Rhi::ImageFormat::R8G8B8A8UNorm);
 
     RenderTargetTexture::RenderTargetTextureDesc desc{
         .dimensions = 2,
@@ -252,19 +258,19 @@ int main(int argc, char **argv) {
     std::shared_ptr red_texture = Rhi::ImageTexture::CreateUnique(
         rsys->GetDeviceContext(), empty_desc, Rhi::Texture::SamplerDesc{}, "Sampled Albedo"
     );
-    rsys->GetFrameManager().GetSubmissionHelper().EnqueueTextureClear(*red_texture, {1.0, 0.0, 0.0, 1.0});
+    rsys->GetFrameManager().GetSubmissionHelper().EnqueueTextureClear(*red_texture, {1.0f, 0.0f, 0.0f, 1.0f});
     std::shared_ptr MRAO_texture = Rhi::ImageTexture::CreateUnique(
         rsys->GetDeviceContext(), empty_desc, Rhi::Texture::SamplerDesc{}, "Sampled MRAO"
     );
-    rsys->GetFrameManager().GetSubmissionHelper().EnqueueTextureClear(*MRAO_texture, {1.0, 1.0, 1.0, 1.0});
+    rsys->GetFrameManager().GetSubmissionHelper().EnqueueTextureClear(*MRAO_texture, {1.0f, 1.0f, 1.0f, 1.0f});
     std::shared_ptr normal_texture = Rhi::ImageTexture::CreateUnique(
         rsys->GetDeviceContext(), empty_desc, Rhi::Texture::SamplerDesc{}, "Sampled Normal"
     );
-    rsys->GetFrameManager().GetSubmissionHelper().EnqueueTextureClear(*normal_texture, {0.5, 0.5, 1.0, 1.0});
+    rsys->GetFrameManager().GetSubmissionHelper().EnqueueTextureClear(*normal_texture, {0.5f, 0.5f, 1.0f, 1.0f});
     std::shared_ptr emissive_texture = Rhi::ImageTexture::CreateUnique(
         rsys->GetDeviceContext(), empty_desc, Rhi::Texture::SamplerDesc{}, "Sampled Emissive"
     );
-    rsys->GetFrameManager().GetSubmissionHelper().EnqueueTextureClear(*emissive_texture, {1.0, 1.0, 1.0, 1.0});
+    rsys->GetFrameManager().GetSubmissionHelper().EnqueueTextureClear(*emissive_texture, {1.0f, 1.0f, 1.0f, 1.0f});
 
     auto &scene = cmc->GetWorldSystem()->GetMainSceneRef();
     // Setup mesh
@@ -279,7 +285,7 @@ int main(int argc, char **argv) {
     transform.SetPosition({0.0f, 5.0f, 0.0f});
     transform.SetRotationEuler(glm::vec3{0.0, 0.0, 3.1415926});
     auto camera = std::make_shared<Camera>();
-    camera->set_aspect_ratio((double)screenWidth / screenHeight);
+    camera->set_aspect_ratio((float)screenWidth / screenHeight);
     camera->UpdateViewMatrix(transform);
     rsys->GetCameraManager().RegisterCamera(camera);
     rsys->GetCameraManager().SetActiveCameraIndex(camera->m_display_id);
@@ -287,6 +293,16 @@ int main(int argc, char **argv) {
     // Setup compute shader
     auto cs_ref = adb->GetNewAssetRef(AssetPath{"builtin://shaders/bloom.comp.asset"});
     Rhi::ComputeKernel &bloom_kernel = RequestComputeKernel(rsys->GetDeviceContext(), *cs_ref.as<ShaderAsset>());
+
+    // Read the composed frame back so the test can assert that something was
+    // drawn. Every windowed test in this suite reported success for as long as it
+    // has existed while drawing nothing; this one looks.
+    auto readback_buffer = Rhi::DeviceBuffer::CreateUnique(
+        rsys->GetAllocatorState(),
+        Rhi::BufferType{Rhi::BufferTypeBits::ReadbackFromDevice},
+        static_cast<size_t>(screenWidth) * static_cast<size_t>(screenHeight) * 4u
+    );
+    auto *readback_raw = readback_buffer.get();
 
     // Build render graph.
     RenderGraphBuilder rgb{*rsys};
@@ -337,8 +353,9 @@ int main(int argc, char **argv) {
             .SetAffinity(RenderGraphPassAffinity::Compute)
             .SetPassFunction(
                 [&bloom_kernel, hc, c, screenWidth, screenHeight](CommandBuffer &cb, const RenderGraph &rg) {
+                    Rhi::CommandEncoder &encoder = cb.GetEncoder();
                     bloom_kernel.Dispatch(
-                        cb.GetCommandBuffer(),
+                        encoder,
                         {{"inputImage", Rhi::ComputeKernelResource::Image(*rg.GetInternalTextureResource(hc))},
                          {"outputImage", Rhi::ComputeKernelResource::Image(*rg.GetInternalTextureResource(c))}},
                         screenWidth / 16 + 1,
@@ -357,12 +374,33 @@ int main(int argc, char **argv) {
             .AppendColorAttachment(
                 {c, {}, AttachmentUtils::LoadOperation::Load, AttachmentUtils::StoreOperation::Store}
             )
-            .SetPassFunction([rsys, gsys](CommandBuffer &cb, const RenderGraph &) {
-                gsys->DrawGUI(cb.GetCommandBuffer());
-            })
+            .SetPassFunction([rsys, gsys](CommandBuffer &cb, const RenderGraph &) { gsys->DrawGUI(cb.GetEncoder()); })
             .WrapRenderPass()
             .Get()
     );
+
+    // Copy the composed frame into the readback buffer, after the GUI pass has
+    // drawn, so the assertion covers the 3D content and not the UI.
+    {
+        const auto rb = rgb.ImportExternalResource(*readback_buffer);
+        rgb.AddPass(
+            RenderGraphPassBuilder{*rsys}
+                .SetName("Frame Readback")
+                .UseImage(c, Rhi::MemoryAccessTypeImageBits::TransferRead)
+                .UseBuffer(rb, {Rhi::MemoryAccessTypeBufferBits::TransferWrite})
+                .SetAffinity(RenderGraphPassAffinity::Transfer)
+                .SetPassFunction([c, readback_raw](CommandBuffer &cb, const RenderGraph &graph) {
+                    auto rt = graph.GetInternalTextureResource(c);
+                    cb.GetEncoder().CopyImageToBuffer(
+                        rt->GetImage(),
+                        readback_raw->GetBuffer(),
+                        Rhi::Extent3D{rt->GetTextureDescription().width, rt->GetTextureDescription().height, 1},
+                        Rhi::ImageAspect::Color
+                    );
+                })
+                .Get()
+        );
+    }
 
     auto rg{rgb.BuildRenderGraph()};
 
@@ -400,8 +438,8 @@ int main(int argc, char **argv) {
 
         rsys->GetFrameManager().BeginMainCommandBuffer();
         rg->RecordIntoMainCommandBuffer(*rsys);
-        auto color = rg->GetInternalTextureResource(c);
-        rsys->CompleteFrame(*color, Rhi::MemoryAccessTypeImageBits::ColorAttachmentWrite);
+        auto color_resource = rg->GetInternalTextureResource(c);
+        rsys->CompleteFrame(*color_resource, Rhi::MemoryAccessTypeImageBits::ColorAttachmentWrite);
 
         // SDL_Delay(5);
 
@@ -418,6 +456,29 @@ int main(int argc, char **argv) {
         frame_count * 1.0 / duration_time
     );
     rsys->WaitForIdle();
+
+    // The frame was composed; if nothing was drawn the readback is uniformly
+    // black and the test says so instead of reporting a pass.
+    {
+        const auto *pixels = reinterpret_cast<const uint8_t *>(readback_buffer->GetVMAddress());
+        size_t non_black = 0;
+        const size_t pixel_count = static_cast<size_t>(screenWidth) * static_cast<size_t>(screenHeight);
+        for (size_t i = 0; i < pixel_count; i++) {
+            if (pixels[i * 4 + 0] != 0 || pixels[i * 4 + 1] != 0 || pixels[i * 4 + 2] != 0) {
+                non_black++;
+            }
+        }
+        // A sphere covers a real part of the frame; a single stray pixel means
+        // the scene did not draw. One percent is far below the ~10% measured and far
+        // above anything a clear colour or a stray fragment would produce.
+        const size_t minimum = pixel_count / 100;
+        if (non_black < minimum) {
+            std::cerr << "PBR test FAILED: only " << non_black << " of " << pixel_count
+                      << " pixels are not black; the scene did not draw." << std::endl;
+            return 1;
+        }
+        SDL_LogInfo(0, "PBR test: %zu of %zu pixels are not black.", non_black, pixel_count);
+    }
 
     SDL_LogVerbose(SDL_LOG_CATEGORY_APPLICATION, "Unloading Main-class");
     return 0;

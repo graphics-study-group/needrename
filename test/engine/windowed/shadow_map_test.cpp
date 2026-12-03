@@ -277,6 +277,11 @@ namespace {
      * says how dense each cascade's texels are.
      */
     void BuildControlWindow(InteractiveState &state, const RenderSystemState::SceneDataManager &scene_data) {
+        // A build with no UI backend has no ImGui context, and every ImGui call dereferences it.
+        // The cascade checks do not need the panel, so the widgets are simply not built.
+        if (ImGui::GetCurrentContext() == nullptr) {
+            return;
+        }
         ImGui::Begin("Cascaded Shadow Maps Test", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
         // Fix the widget width so the labels next to the sliders keep their room
         // whatever the window ends up being wide.
@@ -775,7 +780,7 @@ int main(int argc, char **argv) {
     GUISystem *gui_system = nullptr;
     if (interactive) {
         gui_system = cmc->GetGUISystem().get();
-        gui_system->CreateVulkanBackend(*rsys, Rhi::GetVkFormat(Rhi::ImageFormat::R8G8B8A8UNorm));
+        gui_system->CreateBackend(*rsys, Rhi::ImageFormat::R8G8B8A8UNorm);
     }
 
     RenderTargetTexture::RenderTargetTextureDesc desc{
@@ -869,7 +874,7 @@ int main(int argc, char **argv) {
                         {color_handle, {}, AttachmentUtils::LoadOperation::Load, AttachmentUtils::StoreOperation::Store}
                     )
                     .SetPassFunction([gui_system](CommandBuffer &cb, const RenderGraph &) {
-                        gui_system->DrawGUI(cb.GetCommandBuffer());
+                        gui_system->DrawGUI(cb.GetEncoder());
                     })
                     .WrapRenderPass()
                     .Get()

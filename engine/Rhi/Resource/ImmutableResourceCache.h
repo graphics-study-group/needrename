@@ -4,8 +4,6 @@
 #include "Rhi/Device/BindingRef.h"
 #include "Rhi/rhi_export.h"
 
-#include <vulkan/vulkan.hpp>
-
 #include <memory>
 
 namespace vk {
@@ -31,7 +29,7 @@ namespace Engine::Rhi {
 
     public:
         /// @brief Create the cache on the given device.
-        ImmutableResourceCache(vk::Device dvc);
+        explicit ImmutableResourceCache(DeviceHandle device);
         ~ImmutableResourceCache() noexcept;
 
         /**
@@ -40,9 +38,7 @@ namespace Engine::Rhi {
          * If multiple border colors are specified in the descriptor,
          * the first one will be used.
          */
-        vk::Sampler GetSampler(const Rhi::SamplerDesc &);
-        /// @overload vk::Sampler GetSampler(const Rhi::SamplerDesc &)
-        vk::Sampler GetSampler(const vk::SamplerCreateInfo &);
+        SamplerHandle GetSampler(const Rhi::SamplerDesc &);
 
         /**
          * @brief Request a sampler together with the identity it was issued at
@@ -54,7 +50,6 @@ namespace Engine::Rhi {
          */
         SamplerRef GetSamplerRef(const Rhi::SamplerDesc &);
         /// @overload SamplerRef GetSamplerRef(const Rhi::SamplerDesc &)
-        SamplerRef GetSamplerRef(const vk::SamplerCreateInfo &);
 
         /**
          * @brief Request a descriptor set layout.
@@ -62,9 +57,7 @@ namespace Engine::Rhi {
          * Immutable samplers will be hashed directly. This should be fine
          * so long as all samplers are managed by this cache.
          */
-        vk::DescriptorSetLayout GetDescriptorSetLayout(
-            const vk::DescriptorSetLayoutCreateInfo &, const char *name = nullptr
-        );
+        DescriptorSetLayoutHandle GetDescriptorSetLayout(const DescriptorSetLayout &, const char *name = nullptr);
 
         /**
          * @brief Request a descriptor set layout together with the identity it
@@ -74,7 +67,7 @@ namespace Engine::Rhi {
          * identity; the identity is what a descriptor set is keyed on.
          */
         DescriptorSetLayoutRef GetDescriptorSetLayoutRef(
-            const vk::DescriptorSetLayoutCreateInfo &, const char *name = nullptr
+            const DescriptorSetLayout &, const char *name = nullptr, bool compute_only = false
         );
 
         /**
@@ -84,7 +77,7 @@ namespace Engine::Rhi {
          * fine so long as all descriptor set layouts are managed by this
          * cache.
          */
-        vk::PipelineLayout GetPipelineLayout(const vk::PipelineLayoutCreateInfo &, const char *name = nullptr);
+        PipelineLayoutHandle GetPipelineLayout(const PipelineLayoutDescription &, const char *name = nullptr);
     };
 } // namespace Engine::Rhi
 
