@@ -140,5 +140,3 @@ namespace Engine {
 } // namespace Engine
 
 #endif // RENDER_RESOURCE_MEMORYACCESSHELPER_INCLUDED
-
-

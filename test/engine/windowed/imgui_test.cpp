@@ -1,8 +1,8 @@
 #include <SDL3/SDL.h>
 #include <cassert>
-#include <iostream>
 #include <chrono>
 #include <fstream>
+#include <iostream>
 
 #include "Core/Functional/SDLWindow.h"
 #include "Framework/MainClass.h"
@@ -47,9 +47,7 @@ int main(int argc, char **argv) {
 
     // Read the composed frame back so the test can assert that the UI drew.
     auto readback_buffer = Rhi::DeviceBuffer::CreateUnique(
-        rsys->GetAllocatorState(),
-        Rhi::BufferType{Rhi::BufferTypeBits::ReadbackFromDevice},
-        1920u * 1080u * 4u
+        rsys->GetAllocatorState(), Rhi::BufferType{Rhi::BufferTypeBits::ReadbackFromDevice}, 1920u * 1080u * 4u
     );
     rgb.AddPass(
         RenderGraphPassBuilder{*rsys}
@@ -147,9 +145,3 @@ int main(int argc, char **argv) {
 
     return 0;
 }
-
-
-
-
-
-

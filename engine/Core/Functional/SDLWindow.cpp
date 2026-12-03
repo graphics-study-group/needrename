@@ -29,4 +29,3 @@ namespace Engine {
         return m_window;
     }
 } // namespace Engine
-

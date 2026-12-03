@@ -31,8 +31,7 @@ namespace Engine::Rhi {
                 // A layered texture is sampled as an array view, but an attachment has to be a
                 // single layer: the validator rejects a layered view used as a render target.
                 // The subresource path below picks per view; this is the whole-texture default.
-                return desc.array_layers > 1 ? WGPUTextureViewDimension_2DArray
-                                            : WGPUTextureViewDimension_2D;
+                return desc.array_layers > 1 ? WGPUTextureViewDimension_2DArray : WGPUTextureViewDimension_2D;
             }
         }
     } // namespace
@@ -89,8 +88,7 @@ namespace Engine::Rhi {
         pimpl->image = allocator.AllocateImageUnique(
             AllocatorState::ImageAllocationDescription{
                 texture.memory_type,
-                texture.dimensions == 1 ? ImageType::D1
-                                        : (texture.dimensions == 2 ? ImageType::D2 : ImageType::D3),
+                texture.dimensions == 1 ? ImageType::D1 : (texture.dimensions == 2 ? ImageType::D2 : ImageType::D3),
                 Extent3D{texture.width, texture.height, texture.depth},
                 texture.format,
                 mip_levels,
@@ -191,13 +189,11 @@ namespace Engine::Rhi {
         view_desc.format = ToWgpuTextureFormat(pimpl->tdesc.format);
         view_desc.dimension = ToWgpuViewDimension(pimpl->tdesc);
         view_desc.baseMipLevel = tsr.mip_level_base;
-        view_desc.mipLevelCount = tsr.mip_level_size == ALL
-                                      ? pimpl->tdesc.mipmap_levels - tsr.mip_level_base
-                                      : tsr.mip_level_size;
+        view_desc.mipLevelCount =
+            tsr.mip_level_size == ALL ? pimpl->tdesc.mipmap_levels - tsr.mip_level_base : tsr.mip_level_size;
         view_desc.baseArrayLayer = tsr.array_layer_base;
-        view_desc.arrayLayerCount = tsr.array_layer_size == ALL
-                                        ? pimpl->tdesc.array_layers - tsr.array_layer_base
-                                        : tsr.array_layer_size;
+        view_desc.arrayLayerCount =
+            tsr.array_layer_size == ALL ? pimpl->tdesc.array_layers - tsr.array_layer_base : tsr.array_layer_size;
         view_desc.aspect = WGPUTextureAspect_All;
         // A one-layer view is a plain 2D view even on a layered texture. The dimension was
         // chosen from the texture, so it has to be corrected to what the range actually

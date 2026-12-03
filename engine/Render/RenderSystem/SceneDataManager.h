@@ -5,8 +5,8 @@
 #include "Render/render_export.h"
 #include "Rhi/RhiTypes.h"
 
-#include <memory>
 #include <glm.hpp>
+#include <memory>
 
 namespace vk {
     class DescriptorSet;
@@ -310,9 +310,7 @@ namespace Engine {
              *
              * @todo It should be relocated and integrated with GraphicsCommandBuffer.
              */
-            void DrawSkybox(
-                CommandBuffer &cb, uint32_t frame_in_flight, glm::mat4 pv_mat, Rhi::Extent2D extent
-            ) const;
+            void DrawSkybox(CommandBuffer &cb, uint32_t frame_in_flight, glm::mat4 pv_mat, Rhi::Extent2D extent) const;
 
             /**
              * @brief Get the descriptor set pointing to the resources
@@ -404,8 +402,3 @@ namespace Engine {
 } // namespace Engine
 
 #endif // RENDERSYSTEM_SCENEDATAMANAGER
-
-
-
-
-

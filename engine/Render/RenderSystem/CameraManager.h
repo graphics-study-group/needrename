@@ -98,6 +98,3 @@ namespace Engine {
 } // namespace Engine
 
 #endif // RENDERSYSTEM_CAMERAMANAGER
-
-
-

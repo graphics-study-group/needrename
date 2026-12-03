@@ -150,11 +150,7 @@ namespace Engine::Rhi {
          * destruction.
          */
         BufferAllocation(
-            BufferHandle buffer,
-            void *allocation,
-            void *allocator,
-            BufferType type,
-            EpochTracker *retire_sink = nullptr
+            BufferHandle buffer, void *allocation, void *allocator, BufferType type, EpochTracker *retire_sink = nullptr
         );
         ~BufferAllocation();
 
@@ -269,4 +265,3 @@ namespace Engine::Rhi {
 } // namespace Engine::Rhi
 
 #endif // ENGINE_RHI_MEMORYALLOCATION_INCLUDED
-

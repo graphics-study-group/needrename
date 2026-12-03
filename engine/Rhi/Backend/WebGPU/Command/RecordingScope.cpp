@@ -3,9 +3,9 @@
 #include "Rhi/Backend/WebGPU/WgpuHandles.h"
 #include "Rhi/Command/CommandBuffer.h"
 #include "Rhi/Command/CommandEncoder.h"
-#include "Rhi/RhiTypes.h"
 #include "Rhi/Device/DeviceContext.h"
 #include "Rhi/Device/DeviceInterface.h"
+#include "Rhi/RhiTypes.h"
 
 #include <SDL3/SDL.h>
 #include <webgpu/webgpu.h>
@@ -42,9 +42,7 @@ namespace Engine::Rhi {
             }
         }
 
-        void OnQueueWorkDoneThenRun(
-            WGPUQueueWorkDoneStatus status, WGPUStringView message, void *userdata1, void *
-        ) {
+        void OnQueueWorkDoneThenRun(WGPUQueueWorkDoneStatus status, WGPUStringView message, void *userdata1, void *) {
             auto *callback = static_cast<std::function<void()> *>(userdata1);
             if (status != WGPUQueueWorkDoneStatus_Success) {
                 SDL_LogError(
@@ -84,10 +82,5 @@ namespace Engine::Rhi {
             return;
         }
         pimpl->submitted = true;
-
     }
 } // namespace Engine::Rhi
-
-
-
-

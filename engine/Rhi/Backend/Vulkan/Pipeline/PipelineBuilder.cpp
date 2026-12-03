@@ -42,9 +42,12 @@ namespace Engine::Rhi {
         vk::UniquePipeline pipeline{};
     };
 
-    Pipeline::Pipeline(std::unique_ptr<impl> p) noexcept : pimpl(std::move(p)) {}
+    Pipeline::Pipeline(std::unique_ptr<impl> p) noexcept : pimpl(std::move(p)) {
+    }
 
-    Pipeline Pipeline::Create(const DeviceContext &device_context, const GraphicsPipelineBuildDescription &description) {
+    Pipeline Pipeline::Create(
+        const DeviceContext &device_context, const GraphicsPipelineBuildDescription &description
+    ) {
         const vk::Device device = ToVulkanDevice(device_context.GetDeviceInterface().GetDevice());
 
         // Specialization constants are baked into the pipeline, so both the values
@@ -69,13 +72,15 @@ namespace Engine::Rhi {
         std::vector<vk::PipelineShaderStageCreateInfo> stages;
         stages.reserve(description.stages.size());
         for (const GraphicsPipelineStage &stage : description.stages) {
-            stages.push_back(vk::PipelineShaderStageCreateInfo{
-                {},
-                ToVkShaderStage(stage.stage),
-                ToVulkanShaderModule(stage.module),
-                stage.entry_point.c_str(),
-                map_entries.empty() ? nullptr : &specialization_info
-            });
+            stages.push_back(
+                vk::PipelineShaderStageCreateInfo{
+                    {},
+                    ToVkShaderStage(stage.stage),
+                    ToVulkanShaderModule(stage.module),
+                    stage.entry_point.c_str(),
+                    map_entries.empty() ? nullptr : &specialization_info
+                }
+            );
         }
 
         const VulkanPipelineState state{description.pipeline};
@@ -118,4 +123,3 @@ namespace Engine::Rhi {
     }
 
 } // namespace Engine::Rhi
-

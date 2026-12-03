@@ -168,8 +168,7 @@ int RunExample(int argc, char **argv) {
     // platform's temporary directory. It must not land in the working directory,
     // because that may be the product directory, which has to stay exactly what
     // the build assembled. `--keep-project` logs the path for inspection.
-    const std::filesystem::path project_path =
-        std::filesystem::temp_directory_path() / "needrename_editor_project";
+    const std::filesystem::path project_path = std::filesystem::temp_directory_path() / "needrename_editor_project";
 
     SDL_Init(SDL_INIT_VIDEO);
 

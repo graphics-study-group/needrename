@@ -1,9 +1,9 @@
 #include <Core/FileSystem/DataRoot.h>
 #include <SDL3/SDL.h>
 #include <cassert>
-#include <iostream>
 #include <chrono>
 #include <fstream>
+#include <iostream>
 
 #include "Asset/AssetManager/AssetManager.h"
 #include "Core/Functional/SDLWindow.h"
@@ -136,7 +136,9 @@ auto BuildRenderGraph(
                 pri.depth_stencil_attachment_format = depth->GetTextureDescription().format;
 
                 cb.SetupViewport(
-                    static_cast<float>(extent.width), static_cast<float>(extent.height), {{0, 0}, {extent.width, extent.height}}
+                    static_cast<float>(extent.width),
+                    static_cast<float>(extent.height),
+                    {{0, 0}, {extent.width, extent.height}}
                 );
                 cb.BindSceneResources(rsys->GetSceneDataManager());
                 cb.BindCameraResources(rsys->GetCameraManager());
@@ -161,7 +163,8 @@ auto BuildRenderGraph(
                 .UseImage(gb, IAT::ShaderRandomWrite)
                 .SetAffinity(RenderGraphPassAffinity::Compute)
                 .SetPassFunction([blurred, kernel, color](CommandBuffer &cb, const RenderGraph &) {
-                    Rhi::CommandEncoder &encoder = cb.GetEncoder();                    kernel->Dispatch(
+                    Rhi::CommandEncoder &encoder = cb.GetEncoder();
+                    kernel->Dispatch(
                         encoder,
                         {{"inputImage", Rhi::ComputeKernelResource::Image(*color)},
                          {"outputImage", Rhi::ComputeKernelResource::Image(*blurred)}},
@@ -300,7 +303,13 @@ int main(int argc, char **argv) {
     );
 
     auto nonblur{BuildRenderGraph(
-        rsys.get(), color.get(), depth.get(), test_material_instance.get(), &test_mesh, nullptr, nullptr,
+        rsys.get(),
+        color.get(),
+        depth.get(),
+        test_material_instance.get(),
+        &test_mesh,
+        nullptr,
+        nullptr,
         readback_buffer.get()
     )};
     auto blur{BuildRenderGraph(
@@ -382,10 +391,3 @@ int main(int argc, char **argv) {
 
     return 0;
 }
-
-
-
-
-
-
-

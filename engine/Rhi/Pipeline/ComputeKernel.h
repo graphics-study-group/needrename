@@ -3,8 +3,8 @@
 
 #include "Rhi/Command/CommandEncoder.h"
 #include "Rhi/Device/BindingRef.h"
-#include "Rhi/Texture/TextureSubresourceView.h"
 #include "Rhi/Pipeline/ShaderInterfaceDescription.h"
+#include "Rhi/Texture/TextureSubresourceView.h"
 #include "Rhi/rhi_export.h"
 
 #include <cassert>
@@ -182,9 +182,7 @@ namespace Engine::Rhi {
         /// interface description comes from the caller because the backend cannot derive
         /// it; a backend that reflects reports this as unsupported.
         void CreateFromModule(
-            ShaderModuleHandle module,
-            const ShaderInterfaceDescription &description,
-            std::string_view name
+            ShaderModuleHandle module, const ShaderInterfaceDescription &description, std::string_view name
         );
 
         /// @brief The dispatcher both public overloads funnel into.
@@ -272,12 +270,3 @@ namespace Engine::Rhi {
 } // namespace Engine::Rhi
 
 #endif // ENGINE_RHI_COMPUTEKERNEL_INCLUDED
-
-
-
-
-
-
-
-
-

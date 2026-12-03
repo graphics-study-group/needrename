@@ -5,8 +5,8 @@
 #include "Render/Pipeline/PipelineUtils.hpp"
 #include "Rhi/Device/DeviceContext.h"
 #include "Rhi/Pipeline/ShaderInterfaceDescription.h"
-#include "Rhi/Pipeline/ShaderParameterLayout.h"
 #include "Rhi/Pipeline/ShaderModule.h"
+#include "Rhi/Pipeline/ShaderParameterLayout.h"
 #include "Rhi/Resource/DescriptorArena.h"
 
 #include <SDL3/SDL.h>
@@ -70,15 +70,13 @@ namespace Engine {
                 const std::optional<Engine::Rhi::ShaderInterfaceDescription> description =
                     shader_asset->interface_description.empty()
                         ? std::nullopt
-                        : Engine::Rhi::ShaderInterfaceDescription::FromString(
-                              shader_asset->interface_description
-                          );
-#    if defined(ENGINE_RHI_HAS_REFLECTION)
+                        : Engine::Rhi::ShaderInterfaceDescription::FromString(shader_asset->interface_description);
+#if defined(ENGINE_RHI_HAS_REFLECTION)
                 // This build can reflect, and reflection is what its pictures were validated
                 // against, so it stays the path here. The description is used where reflection is
                 // not linked - the browser - and the two are compared from there.
                 b.reflected.Merge(Engine::Rhi::SPLayout::Reflect(code, true));
-#    else
+#else
                 if (description.has_value()) {
                     // A shader may legitimately declare no binding at all - the debug
                     // write-through fragment does - and that is a description of zero bindings,
@@ -91,7 +89,7 @@ namespace Engine {
                           "to derive one from."
                     );
                 }
-#    endif
+#endif
 #if defined(ENGINE_RHI_BACKEND_WEBGPU)
                 // This backend's shader language is WGSL, which the bake wrote next to the
                 // SPIR-V form. The reflection above still describes the same bindings: the
@@ -99,21 +97,26 @@ namespace Engine {
                 // one combined binding into the two entries the shader declares.
                 if (shader_asset->wgsl.empty()) {
                     throw std::runtime_error(
-                        "Shader asset '" + shader_asset->m_name + "' has no WGSL variant: a WebGPU "
-                        "build stages its built-in shaders in baked form."
+                        "Shader asset '" + shader_asset->m_name
+                        + "' has no WGSL variant: a WebGPU "
+                          "build stages its built-in shaders in baked form."
                     );
                 }
-                b.shader_modules.push_back(Rhi::ShaderModule::Create(
-                    system.GetDeviceInterface(),
-                    std::as_bytes(std::span{shader_asset->wgsl.data(), shader_asset->wgsl.size()}),
-                    std::format("Shader Module - {}", shader_asset->m_name)
-                ));
+                b.shader_modules.push_back(
+                    Rhi::ShaderModule::Create(
+                        system.GetDeviceInterface(),
+                        std::as_bytes(std::span{shader_asset->wgsl.data(), shader_asset->wgsl.size()}),
+                        std::format("Shader Module - {}", shader_asset->m_name)
+                    )
+                );
 #else
-                b.shader_modules.push_back(Rhi::ShaderModule::Create(
-                    system.GetDeviceInterface(),
-                    std::as_bytes(std::span{code.data(), code.size()}),
-                    std::format("Shader Module - {}", shader_asset->m_name)
-                ));
+                b.shader_modules.push_back(
+                    Rhi::ShaderModule::Create(
+                        system.GetDeviceInterface(),
+                        std::as_bytes(std::span{code.data(), code.size()}),
+                        std::format("Shader Module - {}", shader_asset->m_name)
+                    )
+                );
 #endif
             }
         }
@@ -194,7 +197,7 @@ namespace Engine {
                 b.shader_modules.begin(),
                 b.shader_modules.end(),
                 std::back_inserter(shader_modules),
-                                [](const Rhi::ShaderModule &sm) { return sm.GetHandle(); }
+                [](const Rhi::ShaderModule &sm) { return sm.GetHandle(); }
             );
             pipeline_table[tag].materials[pri] = std::make_unique<MaterialTemplate>(
                 system,
@@ -256,14 +259,3 @@ namespace Engine {
         }
     }
 } // namespace Engine
-
-
-
-
-
-
-
-
-
-
-

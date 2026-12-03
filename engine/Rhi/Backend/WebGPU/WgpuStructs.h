@@ -61,4 +61,3 @@ namespace Engine::Rhi {
 } // namespace Engine::Rhi
 
 #endif // ENGINE_RHI_BACKEND_WEBGPU_WGPUSTRUCTS_INCLUDED
-

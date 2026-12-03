@@ -1,12 +1,13 @@
 #include "Rhi/Device/AllocatorState.h"
 #include "Rhi/Device/DeviceInterface.h"
 
+#include "Rhi/Backend/Vulkan/VulkanStructs.h"
 #include "Rhi/Buffer/DeviceBuffer.h"
 #include "Rhi/Device/MemoryTypes.h"
-#include "Rhi/Backend/Vulkan/VulkanStructs.h"
 #include "Rhi/Submission/EpochTracker.h"
 #include "Rhi/Submission/SubmissionHelper.h"
 
+#include <Rhi/Backend/Vulkan/VulkanHandles.h>
 #include <SDL3/SDL.h>
 #include <cstdint>
 #include <functional>
@@ -14,7 +15,6 @@
 #include <vector>
 #include <vk_mem_alloc.h>
 #include <vulkan/vulkan.hpp>
-#include <Rhi/Backend/Vulkan/VulkanHandles.h>
 
 using namespace Engine;
 using namespace Engine::Rhi;
@@ -100,7 +100,9 @@ int main() {
     // Case 3: consecutive deferred submissions are rejected.
     helper.EnqueueBufferSubmission(*target, data);
     helper.ExecuteSubmission(Rhi::TimelineSignal{Rhi::FromVulkan(timeline.get()), 4});
-    CHECK(ExpectRuntimeError([&] { helper.ExecuteSubmission(Rhi::TimelineSignal{Rhi::FromVulkan(timeline.get()), 5}); }));
+    CHECK(ExpectRuntimeError([&] {
+        helper.ExecuteSubmission(Rhi::TimelineSignal{Rhi::FromVulkan(timeline.get()), 5});
+    }));
     helper.OnBatchComplete();
 
     // Case 4: immediate submission while a deferred batch is pending is rejected.
@@ -216,10 +218,3 @@ int main() {
     std::cout << "Rhi::SubmissionHelper standalone test PASSED." << std::endl;
     return 0;
 }
-
-
-
-
-
-
-

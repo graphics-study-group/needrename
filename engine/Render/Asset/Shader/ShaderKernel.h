@@ -37,9 +37,7 @@ namespace Engine {
         const std::optional<Rhi::ShaderInterfaceDescription> description =
             Rhi::ShaderInterfaceDescription::FromString(shader.interface_description);
         if (!description.has_value()) {
-            throw std::runtime_error(
-                "Shader asset '" + shader.m_name + "' has no readable interface description."
-            );
+            throw std::runtime_error("Shader asset '" + shader.m_name + "' has no readable interface description.");
         }
         const Rhi::ShaderModule module = Rhi::ShaderModule::Create(
             device_context.GetDeviceInterface(),
@@ -47,8 +45,7 @@ namespace Engine {
             shader.m_name
         );
         return device_context.RequestComputeKernelFromModule(
-            shader.GetGUID().string(), module.GetHandle(), description.value(), description->entry_point,
-            shader.m_name
+            shader.GetGUID().string(), module.GetHandle(), description.value(), description->entry_point, shader.m_name
         );
 #else
         return device_context.RequestComputeKernel(shader.GetGUID().string(), shader.binary, shader.m_name);

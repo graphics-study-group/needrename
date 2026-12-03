@@ -13,7 +13,8 @@ namespace Engine::Rhi {
         vk::Device device{};
     };
 
-    ShaderModule::ShaderModule(std::unique_ptr<impl> p) noexcept : pimpl(std::move(p)) {}
+    ShaderModule::ShaderModule(std::unique_ptr<impl> p) noexcept : pimpl(std::move(p)) {
+    }
 
     ShaderModule ShaderModule::Create(
         const DeviceInterface &device_interface, std::span<const std::byte> code, std::string_view name

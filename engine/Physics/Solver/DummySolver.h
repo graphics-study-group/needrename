@@ -58,4 +58,3 @@ namespace Engine {
 } // namespace Engine
 
 #endif // ENGINE_PHYSICS_SOLVER_DUMMYSOLVER_INCLUDED
-

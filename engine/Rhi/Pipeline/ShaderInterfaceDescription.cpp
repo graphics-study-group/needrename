@@ -1,8 +1,8 @@
 #include "Rhi/Pipeline/ShaderInterfaceDescription.h"
 
 #include <fstream>
-#include <nlohmann/json.hpp>
 #include <limits>
+#include <nlohmann/json.hpp>
 #include <sstream>
 
 namespace Engine::Rhi {
@@ -31,9 +31,7 @@ namespace Engine::Rhi {
         return DescriptorType::UniformBuffer;
     }
 
-    std::optional<ShaderInterfaceDescription> ShaderInterfaceDescription::FromFile(
-        const std::filesystem::path &path
-    ) {
+    std::optional<ShaderInterfaceDescription> ShaderInterfaceDescription::FromFile(const std::filesystem::path &path) {
         std::ifstream file(path);
         if (!file.is_open()) {
             return std::nullopt;
@@ -78,8 +76,7 @@ namespace Engine::Rhi {
                 binding.name = entry.value("name", std::string{});
                 binding.storage_format = entry.value("format", 0u);
                 binding.storage_read_only = entry.value("read_only", false);
-                binding.sampler_binding =
-                    entry.value("sampler_binding", std::numeric_limits<uint32_t>::max());
+                binding.sampler_binding = entry.value("sampler_binding", std::numeric_limits<uint32_t>::max());
                 binding.block_size = entry.value("block_size", 0u);
                 for (const auto &member : entry.value("members", nlohmann::json::array())) {
                     ShaderInterfaceBinding::Member parsed{};

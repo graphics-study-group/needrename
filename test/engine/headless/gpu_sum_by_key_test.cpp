@@ -1,7 +1,7 @@
-#include "Rhi/Backend/Vulkan/VulkanHandles.h"
-#include "Rhi/Backend/Vulkan/VulkanStructs.h"
 #include "Framework/MainClass.h"
 #include "Render/FullRenderSystem.h"
+#include "Rhi/Backend/Vulkan/VulkanHandles.h"
+#include "Rhi/Backend/Vulkan/VulkanStructs.h"
 
 #include <Physics/gpu_algorithm/SumByKey.h>
 
@@ -118,9 +118,10 @@ namespace {
     void RunSumByKeyWith(RenderSystem &rsys, RunCtx &ctx, SumByKey &reducer) {
         FlushAll(ctx);
         const auto &queues = rsys.GetDeviceInterface().GetQueueInfo();
-        auto cb = ToVulkanDevice(rsys.GetDeviceInterface().GetDevice()).allocateCommandBuffers(
-            vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
-        )[0];
+        auto cb = ToVulkanDevice(rsys.GetDeviceInterface().GetDevice())
+                      .allocateCommandBuffers(
+                          vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
+                      )[0];
         Rhi::CommandEncoder record_encoder{Rhi::FromVulkan(cb)};
 
         cb.begin(vk::CommandBufferBeginInfo{});
@@ -495,16 +496,25 @@ int main() {
         FlushAll(ctx);
         SumByKey reducer{rsys->GetDeviceContext()};
         const auto &queues = rsys->GetDeviceInterface().GetQueueInfo();
-        auto cb = ToVulkanDevice(rsys->GetDeviceInterface().GetDevice()).allocateCommandBuffers(
-            vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
-        )[0];
+        auto cb = ToVulkanDevice(rsys->GetDeviceInterface().GetDevice())
+                      .allocateCommandBuffers(
+                          vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
+                      )[0];
         Rhi::CommandEncoder record_encoder{Rhi::FromVulkan(cb)};
         cb.begin(vk::CommandBufferBeginInfo{});
 
         auto throws_invalid = [&](uint32_t capacity, uint32_t channels, uint32_t max_key) {
             try {
                 reducer.Record(
-                    record_encoder, *ctx.keys, *ctx.payloads, *ctx.values, *ctx.out, &*ctx.count, capacity, channels, max_key
+                    record_encoder,
+                    *ctx.keys,
+                    *ctx.payloads,
+                    *ctx.values,
+                    *ctx.out,
+                    &*ctx.count,
+                    capacity,
+                    channels,
+                    max_key
                 );
             } catch (const std::invalid_argument &) {
                 return true;
@@ -862,5 +872,3 @@ int main() {
     std::cerr << "gpu_sum_by_key_test FAILED (" << g_failures << " failures)." << std::endl;
     return 1;
 }
-
-

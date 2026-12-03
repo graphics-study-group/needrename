@@ -145,7 +145,9 @@ namespace Engine::Rhi {
     Pipeline::Pipeline(std::unique_ptr<impl> p) noexcept : pimpl(std::move(p)) {
     }
 
-    Pipeline Pipeline::Create(const DeviceContext &device_context, const GraphicsPipelineBuildDescription &description) {
+    Pipeline Pipeline::Create(
+        const DeviceContext &device_context, const GraphicsPipelineBuildDescription &description
+    ) {
         auto state = std::make_unique<impl>();
         const WGPUDevice device = ToWgpuDevice(device_context.GetDevice());
 
@@ -221,9 +223,8 @@ namespace Engine::Rhi {
         color_targets.reserve(description.pipeline.color_formats.size());
         blend_states.reserve(description.pipeline.color_formats.size());
         for (size_t i = 0; i < description.pipeline.color_formats.size(); i++) {
-            const ColorBlendState blend = i < description.pipeline.color_blends.size()
-                                              ? description.pipeline.color_blends[i]
-                                              : ColorBlendState{};
+            const ColorBlendState blend =
+                i < description.pipeline.color_blends.size() ? description.pipeline.color_blends[i] : ColorBlendState{};
             WGPUBlendState blend_state{};
             blend_state.color.operation = ToWgpuBlendOperation(blend.color_operation);
             blend_state.color.srcFactor = ToWgpuBlendFactor(blend.source_color_factor);
@@ -285,9 +286,8 @@ namespace Engine::Rhi {
         const bool has_depth = description.pipeline.depth_format != ImageFormat::UNDEFINED;
         if (has_depth) {
             depth_state.format = ToWgpuTextureFormat(description.pipeline.depth_format);
-            depth_state.depthWriteEnabled = description.pipeline.depth_stencil.depth_write_enabled
-                                                ? WGPUOptionalBool_True
-                                                : WGPUOptionalBool_False;
+            depth_state.depthWriteEnabled =
+                description.pipeline.depth_stencil.depth_write_enabled ? WGPUOptionalBool_True : WGPUOptionalBool_False;
             depth_state.depthCompare = ToWgpuCompare(description.pipeline.depth_stencil.depth_compare);
             depth_state.depthBias = static_cast<int32_t>(raster.depth_bias_constant);
             depth_state.depthBiasSlopeScale = raster.depth_bias_slope;
@@ -356,5 +356,3 @@ namespace Engine::Rhi {
         return pimpl->pipeline != nullptr || pimpl->compute_pipeline != nullptr;
     }
 } // namespace Engine::Rhi
-
-

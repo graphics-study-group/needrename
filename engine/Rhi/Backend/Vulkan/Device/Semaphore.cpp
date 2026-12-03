@@ -13,7 +13,8 @@ namespace Engine::Rhi {
         SemaphoreType type{SemaphoreType::Binary};
     };
 
-    Semaphore::Semaphore(std::unique_ptr<impl> p) noexcept : pimpl(std::move(p)) {}
+    Semaphore::Semaphore(std::unique_ptr<impl> p) noexcept : pimpl(std::move(p)) {
+    }
 
     Semaphore Semaphore::Create(
         const DeviceInterface &device_interface, SemaphoreType type, uint64_t initial_value, std::string_view name

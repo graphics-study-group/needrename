@@ -66,8 +66,8 @@ namespace {
      */
     std::vector<std::byte> MakeLegacyMesh(size_t width) {
         const AttributeSpec unused{0, 0, 0};
-        const AttributeSpec position{3, 0, k_position_bytes};            // SFloat32x3
-        const AttributeSpec normal{3, k_position_bytes, k_normal_bytes}; // SFloat32x3
+        const AttributeSpec position{3, 0, k_position_bytes};                  // SFloat32x3
+        const AttributeSpec normal{3, k_position_bytes, k_normal_bytes};       // SFloat32x3
         const AttributeSpec texcoord0{2, k_texcoord_offset, k_texcoord_bytes}; // SFloat32x2
         const AttributeSpec tangent{4, k_tangent_offset, k_tangent_bytes};     // SFloat32x4
         // Legacy write order: positions, color, normal, texcoord0, tangent, texcoord1..3, bones.
@@ -112,8 +112,7 @@ namespace {
         // UV into a `vec2` tangent and the tangent into a `vec4` UV, and the lit pass then builds
         // its TBN from the UV stream.
         Check(
-            submesh.texcoord0.type == VertexAttributeType::SFloat32x2,
-            label + ": texcoord0 is read as the vec2 stream"
+            submesh.texcoord0.type == VertexAttributeType::SFloat32x2, label + ": texcoord0 is read as the vec2 stream"
         );
         Check(submesh.texcoord0.buffer_offset == k_texcoord_offset, label + ": texcoord0 keeps its offset");
         Check(submesh.tangent.type == VertexAttributeType::SFloat32x4, label + ": tangent is read as the vec4 stream");

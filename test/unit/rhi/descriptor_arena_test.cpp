@@ -54,9 +54,7 @@ namespace {
     }
 
     /// @brief One dynamic uniform buffer binding, the shape a compute binding uses.
-    const Rhi::DescriptorBinding DYNAMIC_UBO_BINDING{
-        0, Rhi::DescriptorType::UniformBufferDynamic, 1
-    };
+    const Rhi::DescriptorBinding DYNAMIC_UBO_BINDING{0, Rhi::DescriptorType::UniformBufferDynamic, 1};
     Rhi::DescriptorSetLayout DynamicUboLayout() {
         return Rhi::DescriptorSetLayout{DYNAMIC_UBO_BINDING};
     }
@@ -164,7 +162,9 @@ int main() {
         const size_t pools_before = arena.GetLivePoolCount();
         size_t raw_count = 2;
         for (size_t i = 0; i < 100; i++) {
-            CHECK(arena.AcquireRawSet(layout, "Raw growth").IsValid() && "a request past one pool's capacity must succeed");
+            CHECK(
+                arena.AcquireRawSet(layout, "Raw growth").IsValid() && "a request past one pool's capacity must succeed"
+            );
             raw_count++;
         }
         CHECK(
@@ -567,9 +567,3 @@ int main() {
     std::cout << "Rhi::DescriptorArena test PASSED." << std::endl;
     return 0;
 }
-
-
-
-
-
-

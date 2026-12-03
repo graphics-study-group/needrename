@@ -85,8 +85,7 @@ int main() {
         "project templates are root-relative"
     );
     Check(
-        Canonical(Engine::AssetsDir()) == Canonical(Engine::DataRoot() / "assets"),
-        "sample content is root-relative"
+        Canonical(Engine::AssetsDir()) == Canonical(Engine::DataRoot() / "assets"), "sample content is root-relative"
     );
     Check(
         Canonical(Engine::TestDataDir()) == Canonical(Engine::DataRoot() / "test_data"),
@@ -102,10 +101,7 @@ int main() {
     {
         const Engine::DataRootResolution &resolution = Engine::ResolveDataRoot();
         Check(resolution.source == Engine::DataRootSource::Environment, "an explicit override wins");
-        Check(
-            Canonical(Engine::DataRoot()) == Canonical(expected_root),
-            "the override names the data root"
-        );
+        Check(Canonical(Engine::DataRoot()) == Canonical(expected_root), "the override names the data root");
     }
 
     // --- A required directory that is missing throws, and says what is missing

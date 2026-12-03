@@ -469,20 +469,14 @@ namespace Engine {
         // the shaders through the per-color push constants. An empty list still
         // gets a size-1 buffer so the binding stays valid.
         if (colors_rebuilt) {
-            m_fixed_joint_color_ids_cpu.assign(
-                m_fixed_joint_colors.ids.begin(), m_fixed_joint_colors.ids.end()
-            );
-            m_hinge_joint_color_ids_cpu.assign(
-                m_hinge_joint_colors.ids.begin(), m_hinge_joint_colors.ids.end()
-            );
+            m_fixed_joint_color_ids_cpu.assign(m_fixed_joint_colors.ids.begin(), m_fixed_joint_colors.ids.end());
+            m_hinge_joint_color_ids_cpu.assign(m_hinge_joint_colors.ids.begin(), m_hinge_joint_colors.ids.end());
 
             EnsureBuffer<uint32_t>(
-                m_gpu_fixed_joint_color_ids, allocator, m_fixed_joint_color_ids_cpu.size(),
-                "Physics FixedJointColorIds"
+                m_gpu_fixed_joint_color_ids, allocator, m_fixed_joint_color_ids_cpu.size(), "Physics FixedJointColorIds"
             );
             EnsureBuffer<uint32_t>(
-                m_gpu_hinge_joint_color_ids, allocator, m_hinge_joint_color_ids_cpu.size(),
-                "Physics HingeJointColorIds"
+                m_gpu_hinge_joint_color_ids, allocator, m_hinge_joint_color_ids_cpu.size(), "Physics HingeJointColorIds"
             );
 
             submission.EnqueueBufferSubmission(*m_gpu_fixed_joint_color_ids, MakeSpan(m_fixed_joint_color_ids_cpu));

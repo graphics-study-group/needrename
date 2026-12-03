@@ -104,7 +104,6 @@ namespace Engine::RenderSystemState {
                 "LightUniformBuffer must match the std140 layout of PerSceneUniform"
             );
 
-
             // Light data
             LightUniformBuffer light_front_buffer{};
             std::unique_ptr<Rhi::IndexedBuffer> light_back_buffer{};
@@ -195,8 +194,7 @@ namespace Engine::RenderSystemState {
                 // Create common pipeline layout
                 {
                     const Rhi::PipelineLayoutDescription scene_pipeline_description{
-                        {scene_descriptor_set_layout.handle},
-                        {{0, RendererManager::GetPushConstantBlockSize(), false}}
+                        {scene_descriptor_set_layout.handle}, {{0, RendererManager::GetPushConstantBlockSize(), false}}
                     };
                     scene_common_pipeline_layout = system.GetIRCache().GetPipelineLayout(
                         scene_pipeline_description, "Scene Common Pipeline Layout"
@@ -331,9 +329,7 @@ namespace Engine::RenderSystemState {
                             .range = static_cast<size_t>(model_matrices_buffer->GetSize())
                         }
                     };
-                    scene_descriptor_sets[i] = arena.Acquire(
-                        scene_descriptor_set_layout, 0, false, false, bindings
-                    );
+                    scene_descriptor_sets[i] = arena.Acquire(scene_descriptor_set_layout, 0, false, false, bindings);
                 }
 #endif
 
@@ -349,7 +345,7 @@ namespace Engine::RenderSystemState {
                         mm_writes[i].range = model_matrices_buffer->GetSize();
                     }
 #if defined(ENGINE_RHI_BACKEND_VULKAN)
-                device_context->UpdateDescriptorSets(mm_writes);
+                    device_context->UpdateDescriptorSets(mm_writes);
 #endif
                 }
             }
@@ -561,9 +557,8 @@ namespace Engine::RenderSystemState {
             write.binding = 1;
             write.array_element = i;
             write.type = Rhi::DescriptorType::CombinedImageSampler;
-            write.image_view = i < shadow_casting_light_count
-                                   ? pimpl->scene.shadow_maps[i]->GetImageView()
-                                   : pimpl->scene.default_light_map->GetImageView();
+            write.image_view = i < shadow_casting_light_count ? pimpl->scene.shadow_maps[i]->GetImageView()
+                                                              : pimpl->scene.default_light_map->GetImageView();
             writes.push_back(write);
         }
 
@@ -582,7 +577,6 @@ namespace Engine::RenderSystemState {
             writes.push_back(write);
         }
 
-
 #if defined(ENGINE_RHI_BACKEND_VULKAN)
         pimpl->device_context->UpdateDescriptorSets(writes);
 #else
@@ -592,31 +586,36 @@ namespace Engine::RenderSystemState {
         // reuses the group.
         std::vector<Rhi::ResolvedBinding> bindings;
         bindings.reserve(MAX_SHADOW_CASTING_LIGHTS + 2);
-        bindings.push_back(Rhi::ResolvedBinding{
-            .binding = 0,
-            .type = Rhi::DescriptorType::UniformBuffer,
-            .buffer = pimpl->scene.light_back_buffer->GetBufferRef(),
-            .offset = static_cast<size_t>(pimpl->scene.light_back_buffer->GetSliceOffset(frame_in_flight)),
-            .range = static_cast<size_t>(pimpl->scene.light_back_buffer->GetSliceSize())
-        });
+        bindings.push_back(
+            Rhi::ResolvedBinding{
+                .binding = 0,
+                .type = Rhi::DescriptorType::UniformBuffer,
+                .buffer = pimpl->scene.light_back_buffer->GetBufferRef(),
+                .offset = static_cast<size_t>(pimpl->scene.light_back_buffer->GetSliceOffset(frame_in_flight)),
+                .range = static_cast<size_t>(pimpl->scene.light_back_buffer->GetSliceSize())
+            }
+        );
         for (uint32_t i = 0; i < MAX_SHADOW_CASTING_LIGHTS; i++) {
-            bindings.push_back(Rhi::ResolvedBinding{
-                .binding = 1,
-                .type = Rhi::DescriptorType::CombinedImageSampler,
-                .image_view = i < shadow_casting_light_count
-                                  ? pimpl->scene.shadow_maps[i]->GetViewRef({})
-                                  : pimpl->scene.default_light_map->GetViewRef({})
-            });
+            bindings.push_back(
+                Rhi::ResolvedBinding{
+                    .binding = 1,
+                    .type = Rhi::DescriptorType::CombinedImageSampler,
+                    .image_view = i < shadow_casting_light_count ? pimpl->scene.shadow_maps[i]->GetViewRef({})
+                                                                 : pimpl->scene.default_light_map->GetViewRef({})
+                }
+            );
         }
         {
             const auto &current_buffer = *pimpl->scene.model_matrices_buffer;
-            bindings.push_back(Rhi::ResolvedBinding{
-                .binding = 3,
-                .type = Rhi::DescriptorType::StorageBuffer,
-                .buffer = current_buffer.GetBufferRef(),
-                .offset = 0,
-                .range = static_cast<size_t>(current_buffer.GetSize())
-            });
+            bindings.push_back(
+                Rhi::ResolvedBinding{
+                    .binding = 3,
+                    .type = Rhi::DescriptorType::StorageBuffer,
+                    .buffer = current_buffer.GetBufferRef(),
+                    .offset = 0,
+                    .range = static_cast<size_t>(current_buffer.GetSize())
+                }
+            );
         }
         pimpl->scene.scene_descriptor_sets[frame_in_flight] = pimpl->device_context->GetDescriptorArena().Acquire(
             pimpl->scene.scene_descriptor_set_layout, 0, false, false, bindings
@@ -708,26 +707,3 @@ namespace Engine::RenderSystemState {
         return *pimpl->scene.model_matrices_buffer;
     }
 } // namespace Engine::RenderSystemState
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

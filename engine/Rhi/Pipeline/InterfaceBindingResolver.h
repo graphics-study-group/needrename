@@ -3,8 +3,8 @@
 
 #include "Rhi/rhi_export.h"
 
-#include <optional>
 #include "Rhi/RhiTypes.h"
+#include <optional>
 
 namespace Engine::Rhi {
     struct SPInterface;
@@ -44,4 +44,3 @@ namespace Engine::Rhi {
 } // namespace Engine::Rhi
 
 #endif // ENGINE_RHI_INTERFACEBINDINGRESOLVER_INCLUDED
-

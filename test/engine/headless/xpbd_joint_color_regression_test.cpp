@@ -81,12 +81,18 @@ namespace {
 
     const char *NameOf(SceneKind kind) {
         switch (kind) {
-        case SceneKind::Mixed: return "mixed fixed and hinge joints";
-        case SceneKind::DeadFixedDescriptors: return "dead fixed descriptors";
-        case SceneKind::FixedOnly: return "fixed only";
-        case SceneKind::HingeOnly: return "hinge only";
-        case SceneKind::NoJoints: return "no joints";
-        case SceneKind::LargeColor: return "large color dispatch";
+        case SceneKind::Mixed:
+            return "mixed fixed and hinge joints";
+        case SceneKind::DeadFixedDescriptors:
+            return "dead fixed descriptors";
+        case SceneKind::FixedOnly:
+            return "fixed only";
+        case SceneKind::HingeOnly:
+            return "hinge only";
+        case SceneKind::NoJoints:
+            return "no joints";
+        case SceneKind::LargeColor:
+            return "large color dispatch";
         }
         return "unknown";
     }
@@ -213,10 +219,7 @@ namespace {
             const size_t bytes = static_cast<size_t>(slot_count) * sizeof(glm::vec4);
             auto make_staging = [this, bytes](const char *name) {
                 return Rhi::DeviceBuffer::CreateUnique(
-                    rsys.GetAllocatorState(),
-                    Rhi::BufferType{Rhi::BufferTypeBits::ReadbackFromDevice},
-                    bytes,
-                    name
+                    rsys.GetAllocatorState(), Rhi::BufferType{Rhi::BufferTypeBits::ReadbackFromDevice}, bytes, name
                 );
             };
             pos_staging = make_staging("XPBD joint color pos");
@@ -316,9 +319,7 @@ namespace {
         }
         case SceneKind::NoJoints: {
             for (uint32_t i = 0u; i < 3u; ++i) {
-                watched.push_back(
-                    f.AddBody({static_cast<float>(i), 0.0f, 0.0f}, 1.0f, false, {0.2f, 0.2f, 0.2f})
-                );
+                watched.push_back(f.AddBody({static_cast<float>(i), 0.0f, 0.0f}, 1.0f, false, {0.2f, 0.2f, 0.2f}));
             }
             break;
         }
@@ -329,9 +330,8 @@ namespace {
             const uint32_t anchor = f.AddBody({0.0f, 0.0f, 0.0f}, 0.0f, true, {0.2f, 0.2f, 0.2f});
             for (uint32_t i = 0u; i < kWideColorJoints; ++i) {
                 const float angle = static_cast<float>(i) * 6.2831853f / static_cast<float>(kWideColorJoints);
-                const uint32_t link = f.AddBody(
-                    {4.0f * std::cos(angle), 4.0f * std::sin(angle), 0.0f}, 1.0f, false, {0.1f, 0.1f, 0.1f}
-                );
+                const uint32_t link =
+                    f.AddBody({4.0f * std::cos(angle), 4.0f * std::sin(angle), 0.0f}, 1.0f, false, {0.1f, 0.1f, 0.1f});
                 f.AddFixed(anchor, link);
                 watched.push_back(link);
             }
@@ -413,15 +413,12 @@ namespace {
                 label + ": the watched body moves under the joints, so the case exercises the solve"
             );
         } else if (kind == SceneKind::FixedOnly) {
-            Check(
-                travelled < kJointMotionThreshold,
-                label + ": a link welded to a static anchor does not fall"
-            );
+            Check(travelled < kJointMotionThreshold, label + ": a link welded to a static anchor does not fall");
         }
 
         if (g_failures == failures_before) {
-            std::cout << "xpbd joint color regression: " << label << " holds over " << kSteps << " steps ("
-                      << travelled << " m travelled)" << std::endl;
+            std::cout << "xpbd joint color regression: " << label << " holds over " << kSteps << " steps (" << travelled
+                      << " m travelled)" << std::endl;
         }
     }
 } // namespace

@@ -152,7 +152,10 @@ namespace Engine {
          *         the size this call's geometry implies.
          */
         void Record(
-            Rhi::CommandEncoder &encoder, const RadixSortBuffers &buffers, uint32_t elem_capacity, uint32_t max_key_value
+            Rhi::CommandEncoder &encoder,
+            const RadixSortBuffers &buffers,
+            uint32_t elem_capacity,
+            uint32_t max_key_value
         );
 
         bool IsInitialized() const noexcept;
@@ -164,4 +167,3 @@ namespace Engine {
 } // namespace Engine
 
 #endif // ENGINE_PHYSICS_GPU_ALGORITHM_RADIXSORT_INCLUDED
-

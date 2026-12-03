@@ -1,5 +1,5 @@
-#include "Rhi/Backend/Vulkan/VulkanImageUtils.h"
 #include "Rhi/Backend/Vulkan/VulkanHandles.h"
+#include "Rhi/Backend/Vulkan/VulkanImageUtils.h"
 #include "Rhi/Backend/Vulkan/VulkanStructs.h"
 // GPU buffer retirement under a real frame loop (tasks 2.2, 4.1, 4.2).
 //
@@ -262,12 +262,13 @@ int main() {
             .SetAffinity(RenderGraphPassAffinity::Transfer)
             .SetPassFunction([present_handle](CommandBuffer &cb, const RenderGraph &rg) {
                 auto *target = rg.GetInternalTextureResource(present_handle);
-                Rhi::ToVulkanCommandBuffer(cb.GetHandle()).clearColorImage(
-                    Engine::Rhi::ToVulkanImage(target->GetImage()),
-                    vk::ImageLayout::eTransferDstOptimal,
-                    vk::ClearColorValue{0.1f, 0.1f, 0.2f, 1.0f},
-                    vk::ImageSubresourceRange{vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1}
-                );
+                Rhi::ToVulkanCommandBuffer(cb.GetHandle())
+                    .clearColorImage(
+                        Engine::Rhi::ToVulkanImage(target->GetImage()),
+                        vk::ImageLayout::eTransferDstOptimal,
+                        vk::ClearColorValue{0.1f, 0.1f, 0.2f, 1.0f},
+                        vk::ImageSubresourceRange{vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1}
+                    );
             })
             .Get()
     );
@@ -374,15 +375,3 @@ int main() {
     std::cout << "Gpu buffer retirement test PASSED." << std::endl;
     return 0;
 }
-
-
-
-
-
-
-
-
-
-
-
-

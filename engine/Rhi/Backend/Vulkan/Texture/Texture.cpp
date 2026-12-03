@@ -1,12 +1,12 @@
 #include "Rhi/Texture/Texture.h"
 #include "Rhi/Backend/Vulkan/VulkanHandles.h"
 
+#include "Rhi/Backend/Vulkan/VulkanImageUtils.h"
 #include "Rhi/Device/AllocatorState.h"
 #include "Rhi/Device/DeviceContext.h"
 #include "Rhi/Device/Hasher.hpp"
 #include "Rhi/Device/MemoryAllocation.h"
 #include "Rhi/Resource/ImmutableResourceCache.h"
-#include "Rhi/Backend/Vulkan/VulkanImageUtils.h"
 #include "Rhi/Texture/TextureSubresourceView.h"
 
 #include <vulkan/vulkan.hpp>
@@ -267,18 +267,3 @@ namespace Engine::Rhi {
         return false;
     }
 } // namespace Engine::Rhi
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

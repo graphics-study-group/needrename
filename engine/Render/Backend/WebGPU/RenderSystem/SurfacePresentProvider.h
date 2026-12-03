@@ -58,12 +58,12 @@ namespace Engine {
                 Rhi::MemoryAccessTypeImageBits last_access
             ) override;
 
-            bool Present(Rhi::DeviceHandle device, uint32_t image_index, Rhi::SemaphoreHandle frame_done_semaphore)
-                override;
+            bool Present(
+                Rhi::DeviceHandle device, uint32_t image_index, Rhi::SemaphoreHandle frame_done_semaphore
+            ) override;
             void Recreate(Rhi::Extent2D new_extent) override;
         };
     } // namespace RenderSystemState
 } // namespace Engine
 
 #endif
-

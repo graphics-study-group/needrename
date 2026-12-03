@@ -55,22 +55,56 @@ namespace {
         }
         const uint32_t file_size = 54u + image_bytes;
         const uint8_t header[54] = {
-            'B', 'M',
-            static_cast<uint8_t>(file_size), static_cast<uint8_t>(file_size >> 8),
-            static_cast<uint8_t>(file_size >> 16), static_cast<uint8_t>(file_size >> 24),
-            0, 0, 0, 0,
-            54, 0, 0, 0,
-            40, 0, 0, 0,
-            static_cast<uint8_t>(width), static_cast<uint8_t>(width >> 8),
-            static_cast<uint8_t>(width >> 16), static_cast<uint8_t>(width >> 24),
-            static_cast<uint8_t>(height), static_cast<uint8_t>(height >> 8),
-            static_cast<uint8_t>(height >> 16), static_cast<uint8_t>(height >> 24),
-            1, 0,
-            24, 0,
-            0, 0, 0, 0,
-            static_cast<uint8_t>(image_bytes), static_cast<uint8_t>(image_bytes >> 8),
-            static_cast<uint8_t>(image_bytes >> 16), static_cast<uint8_t>(image_bytes >> 24),
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+            'B',
+            'M',
+            static_cast<uint8_t>(file_size),
+            static_cast<uint8_t>(file_size >> 8),
+            static_cast<uint8_t>(file_size >> 16),
+            static_cast<uint8_t>(file_size >> 24),
+            0,
+            0,
+            0,
+            0,
+            54,
+            0,
+            0,
+            0,
+            40,
+            0,
+            0,
+            0,
+            static_cast<uint8_t>(width),
+            static_cast<uint8_t>(width >> 8),
+            static_cast<uint8_t>(width >> 16),
+            static_cast<uint8_t>(width >> 24),
+            static_cast<uint8_t>(height),
+            static_cast<uint8_t>(height >> 8),
+            static_cast<uint8_t>(height >> 16),
+            static_cast<uint8_t>(height >> 24),
+            1,
+            0,
+            24,
+            0,
+            0,
+            0,
+            0,
+            0,
+            static_cast<uint8_t>(image_bytes),
+            static_cast<uint8_t>(image_bytes >> 8),
+            static_cast<uint8_t>(image_bytes >> 16),
+            static_cast<uint8_t>(image_bytes >> 24),
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
         };
         file.write(reinterpret_cast<const char *>(header), sizeof(header));
         // Bottom-up, as BMP stores it.
@@ -219,7 +253,9 @@ auto BuildRenderGraph(
                              ) {
                 const auto extent = rsys->GetPresentProvider().GetExtent();
                 cb.SetupViewport(
-                    static_cast<float>(extent.width), static_cast<float>(extent.height), {{0, 0}, {extent.width, extent.height}}
+                    static_cast<float>(extent.width),
+                    static_cast<float>(extent.height),
+                    {{0, 0}, {extent.width, extent.height}}
                 );
                 cb.BindSceneResources(rsys->GetSceneDataManager());
                 cb.BindCameraResources(rsys->GetCameraManager());
@@ -446,10 +482,3 @@ int main(int argc, char **argv) {
     std::cout << "MRT test PASSED: the read-back colour target contains drawn pixels." << std::endl;
     return 0;
 }
-
-
-
-
-
-
-

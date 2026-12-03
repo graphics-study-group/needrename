@@ -6,7 +6,6 @@
 #include <cstdint>
 #include <vector>
 
-
 namespace Engine {
     namespace Rhi {
         class AllocatorState;
@@ -175,4 +174,3 @@ namespace Engine {
 } // namespace Engine
 
 #endif // RENDER_PIPELINE_RENDERER_VERTEXATTRIBUTE_INCLUDED
-

@@ -66,4 +66,3 @@ namespace Engine::Rhi {
         return FromWgpuShaderModule(pimpl->module);
     }
 } // namespace Engine::Rhi
-

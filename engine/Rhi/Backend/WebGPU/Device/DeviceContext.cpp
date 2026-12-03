@@ -125,7 +125,7 @@ namespace Engine::Rhi {
                                .max_storage_buffer_range = limits.maxStorageBufferBindingSize,
                                .max_compute_invocations = limits.maxComputeInvocationsPerWorkgroup,
                                .max_bind_groups = limits.maxBindGroups
-        };
+            };
         SDL_LogInfo(SDL_LOG_CATEGORY_RENDER, "WebGPU device context ready.");
     }
 

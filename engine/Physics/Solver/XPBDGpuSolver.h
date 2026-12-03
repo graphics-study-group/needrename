@@ -36,7 +36,6 @@ namespace Engine {
         uint32_t max_cells_per_shape = 8;
         uint32_t max_global_shape_count = 128;
         uint32_t fallback_all_pairs_threshold = 32;
-
     };
 
     /**
@@ -97,4 +96,3 @@ namespace Engine {
 } // namespace Engine
 
 #endif // ENGINE_PHYSICS_XPBDGPUSOLVER_INCLUDED
-

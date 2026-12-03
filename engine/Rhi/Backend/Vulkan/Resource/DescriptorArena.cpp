@@ -243,9 +243,8 @@ namespace Engine::Rhi {
 
             auto allocate_from = [this, layout](Pool *pool) {
                 const vk::DescriptorSetLayout set_layout = ToVulkanDescriptorSetLayout(layout.handle);
-                auto set = Device().allocateDescriptorSets(
-                    vk::DescriptorSetAllocateInfo{pool->handle.get(), {set_layout}}
-                )[0];
+                auto set =
+                    Device().allocateDescriptorSets(vk::DescriptorSetAllocateInfo{pool->handle.get(), {set_layout}})[0];
                 pool->sets_used++;
                 return Allocation{pool, set};
             };
@@ -346,7 +345,11 @@ namespace Engine::Rhi {
 
             for (const auto &binding : content) {
                 if (IsImageDescriptor(binding.type)) {
-                    image_infos.emplace_back(ToVulkanSampler(binding.sampler.handle), ToVulkanImageView(binding.image_view.handle), ToVulkanImageLayout(binding.image_layout));
+                    image_infos.emplace_back(
+                        ToVulkanSampler(binding.sampler.handle),
+                        ToVulkanImageView(binding.image_view.handle),
+                        ToVulkanImageLayout(binding.image_layout)
+                    );
                 } else {
                     buffer_infos.emplace_back(ToVulkanBuffer(binding.buffer.handle), binding.offset, binding.range);
                 }
@@ -374,9 +377,7 @@ namespace Engine::Rhi {
 
     DescriptorArena::~DescriptorArena() = default;
 
-    DescriptorSetLayoutRef DescriptorArena::ResolveLayout(
-        const DescriptorSetLayout &layout, const char *name
-    ) {
+    DescriptorSetLayoutRef DescriptorArena::ResolveLayout(const DescriptorSetLayout &layout, const char *name) {
         // Remember what one set of this layout consumes: a pool must declare its
         // per-type capacity up front, and a resolved handle cannot be asked for
         // its bindings afterwards.
@@ -499,11 +500,3 @@ namespace Engine::Rhi {
         return resident > pimpl->resident_budget ? resident - pimpl->resident_budget : 0;
     }
 } // namespace Engine::Rhi
-
-
-
-
-
-
-
-

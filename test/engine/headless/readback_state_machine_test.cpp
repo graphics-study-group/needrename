@@ -32,8 +32,12 @@ namespace {
 
     /// One frame of the cycle: write, copy on the device, read the result, release the map.
     bool RunFrame(
-        Engine::Rhi::DeviceContext &dc, Engine::Rhi::DeviceBuffer &source, Engine::Rhi::DeviceBuffer &readback,
-        uint32_t seed, size_t frame, std::array<uint32_t, WORDS> &expected
+        Engine::Rhi::DeviceContext &dc,
+        Engine::Rhi::DeviceBuffer &source,
+        Engine::Rhi::DeviceBuffer &readback,
+        uint32_t seed,
+        size_t frame,
+        std::array<uint32_t, WORDS> &expected
     ) {
         for (size_t i = 0; i < WORDS; ++i) {
             expected[i] = seed + static_cast<uint32_t>(i) * 31u;
@@ -83,9 +87,7 @@ namespace {
 
 int main(int, char **) {
     SDL_Init(SDL_INIT_VIDEO);
-    StartupOptions opt{
-        .resol_x = 320, .resol_y = 240, .headless = true, .title = "Readback state machine test"
-    };
+    StartupOptions opt{.resol_x = 320, .resol_y = 240, .headless = true, .title = "Readback state machine test"};
     auto cmc = MainClass::GetInstance();
     cmc->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_ERROR);
     auto rsys = cmc->GetRenderSystem();
@@ -117,6 +119,7 @@ int main(int, char **) {
     }
 
     std::cout << "Readback state machine test PASSED: three submissions mapped, read and released "
-                 "the readback window in turn." << std::endl;
+                 "the readback window in turn."
+              << std::endl;
     return 0;
 }

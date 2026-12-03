@@ -177,12 +177,7 @@ namespace Engine::RenderSystemState {
             const float ortho_top = center_y + half_diameter;
 #endif
             glm::mat4 projection = glm::ortho(
-                center_x - half_diameter,
-                center_x + half_diameter,
-                ortho_bottom,
-                ortho_top,
-                ortho_near,
-                ortho_far
+                center_x - half_diameter, center_x + half_diameter, ortho_bottom, ortho_top, ortho_near, ortho_far
             );
             result.matrices[cascade] = projection * view;
             if (!IsFinite(result.matrices[cascade])) return result;

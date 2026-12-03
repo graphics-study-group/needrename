@@ -2,9 +2,9 @@
 #include "Rhi/Backend/Vulkan/VulkanStructs.h"
 #include <SDL3/SDL.h>
 #include <cassert>
-#include <stdexcept>
 #include <filesystem>
 #include <fstream>
+#include <stdexcept>
 
 #include "Asset/AssetManager/AssetManager.h"
 #include "Framework/MainClass.h"
@@ -78,9 +78,13 @@ int main() {
                     CLEAR_COLOR[0] / 255.0f, CLEAR_COLOR[1] / 255.0f, CLEAR_COLOR[2] / 255.0f, CLEAR_COLOR[3] / 255.0f
                 };
                 vk::ImageSubresourceRange range{vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
-                Rhi::ToVulkanCommandBuffer(cb.GetHandle()).clearColorImage(
-                    Engine::Rhi::ToVulkanImage(rt->GetImage()), vk::ImageLayout::eTransferDstOptimal, clear_color, range
-                );
+                Rhi::ToVulkanCommandBuffer(cb.GetHandle())
+                    .clearColorImage(
+                        Engine::Rhi::ToVulkanImage(rt->GetImage()),
+                        vk::ImageLayout::eTransferDstOptimal,
+                        clear_color,
+                        range
+                    );
             })
             .Get()
     );
@@ -104,9 +108,13 @@ int main() {
                         rt->GetTextureDescription().depth
                     }
                 }};
-                Rhi::ToVulkanCommandBuffer(cb.GetHandle()).copyImageToBuffer(
-                    Engine::Rhi::ToVulkanImage(rt->GetImage()), vk::ImageLayout::eTransferSrcOptimal, Rhi::ToVulkanBuffer(readback_raw->GetBuffer()), image_copies
-                );
+                Rhi::ToVulkanCommandBuffer(cb.GetHandle())
+                    .copyImageToBuffer(
+                        Engine::Rhi::ToVulkanImage(rt->GetImage()),
+                        vk::ImageLayout::eTransferSrcOptimal,
+                        Rhi::ToVulkanBuffer(readback_raw->GetBuffer()),
+                        image_copies
+                    );
             })
             .Get()
     );
@@ -169,8 +177,8 @@ int main() {
 
             if (!mark_refused || !dispatch_refused || !draw_refused) {
                 std::cerr << "Headless offscreen test FAILED: a call was accepted in the wrong scope. "
-                          << "mark=" << mark_refused << " dispatch=" << dispatch_refused
-                          << " draw=" << draw_refused << std::endl;
+                          << "mark=" << mark_refused << " dispatch=" << dispatch_refused << " draw=" << draw_refused
+                          << std::endl;
                 return 1;
             }
         }
@@ -205,9 +213,3 @@ int main() {
     std::cout << "Headless offscreen test PASSED." << std::endl;
     return 0;
 }
-
-
-
-
-
-

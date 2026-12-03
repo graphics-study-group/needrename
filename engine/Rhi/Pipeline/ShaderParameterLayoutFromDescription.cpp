@@ -22,9 +22,7 @@ namespace Engine::Rhi {
         DescriptionLayoutStorage description_layout_storage;
     } // namespace
 
-    SPLayout SPLayout::FromDescription(
-        const ShaderInterfaceDescription &description, bool filter_out_low_descriptors
-    ) {
+    SPLayout SPLayout::FromDescription(const ShaderInterfaceDescription &description, bool filter_out_low_descriptors) {
         SPLayout layout{};
         layout.push_constant_size = description.has_constant_block ? description.constant_block.size : 0;
 

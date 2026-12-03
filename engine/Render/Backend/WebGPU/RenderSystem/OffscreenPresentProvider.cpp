@@ -19,8 +19,7 @@ namespace Engine::RenderSystemState {
         Rhi::Extent2D extent,
         Rhi::ImageFormat color_format,
         uint32_t image_count
-    ) :
-        pimpl(std::make_unique<impl>()) {
+    ) : pimpl(std::make_unique<impl>()) {
         // The device and the allocator are not needed: the presentation target is a render
         // target the caller owns. Kept in the signature because the surface provider that
         // follows will need both.

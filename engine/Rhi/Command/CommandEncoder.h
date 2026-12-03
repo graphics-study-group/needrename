@@ -275,9 +275,7 @@ namespace Engine::Rhi {
          * @param extent The region to copy, from the image origin.
          * @param aspect Which aspect of the image to read.
          */
-        void CopyImageToBuffer(
-            ImageHandle image, BufferHandle destination, const Extent3D &extent, ImageAspect aspect
-        );
+        void CopyImageToBuffer(ImageHandle image, BufferHandle destination, const Extent3D &extent, ImageAspect aspect);
 
         /**
          * @brief Bind one descriptor set for compute work.
@@ -335,13 +333,3 @@ namespace Engine::Rhi {
 } // namespace Engine::Rhi
 
 #endif // ENGINE_RHI_COMMANDENCODER_INCLUDED
-
-
-
-
-
-
-
-
-
-

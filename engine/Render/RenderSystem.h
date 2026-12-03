@@ -9,7 +9,6 @@
 #include "Rhi/Device/MemoryAccessTypes.h"
 #include "Rhi/RhiTypes.h"
 
-
 // Suppress warning from std::enable_shared_from_this
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wnon-virtual-dtor"
@@ -140,7 +139,6 @@ namespace Engine {
         void UploadFrameData();
 
     public:
-
         /**
          * @brief Complete the rendering of the current frame.
          *
@@ -199,7 +197,3 @@ namespace Engine {
 #pragma GCC diagnostic pop
 
 #endif // RENDER_RENDERSYSTEM
-
-
-
-

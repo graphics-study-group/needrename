@@ -1,7 +1,7 @@
-#include "Rhi/Backend/Vulkan/VulkanHandles.h"
-#include "Rhi/Backend/Vulkan/VulkanStructs.h"
 #include "Framework/MainClass.h"
 #include "Render/FullRenderSystem.h"
+#include "Rhi/Backend/Vulkan/VulkanHandles.h"
+#include "Rhi/Backend/Vulkan/VulkanStructs.h"
 
 #include <Physics/gpu_algorithm/RadixSort.h>
 
@@ -106,9 +106,10 @@ namespace {
         };
 
         const auto &queues = rsys.GetDeviceInterface().GetQueueInfo();
-        auto cb = ToVulkanDevice(rsys.GetDeviceInterface().GetDevice()).allocateCommandBuffers(
-            vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
-        )[0];
+        auto cb = ToVulkanDevice(rsys.GetDeviceInterface().GetDevice())
+                      .allocateCommandBuffers(
+                          vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
+                      )[0];
         Rhi::CommandEncoder record_encoder{Rhi::FromVulkan(cb)};
         cb.begin(vk::CommandBufferBeginInfo{});
         sorter.Record(record_encoder, buffers, capacity, max_key_value);
@@ -336,9 +337,10 @@ int main() {
         };
 
         const auto &queues = rsys->GetDeviceInterface().GetQueueInfo();
-        auto cb = ToVulkanDevice(rsys->GetDeviceInterface().GetDevice()).allocateCommandBuffers(
-            vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
-        )[0];
+        auto cb = ToVulkanDevice(rsys->GetDeviceInterface().GetDevice())
+                      .allocateCommandBuffers(
+                          vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
+                      )[0];
         Rhi::CommandEncoder record_encoder{Rhi::FromVulkan(cb)};
         bool threw = false;
         cb.begin(vk::CommandBufferBeginInfo{});
@@ -372,9 +374,10 @@ int main() {
         count_buf->Flush();
 
         const auto &queues = rsys->GetDeviceInterface().GetQueueInfo();
-        auto cb = ToVulkanDevice(rsys->GetDeviceInterface().GetDevice()).allocateCommandBuffers(
-            vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
-        )[0];
+        auto cb = ToVulkanDevice(rsys->GetDeviceInterface().GetDevice())
+                      .allocateCommandBuffers(
+                          vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
+                      )[0];
         Rhi::CommandEncoder record_encoder{Rhi::FromVulkan(cb)};
         cb.begin(vk::CommandBufferBeginInfo{});
 
@@ -449,5 +452,3 @@ int main() {
     std::cerr << "gpu_radix_multiblock_test FAILED (" << g_failures << " failures)." << std::endl;
     return 1;
 }
-
-

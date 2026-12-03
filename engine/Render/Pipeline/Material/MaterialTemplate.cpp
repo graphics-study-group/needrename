@@ -8,8 +8,8 @@
 #include "Render/Pipeline/PipelineUtils.hpp"
 #include "Render/RenderSystem.h"
 #include "Render/RenderSystem/CameraManager.h"
-#include "Rhi/Pipeline/ShaderParameterLayout.h"
 #include "Rhi/Pipeline/Pipeline.h"
+#include "Rhi/Pipeline/ShaderParameterLayout.h"
 
 #include <SDL3/SDL.h>
 #include <fstream>
@@ -137,8 +137,7 @@ namespace Engine {
                 );
                 pipeline_description.color_blends.resize(pipeline_description.color_formats.size());
             } else if (pipeline_description.color_formats.size() > pipeline_description.color_blends.size()) {
-                for (size_t i = pipeline_description.color_blends.size();
-                     i < pipeline_description.color_formats.size();
+                for (size_t i = pipeline_description.color_blends.size(); i < pipeline_description.color_formats.size();
                      i++) {
                     // A target the material says nothing about is written
                     // unblended; writing no channel would leave the clear colour
@@ -200,7 +199,6 @@ namespace Engine {
         return pimpl->pipeline_layout;
     }
 
-
     Rhi::DescriptorSetLayoutRef MaterialTemplate::GetDescriptorSetLayoutRef() const noexcept {
         return pimpl->desc_set_layout;
     }
@@ -212,13 +210,3 @@ namespace Engine {
         return pimpl->m_has_material_data;
     }
 } // namespace Engine
-
-
-
-
-
-
-
-
-
-

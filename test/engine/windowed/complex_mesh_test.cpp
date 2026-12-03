@@ -1,10 +1,10 @@
 #include <Core/FileSystem/DataRoot.h>
 #include <SDL3/SDL.h>
 #include <cassert>
-#include <iostream>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <numbers>
 #include <stb_image.h>
 
@@ -171,9 +171,7 @@ int main(int argc, char **argv) {
 
     // Read the composed frame back so the test can assert that the mesh drew.
     auto readback_buffer = Rhi::DeviceBuffer::CreateUnique(
-        rsys->GetAllocatorState(),
-        Rhi::BufferType{Rhi::BufferTypeBits::ReadbackFromDevice},
-        1280u * 720u * 4u
+        rsys->GetAllocatorState(), Rhi::BufferType{Rhi::BufferTypeBits::ReadbackFromDevice}, 1280u * 720u * 4u
     );
 
     rgb.AddPass(
@@ -203,9 +201,7 @@ int main(int argc, char **argv) {
                 .AppendColorAttachment(
                     {ca, {}, AttachmentUtils::LoadOperation::Load, AttachmentUtils::StoreOperation::Store}
                 )
-                .SetPassFunction([gsys](CommandBuffer &cb, const RenderGraph &) {
-                    gsys->DrawGUI(cb.GetEncoder());
-                })
+                .SetPassFunction([gsys](CommandBuffer &cb, const RenderGraph &) { gsys->DrawGUI(cb.GetEncoder()); })
                 .WrapRenderPass()
                 .Get()
         );
@@ -323,7 +319,3 @@ int main(int argc, char **argv) {
     SDL_LogVerbose(SDL_LOG_CATEGORY_APPLICATION, "Unloading Main-class");
     return 0;
 }
-
-
-
-

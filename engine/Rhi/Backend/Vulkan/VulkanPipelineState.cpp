@@ -164,9 +164,8 @@ namespace Engine::Rhi {
         // Triangle lists with a dynamic viewport and scissor are what every
         // pipeline in this engine uses; the description does not state them
         // because nothing would ever set them differently.
-        m_input_assembly = vk::PipelineInputAssemblyStateCreateInfo{
-            {}, vk::PrimitiveTopology::eTriangleList, vk::False
-        };
+        m_input_assembly =
+            vk::PipelineInputAssemblyStateCreateInfo{{}, vk::PrimitiveTopology::eTriangleList, vk::False};
 
         const RasterizationState &raster = description.rasterization;
         m_rasterization.polygonMode = ToVkPolygonMode(raster.fill);
@@ -223,7 +222,8 @@ namespace Engine::Rhi {
                 ToVkColorComponentMask(blend.write_mask)
             };
         }
-        m_color_blend = vk::PipelineColorBlendStateCreateInfo{{}, vk::False, vk::LogicOp::eCopy, m_blend_attachments, {}};
+        m_color_blend =
+            vk::PipelineColorBlendStateCreateInfo{{}, vk::False, vk::LogicOp::eCopy, m_blend_attachments, {}};
 
         m_color_formats.reserve(description.color_formats.size());
         for (const ImageFormat format : description.color_formats) {
@@ -235,9 +235,3 @@ namespace Engine::Rhi {
         m_rendering.stencilAttachmentFormat = vk::Format::eUndefined;
     }
 } // namespace Engine::Rhi
-
-
-
-
-
-

@@ -413,8 +413,3 @@ namespace Engine::PipelineUtils {
 } // namespace Engine::PipelineUtils
 
 #endif // RENDER_PIPELINE_PIPELINEUTILS
-
-
-
-
-

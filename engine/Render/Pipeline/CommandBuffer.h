@@ -377,8 +377,8 @@ namespace Engine {
         }
 
     private:
-        RenderSystem &m_system;          ///< Service locator for all rendering subsystems.
-        Rhi::CommandBufferHandle cb;    ///< The seam handle; a backend converts it to its own object.
+        RenderSystem &m_system;      ///< Service locator for all rendering subsystems.
+        Rhi::CommandBufferHandle cb; ///< The seam handle; a backend converts it to its own object.
         /// @brief Encoder over `cb`, for recording that uses the seam.
         /// @brief Encoder this buffer records through, owned by whoever opened the
         /// recording. Two encoders over one command buffer would disagree about the
@@ -393,10 +393,3 @@ namespace Engine {
 } // namespace Engine
 
 #endif // PIPELINE_COMMANDBUFFER_COMMANDBUFFER_INCLUDED
-
-
-
-
-
-
-

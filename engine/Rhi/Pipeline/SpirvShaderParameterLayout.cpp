@@ -1,8 +1,8 @@
 #include "Rhi/Pipeline/ShaderParameterLayout.h"
 
 #include "Rhi/Buffer/StructuredBuffer.h"
-#include "Rhi/Texture/ImageUtils.h"
 #include "Rhi/Buffer/StructuredBufferPlacer.h"
+#include "Rhi/Texture/ImageUtils.h"
 
 // CMake is messing with the SPIRV-Cross in Vulkan SDK
 #if defined(__GNUC__) || defined(__clang__)
@@ -57,8 +57,7 @@ namespace {
             // members the engine never writes (nested structs and arrays in the scene block,
             // for instance), and refusing to reflect the module at all would make the bake of
             // a shader depend on which other shaders happen to share its include tree.
-            if (member_type.basetype == spirv_cross::SPIRType::Struct
-                || !member_type.array.empty()) {
+            if (member_type.basetype == spirv_cross::SPIRType::Struct || !member_type.array.empty()) {
                 SDL_LogWarn(
                     SDL_LOG_CATEGORY_RENDER,
                     "SPLayout: member '%s' of the block '%s' is a %s, which the CPU-side placer does "
@@ -212,10 +211,6 @@ namespace {
  */
 namespace Engine::Rhi {
 
-
-
-
-
     SPLayout Engine::Rhi::SPLayout::Reflect(const std::vector<uint32_t> &spirv_code, bool filter_out_low_descriptors) {
         SPLayout layout{};
         spirv_cross::Compiler compiler(spirv_code);
@@ -315,9 +310,8 @@ namespace Engine::Rhi {
             buffer_interface_ptr->layout_binding = compiler.get_decoration(ssbo.id, spv::DecorationBinding);
             // `readonly buffer` arrives as `NonWritable` on the variable, and the layout has to
             // declare the same access the shader does.
-            buffer_interface_ptr->read_only =
-                compiler.has_decoration(ssbo.id, spv::DecorationNonWritable)
-                && !compiler.has_decoration(ssbo.id, spv::DecorationNonReadable);
+            buffer_interface_ptr->read_only = compiler.has_decoration(ssbo.id, spv::DecorationNonWritable)
+                                              && !compiler.has_decoration(ssbo.id, spv::DecorationNonReadable);
 
             if (layout.interface_name_mapping.contains(ssbo.name)) {
                 SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Duplicated resource name: %s", ssbo.name.c_str());

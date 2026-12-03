@@ -1,6 +1,5 @@
 #include "PhysicsSystem.h"
 
-
 #include <SDL3/SDL.h>
 
 #include "PhysicsScene.h"
@@ -129,4 +128,3 @@ namespace Engine {
     }
 
 } // namespace Engine
-

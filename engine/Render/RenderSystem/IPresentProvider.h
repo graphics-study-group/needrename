@@ -4,7 +4,6 @@
 #include "Render/render_export.h"
 #include "Rhi/Device/MemoryAccessTypes.h"
 
-
 #include <cstdint>
 
 namespace Engine {
@@ -156,5 +155,3 @@ namespace Engine {
 } // namespace Engine
 
 #endif // RENDER_RENDERSYSTEM_IPRESENTPROVIDER_INCLUDED
-
-

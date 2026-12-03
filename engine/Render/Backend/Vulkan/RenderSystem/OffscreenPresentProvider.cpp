@@ -1,11 +1,11 @@
 #include "OffscreenPresentProvider.h"
 #if defined(ENGINE_RHI_BACKEND_VULKAN)
 #include "Rhi/Backend/Vulkan/VulkanHandles.h"
-#include "Rhi/Backend/Vulkan/VulkanStructs.h"
 #include "Rhi/Backend/Vulkan/VulkanImageUtils.h"
+#include "Rhi/Backend/Vulkan/VulkanStructs.h"
 
-#include "Rhi/Backend/Vulkan/MemoryAccessHelper.hpp"
 #include "Render/Resource/RenderTargetTexture.h"
+#include "Rhi/Backend/Vulkan/MemoryAccessHelper.hpp"
 #include "Rhi/Buffer/DeviceBuffer.h"
 #include "Rhi/Device/AllocatorState.h"
 #include "Rhi/Device/DeviceInterface.h"
@@ -58,7 +58,12 @@ namespace Engine::RenderSystemState {
                 vk::Offset3D{0, 0, 0},
                 vk::Extent3D{desc.width, desc.height, desc.depth}
             };
-            cb.copyImageToBuffer(Engine::Rhi::ToVulkanImage(image.GetImage()), vk::ImageLayout::eTransferSrcOptimal, Rhi::ToVulkanBuffer(dst.GetBuffer()), region);
+            cb.copyImageToBuffer(
+                Engine::Rhi::ToVulkanImage(image.GetImage()),
+                vk::ImageLayout::eTransferSrcOptimal,
+                Rhi::ToVulkanBuffer(dst.GetBuffer()),
+                region
+            );
 
             vk::ImageMemoryBarrier2 post_barrier{
                 vk::PipelineStageFlagBits2::eAllTransfer,
@@ -188,16 +193,5 @@ namespace Engine::RenderSystemState {
         pimpl->m_extent = new_extent;
     }
 } // namespace Engine::RenderSystemState
-
-
-
-
-
-
-
-
-
-
-
 
 #endif

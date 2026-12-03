@@ -1,8 +1,8 @@
 #include "Rhi/Command/CommandEncoder.h"
 
 #include "Rhi/Backend/Vulkan/MemoryAccessHelper.hpp"
-#include "Rhi/Backend/Vulkan/VulkanImageUtils.h"
 #include "Rhi/Backend/Vulkan/VulkanHandles.h"
+#include "Rhi/Backend/Vulkan/VulkanImageUtils.h"
 
 #include <stdexcept>
 #include <vulkan/vulkan.hpp>
@@ -23,7 +23,7 @@ namespace Engine::Rhi {
 
         vk::AttachmentStoreOp ToVkStoreOperation(StoreOperation operation) {
             return operation == StoreOperation::Store ? vk::AttachmentStoreOp::eStore
-                                                       : vk::AttachmentStoreOp::eDontCare;
+                                                      : vk::AttachmentStoreOp::eDontCare;
         }
 
         /// @brief The stage a transition executes in, from the work and the access.
@@ -62,11 +62,13 @@ namespace Engine::Rhi {
                 }
                 if (access_flags == vk::AccessFlagBits2::eColorAttachmentRead
                     || access_flags == vk::AccessFlagBits2::eColorAttachmentWrite
-                    || access_flags == (vk::AccessFlagBits2::eColorAttachmentRead | vk::AccessFlagBits2::eColorAttachmentWrite)
+                    || access_flags
+                           == (vk::AccessFlagBits2::eColorAttachmentRead | vk::AccessFlagBits2::eColorAttachmentWrite)
                     || access_flags == vk::AccessFlagBits2::eDepthStencilAttachmentRead
                     || access_flags == vk::AccessFlagBits2::eDepthStencilAttachmentWrite
-                    || access_flags == (vk::AccessFlagBits2::eDepthStencilAttachmentRead
-                                        | vk::AccessFlagBits2::eDepthStencilAttachmentWrite)) {
+                    || access_flags
+                           == (vk::AccessFlagBits2::eDepthStencilAttachmentRead
+                               | vk::AccessFlagBits2::eDepthStencilAttachmentWrite)) {
                     return vk::PipelineStageFlagBits2::eAllGraphics;
                 }
                 return vk::PipelineStageFlagBits2::eAllCommands;
@@ -125,9 +127,7 @@ namespace Engine::Rhi {
 
     void CommandEncoder::Barrier(std::span<const ImageBarrier> barriers) {
         if (pimpl->in_render_pass) {
-            throw std::logic_error(
-                "Barrier(image) inside a render pass: transition before the pass instead"
-            );
+            throw std::logic_error("Barrier(image) inside a render pass: transition before the pass instead");
         }
         std::vector<vk::ImageMemoryBarrier2> image_barriers;
         image_barriers.reserve(barriers.size());
@@ -170,12 +170,8 @@ namespace Engine::Rhi {
                 description.destination_layer,
                 description.destination_layer_count
             },
-            {vk::Offset3D{
-                 description.destination_min.x, description.destination_min.y, description.destination_min.z
-             },
-             vk::Offset3D{
-                 description.destination_max.x, description.destination_max.y, description.destination_max.z
-             }},
+            {vk::Offset3D{description.destination_min.x, description.destination_min.y, description.destination_min.z},
+             vk::Offset3D{description.destination_max.x, description.destination_max.y, description.destination_max.z}},
         };
         const vk::BlitImageInfo2 info{
             ToVulkanImage(description.source),
@@ -214,7 +210,9 @@ namespace Engine::Rhi {
         }
 
         const vk::Rect2D area{
-            vk::Offset2D{static_cast<int32_t>(description.area.offset.x), static_cast<int32_t>(description.area.offset.y)},
+            vk::Offset2D{
+                static_cast<int32_t>(description.area.offset.x), static_cast<int32_t>(description.area.offset.y)
+            },
             vk::Extent2D{description.area.extent.width, description.area.extent.height}
         };
 
@@ -277,9 +275,7 @@ namespace Engine::Rhi {
         );
     }
 
-    void CommandEncoder::BindVertexBuffers(
-        std::span<const BufferHandle> buffers, std::span<const uint64_t> offsets
-    ) {
+    void CommandEncoder::BindVertexBuffers(std::span<const BufferHandle> buffers, std::span<const uint64_t> offsets) {
         std::vector<vk::Buffer> vk_buffers;
         vk_buffers.reserve(buffers.size());
         for (const BufferHandle buffer : buffers) {
@@ -314,9 +310,7 @@ namespace Engine::Rhi {
         if (!pimpl->in_render_pass) {
             throw std::logic_error("Draw outside a render pass: open one with BeginRenderPass first");
         }
-        pimpl->command_buffer.drawIndexed(
-            index_count, instance_count, first_index, vertex_offset, first_instance
-        );
+        pimpl->command_buffer.drawIndexed(index_count, instance_count, first_index, vertex_offset, first_instance);
     }
 
     void CommandEncoder::Draw(
@@ -418,16 +412,3 @@ namespace Engine::Rhi {
         return FromVulkan(pimpl->command_buffer);
     }
 } // namespace Engine::Rhi
-
-
-
-
-
-
-
-
-
-
-
-
-

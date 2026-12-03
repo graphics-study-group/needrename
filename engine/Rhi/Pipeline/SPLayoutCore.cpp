@@ -135,9 +135,9 @@ namespace Engine::Rhi {
         }
 
         std::sort(
-            bindings.begin(),
-            bindings.end(),
-            [](const DescriptorBinding &lhs, const DescriptorBinding &rhs) -> bool { return lhs.binding < rhs.binding; }
+            bindings.begin(), bindings.end(), [](const DescriptorBinding &lhs, const DescriptorBinding &rhs) -> bool {
+                return lhs.binding < rhs.binding;
+            }
         );
         return bindings;
     }

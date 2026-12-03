@@ -188,4 +188,3 @@ namespace Engine::Rhi {
 } // namespace Engine::Rhi
 
 #endif // ENGINE_RHI_SUBMISSIONHELPER_INCLUDED
-

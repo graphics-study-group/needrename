@@ -17,7 +17,10 @@ namespace Engine {
     using RenderSystemState::SceneDataManager;
 
     std::vector<RGTextureHandle> AddShadowCascadePasses(
-        RenderGraphBuilder &builder, RenderSystem &system, RGBufferHandle model_matrices, bool add_passes,
+        RenderGraphBuilder &builder,
+        RenderSystem &system,
+        RGBufferHandle model_matrices,
+        bool add_passes,
         bool add_draws
     ) {
         auto &scene_data = system.GetSceneDataManager();
@@ -142,5 +145,3 @@ namespace Engine {
         return shadow_ids;
     }
 } // namespace Engine
-
-

@@ -199,4 +199,3 @@ namespace Engine {
 } // namespace Engine
 
 #endif // PIPELINE_RENDERGRAPH2_RENDERGRAPHPASS_INCLUDED
-

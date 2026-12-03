@@ -6,8 +6,8 @@
 #include "Rhi/Pipeline/ShaderInterfaceDescription.h"
 
 #include <cstdint>
-#include <span>
 #include <memory>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -220,13 +220,3 @@ namespace Engine::Rhi {
 } // namespace Engine::Rhi
 
 #endif // ENGINE_RHI_DEVICECONTEXT_INCLUDED
-
-
-
-
-
-
-
-
-
-

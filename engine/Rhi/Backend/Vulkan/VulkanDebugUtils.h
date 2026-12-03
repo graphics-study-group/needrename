@@ -65,4 +65,3 @@ void DEBUG_SET_NAME_TEMPLATE_IMPL(vk::Device device, T handle, const char *name)
 }
 
 #endif // ENGINE_RHI_VULKANDEBUGUTILS_INCLUDED
-

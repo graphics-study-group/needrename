@@ -21,13 +21,13 @@
 #include "Rhi/Device/MemoryTypes.h"
 #include "Rhi/Submission/EpochTracker.h"
 
+#include <Rhi/Backend/Vulkan/VulkanHandles.h>
 #include <SDL3/SDL.h>
 #include <cstdint>
 #include <iostream>
 #include <string>
 #include <vk_mem_alloc.h>
 #include <vulkan/vulkan.hpp>
-#include <Rhi/Backend/Vulkan/VulkanHandles.h>
 
 using namespace Engine;
 using namespace Engine::Rhi;
@@ -126,12 +126,17 @@ int main() {
         const size_t size_before = buffer->GetSize();
         const vk::Buffer handle_after = Rhi::ToVulkanBuffer(buffer->GetBuffer());
         buffer->EnsureCapacity(allocator, 512);
-        CHECK(Rhi::ToVulkanBuffer(buffer->GetBuffer()) == handle_after && "a within-capacity request must not change the handle");
+        CHECK(
+            Rhi::ToVulkanBuffer(buffer->GetBuffer()) == handle_after
+            && "a within-capacity request must not change the handle"
+        );
         CHECK(buffer->GetSize() == size_before && "a within-capacity request must not change the size");
         CHECK(tracker.GetParkedResourceCount() == 1u && "a within-capacity request must not reallocate");
         CHECK(LiveAllocationCount(allocator) == 2u);
         buffer->EnsureCapacity(allocator, size_before);
-        CHECK(Rhi::ToVulkanBuffer(buffer->GetBuffer()) == handle_after && "a request exactly at capacity is a no-op too");
+        CHECK(
+            Rhi::ToVulkanBuffer(buffer->GetBuffer()) == handle_after && "a request exactly at capacity is a no-op too"
+        );
 
         // A request above capacity grows in place.
         buffer->EnsureCapacity(allocator, 4096);
@@ -258,10 +263,3 @@ int main() {
     std::cout << "Rhi::BufferReallocation test PASSED." << std::endl;
     return 0;
 }
-
-
-
-
-
-
-

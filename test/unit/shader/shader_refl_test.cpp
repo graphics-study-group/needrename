@@ -79,14 +79,13 @@ inline void PrintLayout(const Engine::Rhi::SPLayout &layout) {
 }
 
 inline void PrintDescriptorSetLayoutBindings(
-        const std::unordered_map<uint32_t, Engine::Rhi::DescriptorSetLayout> &sets
+    const std::unordered_map<uint32_t, Engine::Rhi::DescriptorSetLayout> &sets
 ) {
     for (const auto &kv : sets) {
         std::cout << "Set: " << kv.first << std::endl;
         for (const auto &bd : kv.second) {
-            std::cout << std::format(
-                    "\tBinding {}: {} {}(s)", bd.binding, bd.count, static_cast<uint32_t>(bd.type)
-            ) << std::endl;
+            std::cout << std::format("\tBinding {}: {} {}(s)", bd.binding, bd.count, static_cast<uint32_t>(bd.type))
+                      << std::endl;
         }
     }
 }
@@ -113,9 +112,7 @@ int main(int argc, char *argv[]) {
     std::cout << " - Vertex Shader: " << std::endl;
     PrintLayout(layout1);
 
-    binary = GetSpirvBinaryFromGLSL(
-        shaders_dir / "lambertian_cook_torrance.frag.0.glsl", EShLangFragment
-    );
+    binary = GetSpirvBinaryFromGLSL(shaders_dir / "lambertian_cook_torrance.frag.0.glsl", EShLangFragment);
     auto layout = Engine::Rhi::SPLayout::Reflect(binary, true);
     std::cout << " - Fragment Shader: " << std::endl;
     PrintLayout(layout);
@@ -223,4 +220,3 @@ void main() { out_buf.v[0] = 1u; }
     glslang::FinalizeProcess();
     return 0;
 }
-

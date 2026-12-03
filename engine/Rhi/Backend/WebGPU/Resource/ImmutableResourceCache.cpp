@@ -152,14 +152,13 @@ namespace Engine::Rhi {
         sampler_desc.magFilter = ToWgpuFilterMode(desc.max_filter);
         sampler_desc.minFilter = ToWgpuFilterMode(desc.min_filter);
         sampler_desc.mipmapFilter = desc.mipmap_filter == SamplerDesc::FilterMode::Linear
-                                       ? WGPUMipmapFilterMode_Linear
-                                       : WGPUMipmapFilterMode_Nearest;
+                                        ? WGPUMipmapFilterMode_Linear
+                                        : WGPUMipmapFilterMode_Nearest;
         sampler_desc.lodMinClamp = desc.min_lod;
         sampler_desc.lodMaxClamp = desc.max_lod;
         // The seam disables anisotropic filtering with a value below one; the standard
         // interface rejects zero and wants at least one, so a disabled clamp becomes one.
-        sampler_desc.maxAnisotropy =
-            desc.max_anisotropy < 1.0f ? 1 : static_cast<uint16_t>(desc.max_anisotropy);
+        sampler_desc.maxAnisotropy = desc.max_anisotropy < 1.0f ? 1 : static_cast<uint16_t>(desc.max_anisotropy);
         // A comparator sampler is what a shadow lookup binds; `Never` is the seam's "not a
         // comparator" and becomes the undefined function, which is a plain filtering sampler.
         sampler_desc.compare = ToWgpuCompare(desc.comparator);
@@ -294,8 +293,8 @@ namespace Engine::Rhi {
                 // A storage buffer the shader declares `readonly` needs the read-only binding
                 // type, and one it writes needs the writable one: the declaration decides, and
                 // the wrong one is a pipeline that does not build.
-                entry.buffer.type = binding.storage_read_only ? WGPUBufferBindingType_ReadOnlyStorage
-                                                             : WGPUBufferBindingType_Storage;
+                entry.buffer.type =
+                    binding.storage_read_only ? WGPUBufferBindingType_ReadOnlyStorage : WGPUBufferBindingType_Storage;
                 if (!binding.storage_read_only) {
                     // A *written* storage buffer is not legal in the vertex stage of the standard
                     // interface without an optional feature, and a layout entry that claims vertex
@@ -316,13 +315,12 @@ namespace Engine::Rhi {
                 entry.texture.viewDimension = ToWgpuViewDimension(binding.view_dimension);
                 break;
             case DescriptorType::Sampler:
-                entry.sampler.type = binding.sample_type == TextureSampleType::Depth
-                                         ? WGPUSamplerBindingType_Comparison
-                                         : WGPUSamplerBindingType_Filtering;
+                entry.sampler.type = binding.sample_type == TextureSampleType::Depth ? WGPUSamplerBindingType_Comparison
+                                                                                     : WGPUSamplerBindingType_Filtering;
                 break;
             case DescriptorType::StorageImage:
-                entry.storageTexture.access = binding.storage_read_only ? WGPUStorageTextureAccess_ReadOnly
-                                                                        : WGPUStorageTextureAccess_WriteOnly;
+                entry.storageTexture.access =
+                    binding.storage_read_only ? WGPUStorageTextureAccess_ReadOnly : WGPUStorageTextureAccess_WriteOnly;
                 entry.storageTexture.format = ToWgpuTextureFormat(static_cast<ImageFormat>(binding.storage_format));
                 if (entry.storageTexture.format == WGPUTextureFormat_Undefined) {
                     // The shader declared no format the seam knows; the interface requires one, so

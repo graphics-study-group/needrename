@@ -4,8 +4,8 @@
 #include <chrono>
 #include <cstring>
 #include <fstream>
-#include <vector>
 #include <numbers>
+#include <vector>
 
 #include "Asset/AssetDatabase/FileSystemDatabase.h"
 #include "Asset/AssetManager/AssetManager.h"
@@ -314,17 +314,58 @@ int main(int argc, char **argv) {
         const uint32_t padding = (4u - (row_bytes % 4u)) % 4u;
         const uint32_t image_bytes = (row_bytes + padding) * 800u;
         const uint32_t file_size = 54u + image_bytes;
-        const auto byte_at = [](uint32_t value, int shift) {
-            return static_cast<uint8_t>((value >> shift) & 0xFFu);
-        };
+        const auto byte_at = [](uint32_t value, int shift) { return static_cast<uint8_t>((value >> shift) & 0xFFu); };
         const uint8_t header[54] = {
-            'B', 'M', byte_at(file_size, 0), byte_at(file_size, 8), byte_at(file_size, 16), byte_at(file_size, 24),
-            0, 0, 0, 0, 54, 0, 0, 0, 40, 0, 0, 0,
-            byte_at(800u, 0), byte_at(800u, 8), byte_at(800u, 16), byte_at(800u, 24),
-            byte_at(800u, 0), byte_at(800u, 8), byte_at(800u, 16), byte_at(800u, 24),
-            1, 0, 24, 0, 0, 0, 0, 0,
-            byte_at(image_bytes, 0), byte_at(image_bytes, 8), byte_at(image_bytes, 16), byte_at(image_bytes, 24),
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+            'B',
+            'M',
+            byte_at(file_size, 0),
+            byte_at(file_size, 8),
+            byte_at(file_size, 16),
+            byte_at(file_size, 24),
+            0,
+            0,
+            0,
+            0,
+            54,
+            0,
+            0,
+            0,
+            40,
+            0,
+            0,
+            0,
+            byte_at(800u, 0),
+            byte_at(800u, 8),
+            byte_at(800u, 16),
+            byte_at(800u, 24),
+            byte_at(800u, 0),
+            byte_at(800u, 8),
+            byte_at(800u, 16),
+            byte_at(800u, 24),
+            1,
+            0,
+            24,
+            0,
+            0,
+            0,
+            0,
+            0,
+            byte_at(image_bytes, 0),
+            byte_at(image_bytes, 8),
+            byte_at(image_bytes, 16),
+            byte_at(image_bytes, 24),
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
         };
         file.write(reinterpret_cast<const char *>(header), sizeof(header));
         for (uint32_t y = 0; y < 800u; y++) {
@@ -332,7 +373,8 @@ int main(int argc, char **argv) {
             for (uint32_t x = 0; x < 800u; x++) {
                 const size_t at = (static_cast<size_t>(source_row) * 800u + x) * 4u;
                 const char bgr[3] = {
-                    static_cast<char>(pixels[at + 2]), static_cast<char>(pixels[at + 1]),
+                    static_cast<char>(pixels[at + 2]),
+                    static_cast<char>(pixels[at + 1]),
                     static_cast<char>(pixels[at + 0])
                 };
                 file.write(bgr, 3);
@@ -357,7 +399,8 @@ int main(int argc, char **argv) {
     if (const char *golden_path = SDL_getenv("SKYBOX_GOLDEN"); golden_path != nullptr && golden_path[0] != '\0') {
         std::ifstream golden_file(golden_path, std::ios::binary);
         if (!golden_file.is_open()) {
-            std::cerr << "Skybox test FAILED: the golden frame '" << golden_path << "' could not be opened." << std::endl;
+            std::cerr << "Skybox test FAILED: the golden frame '" << golden_path << "' could not be opened."
+                      << std::endl;
             return 1;
         }
         std::vector<std::byte> golden{};
@@ -389,8 +432,8 @@ int main(int argc, char **argv) {
         if (differing != 0) {
             const size_t pixel = first_difference / 4u;
             std::cerr << "Skybox test FAILED: " << differing << " of " << frame_bytes
-                      << " bytes differ from the golden frame; the first is pixel ("
-                      << (pixel % 800u) << ", " << (pixel / 800u) << ")." << std::endl;
+                      << " bytes differ from the golden frame; the first is pixel (" << (pixel % 800u) << ", "
+                      << (pixel / 800u) << ")." << std::endl;
             return 1;
         }
         std::cout << "Skybox frame matches the golden frame byte for byte." << std::endl;
@@ -399,6 +442,3 @@ int main(int argc, char **argv) {
     std::cout << "Skybox test PASSED: " << non_black << " of 640000 pixels are not black." << std::endl;
     return 0;
 }
-
-
-

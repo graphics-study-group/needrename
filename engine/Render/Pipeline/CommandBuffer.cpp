@@ -18,10 +18,7 @@
 namespace Engine {
 
     CommandBuffer::CommandBuffer(RenderSystem &system, Rhi::CommandEncoder &encoder, uint32_t frame_in_flight) :
-        m_system(system),
-        cb(encoder.GetHandle()),
-        m_encoder(&encoder),
-        m_inflight_frame_index(frame_in_flight) {
+        m_system(system), cb(encoder.GetHandle()), m_encoder(&encoder), m_inflight_frame_index(frame_in_flight) {
     }
 
     // ── Transfer ────────────────────────────────────────────────────────────
@@ -214,11 +211,15 @@ namespace Engine {
     // ── Scene / Camera / Material ───────────────────────────────────────────
 
     void CommandBuffer::BindSceneResources(const RenderSystemState::SceneDataManager &sdm) {
-        m_encoder->BindGraphicsDescriptorSet(0, sdm.GetLightDescriptorSet(m_inflight_frame_index), sdm.GetCommonPipelineLayout());
+        m_encoder->BindGraphicsDescriptorSet(
+            0, sdm.GetLightDescriptorSet(m_inflight_frame_index), sdm.GetCommonPipelineLayout()
+        );
     }
 
     void CommandBuffer::BindCameraResources(const RenderSystemState::CameraManager &cm) {
-        m_encoder->BindGraphicsDescriptorSet(1, cm.GetDescriptorSet(m_inflight_frame_index), cm.GetCommonPipelineLayout());
+        m_encoder->BindGraphicsDescriptorSet(
+            1, cm.GetDescriptorSet(m_inflight_frame_index), cm.GetCommonPipelineLayout()
+        );
     }
 
     void CommandBuffer::BindMaterial(MaterialInstance &material, MaterialTemplate &tpl) {
@@ -311,7 +312,9 @@ namespace Engine {
 
     void CommandBuffer::DrawRenderers(const std::string &tag, const RendererList &renderers) {
         this->DrawRenderers(
-            tag, renderers, m_system.GetCameraManager().GetActiveCameraIndex(),
+            tag,
+            renderers,
+            m_system.GetCameraManager().GetActiveCameraIndex(),
             m_system.GetPresentProvider().GetExtent()
         );
     }
@@ -357,25 +360,3 @@ namespace Engine {
     }
 
 } // namespace Engine
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

@@ -1,14 +1,14 @@
 #include "Rhi/Submission/SubmissionHelper.h"
 #include "Rhi/Backend/Vulkan/VulkanHandles.h"
 
+#include "Rhi/Backend/Vulkan/VulkanDebugUtils.h"
+#include "Rhi/Backend/Vulkan/VulkanImageUtils.h"
+#include "Rhi/Backend/Vulkan/VulkanStructs.h"
 #include "Rhi/Buffer/DeviceBuffer.h"
 #include "Rhi/Device/AllocatorState.h"
-#include "Rhi/Backend/Vulkan/VulkanDebugUtils.h"
 #include "Rhi/Device/DeviceInterface.h"
 #include "Rhi/Device/MemoryAllocation.h"
-#include "Rhi/Backend/Vulkan/VulkanStructs.h"
 #include "Rhi/Submission/EpochTracker.h"
-#include "Rhi/Backend/Vulkan/VulkanImageUtils.h"
 #include "Rhi/Texture/Texture.h"
 #include <SDL3/SDL.h>
 #include <stdexcept>
@@ -237,9 +237,9 @@ namespace Engine::Rhi {
             return;
         }
         try {
-            const vk::Result wait_result = ToVulkanDevice(m_device_interface.GetDevice()).waitForFences(
-                {pimpl->m_completion_fence.get()}, true, std::numeric_limits<uint64_t>::max()
-            );
+            const vk::Result wait_result =
+                ToVulkanDevice(m_device_interface.GetDevice())
+                    .waitForFences({pimpl->m_completion_fence.get()}, true, std::numeric_limits<uint64_t>::max());
             if (wait_result != vk::Result::eSuccess) {
                 SDL_LogWarn(
                     SDL_LOG_CATEGORY_RENDER,
@@ -357,7 +357,10 @@ namespace Engine::Rhi {
                 }
             };
             cb.copyBufferToImage(
-                ToVulkanBuffer(pbuf->GetBuffer()), ToVulkanImage(texture.GetImage()), vk::ImageLayout::eTransferDstOptimal, {copy}
+                ToVulkanBuffer(pbuf->GetBuffer()),
+                ToVulkanImage(texture.GetImage()),
+                vk::ImageLayout::eTransferDstOptimal,
+                {copy}
             );
 
             // Transfer image for sampling
@@ -381,7 +384,9 @@ namespace Engine::Rhi {
         auto enqueued = [&texture, color](vk::CommandBuffer cb) {
             // Transit layout to TransferDstOptimal
             std::array<vk::ImageMemoryBarrier2, 1> barriers = {GetTextureBarrier(
-                TextureTransferType::TextureClearBefore, ToVulkanImage(texture.GetImage()), vk::ImageAspectFlagBits::eColor
+                TextureTransferType::TextureClearBefore,
+                ToVulkanImage(texture.GetImage()),
+                vk::ImageAspectFlagBits::eColor
             )};
             vk::DependencyInfo dinfo{vk::DependencyFlags{}, {}, {}, barriers};
             cb.pipelineBarrier2(dinfo);
@@ -397,7 +402,9 @@ namespace Engine::Rhi {
 
             // Transfer image for sampling
             barriers[0] = GetTextureBarrier(
-                TextureTransferType::TextureClearAfter, ToVulkanImage(texture.GetImage()), vk::ImageAspectFlagBits::eColor
+                TextureTransferType::TextureClearAfter,
+                ToVulkanImage(texture.GetImage()),
+                vk::ImageAspectFlagBits::eColor
             );
             dinfo.setImageMemoryBarriers(barriers);
             cb.pipelineBarrier2(dinfo);
@@ -416,7 +423,9 @@ namespace Engine::Rhi {
         auto enqueued = [&texture, depth](vk::CommandBuffer cb) {
             // Transit layout to TransferDstOptimal
             std::array<vk::ImageMemoryBarrier2, 1> barriers = {GetTextureBarrier(
-                TextureTransferType::TextureClearBefore, ToVulkanImage(texture.GetImage()), vk::ImageAspectFlagBits::eDepth
+                TextureTransferType::TextureClearBefore,
+                ToVulkanImage(texture.GetImage()),
+                vk::ImageAspectFlagBits::eDepth
             )};
             vk::DependencyInfo dinfo{vk::DependencyFlags{}, {}, {}, barriers};
             cb.pipelineBarrier2(dinfo);
@@ -431,7 +440,9 @@ namespace Engine::Rhi {
 
             // Transfer image for sampling
             barriers[0] = GetTextureBarrier(
-                TextureTransferType::TextureClearAfter, ToVulkanImage(texture.GetImage()), vk::ImageAspectFlagBits::eDepth
+                TextureTransferType::TextureClearAfter,
+                ToVulkanImage(texture.GetImage()),
+                vk::ImageAspectFlagBits::eDepth
             );
             dinfo.setImageMemoryBarriers(barriers);
             cb.pipelineBarrier2(dinfo);
@@ -586,23 +597,3 @@ namespace Engine::Rhi {
     }
 
 } // namespace Engine::Rhi
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

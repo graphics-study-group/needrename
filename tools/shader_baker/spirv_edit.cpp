@@ -109,7 +109,9 @@ namespace Engine::ShaderBake {
         }
 
         /// @brief Whether a struct type already carries the `Block` decoration.
-        bool HasBlockDecoration(const std::vector<uint32_t> &spirv, const std::vector<Instruction> &instructions, uint32_t type_id) {
+        bool HasBlockDecoration(
+            const std::vector<uint32_t> &spirv, const std::vector<Instruction> &instructions, uint32_t type_id
+        ) {
             for (const Instruction &instruction : instructions) {
                 if (instruction.opcode != OpDecorate) {
                     continue;
@@ -221,7 +223,9 @@ namespace Engine::ShaderBake {
         if (insert_after < instructions.size()) {
             insert_word = instructions[insert_after].word_index;
         }
-        rewritten.insert(rewritten.begin() + static_cast<std::ptrdiff_t>(insert_word), decorations.begin(), decorations.end());
+        rewritten.insert(
+            rewritten.begin() + static_cast<std::ptrdiff_t>(insert_word), decorations.begin(), decorations.end()
+        );
         error.clear();
         return rewritten;
     }
@@ -246,9 +250,7 @@ namespace Engine::ShaderBake {
         for (const Instruction &instruction : instructions) {
             constexpr uint16_t op_variable = 59;
             if (instruction.opcode == op_variable && instruction.word_count >= 4) {
-                storage_class_of_variable.emplace(
-                    spirv[instruction.word_index + 2], spirv[instruction.word_index + 3]
-                );
+                storage_class_of_variable.emplace(spirv[instruction.word_index + 2], spirv[instruction.word_index + 3]);
             }
         }
         constexpr uint32_t k_uniform_constant_storage_class = 0;
@@ -265,8 +267,7 @@ namespace Engine::ShaderBake {
                 const size_t decoration_operand = is_variable_decoration ? 1 : 2;
                 if (spirv[instruction.word_index + 1 + decoration_operand] == DecorationNonReadable) {
                     if (is_variable_decoration) {
-                        const auto found =
-                            storage_class_of_variable.find(spirv[instruction.word_index + 1]);
+                        const auto found = storage_class_of_variable.find(spirv[instruction.word_index + 1]);
                         if (found != storage_class_of_variable.end()
                             && found->second == k_uniform_constant_storage_class) {
                             // A write-only image: keep the decoration.

@@ -1,10 +1,10 @@
 #include "Rhi/Device/AllocatorState.h"
 
 #include "Rhi/Backend/WebGPU/WgpuHandles.h"
-#include "Rhi/Texture/ImageUtils.h"
 #include "Rhi/Device/DeviceInterface.h"
 #include "Rhi/Device/MemoryAllocation.h"
 #include "Rhi/Submission/EpochTracker.h"
+#include "Rhi/Texture/ImageUtils.h"
 
 #include <SDL3/SDL.h>
 
@@ -65,12 +65,11 @@ namespace Engine::Rhi {
             //   not also bound in a shader, and a plain `CopyDst` buffer written through the
             //   queue where it is.
             constexpr WGPUBufferUsage k_bound_in_shader = WGPUBufferUsage_Uniform | WGPUBufferUsage_Storage
-                                                         | WGPUBufferUsage_Index | WGPUBufferUsage_Vertex
-                                                         | WGPUBufferUsage_Indirect;
+                                                          | WGPUBufferUsage_Index | WGPUBufferUsage_Vertex
+                                                          | WGPUBufferUsage_Indirect;
             if ((usage & k_bound_in_shader) == 0) {
                 if (type.Test(BufferTypeBits::CopyTo)) {
-                    return (usage & ~WGPUBufferUsage_CopySrc) | WGPUBufferUsage_CopyDst
-                           | WGPUBufferUsage_MapRead;
+                    return (usage & ~WGPUBufferUsage_CopySrc) | WGPUBufferUsage_CopyDst | WGPUBufferUsage_MapRead;
                 }
                 // No MapWrite: this backend publishes a host-written buffer from a host copy with
                 // `wgpuQueueWriteBuffer`, and the interface forbids a MAP usage with the matching
@@ -111,9 +110,7 @@ namespace Engine::Rhi {
         pimpl->retire_sink = sink;
     }
 
-    BufferAllocation AllocatorState::AllocateBuffer(
-        BufferType type, size_t size, const std::string &name
-    ) const {
+    BufferAllocation AllocatorState::AllocateBuffer(BufferType type, size_t size, const std::string &name) const {
         WGPUBufferDescriptor desc{};
         desc.size = size;
         desc.usage = ToWgpuUsage(type);
@@ -135,9 +132,7 @@ namespace Engine::Rhi {
             );
         }
 
-        return BufferAllocation(
-            FromWgpuBuffer(buffer), buffer, pimpl->device, type, pimpl->retire_sink
-        );
+        return BufferAllocation(FromWgpuBuffer(buffer), buffer, pimpl->device, type, pimpl->retire_sink);
     }
 
     std::unique_ptr<BufferAllocation> AllocatorState::AllocateBufferUnique(
@@ -242,14 +237,17 @@ namespace Engine::Rhi {
             if (type.Test(ImageMemoryTypeBits::ShaderRandomAccess)) {
                 usage |= WGPUTextureUsage_StorageBinding;
             }
-            if (type.Test(ImageMemoryTypeBits::ColorAttachment) || type.Test(ImageMemoryTypeBits::DepthStencilAttachment)) {
+            if (type.Test(ImageMemoryTypeBits::ColorAttachment)
+                || type.Test(ImageMemoryTypeBits::DepthStencilAttachment)) {
                 usage |= WGPUTextureUsage_RenderAttachment;
             }
             return usage;
         }
     } // namespace
 
-    ImageAllocation AllocatorState::AllocateImage(const ImageAllocationDescription &desc, const std::string &name) const {
+    ImageAllocation AllocatorState::AllocateImage(
+        const ImageAllocationDescription &desc, const std::string &name
+    ) const {
         WGPUTextureDescriptor texture_desc{};
         texture_desc.usage = ToWgpuTextureUsage(desc.type);
         texture_desc.dimension = desc.dimension == ImageType::D1   ? WGPUTextureDimension_1D

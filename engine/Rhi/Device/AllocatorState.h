@@ -85,14 +85,14 @@ namespace Engine::Rhi {
          * @brief Description of image allocation request.
          */
         struct ImageAllocationDescription {
-            ImageMemoryType type;      ///< Supported memory access pattern of the image.
-            ImageType dimension;       ///< Dimension of the image. 1D, 2D or 3D are supported.
-            Extent3D extent;           ///< Extent of the image. Must be non-zero integers.
-            ImageFormat format;        ///< Format of the image.
-            uint32_t miplevel;         ///< Mipmap levels of the image.
-            uint32_t array_layers;     ///< Array layers of the image. 3D arrays are not supported.
-            bool is_cube_map;          ///< Whether the array allocation should be compatible to cubemaps.
-            SampleCountBits samples;   ///< Multisample counts of the image.
+            ImageMemoryType type;    ///< Supported memory access pattern of the image.
+            ImageType dimension;     ///< Dimension of the image. 1D, 2D or 3D are supported.
+            Extent3D extent;         ///< Extent of the image. Must be non-zero integers.
+            ImageFormat format;      ///< Format of the image.
+            uint32_t miplevel;       ///< Mipmap levels of the image.
+            uint32_t array_layers;   ///< Array layers of the image. 3D arrays are not supported.
+            bool is_cube_map;        ///< Whether the array allocation should be compatible to cubemaps.
+            SampleCountBits samples; ///< Multisample counts of the image.
         };
 
         /**
@@ -149,6 +149,3 @@ namespace Engine::Rhi {
 } // namespace Engine::Rhi
 
 #endif // ENGINE_RHI_ALLOCATORSTATE_INCLUDED
-
-
-

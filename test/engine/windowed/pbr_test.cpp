@@ -1,9 +1,9 @@
 #include <Core/FileSystem/DataRoot.h>
 #include <SDL3/SDL.h>
 #include <cassert>
-#include <iostream>
 #include <chrono>
 #include <fstream>
+#include <iostream>
 #include <numbers>
 
 #include "Render/FullRenderSystem.h"
@@ -353,7 +353,8 @@ int main(int argc, char **argv) {
             .SetAffinity(RenderGraphPassAffinity::Compute)
             .SetPassFunction(
                 [&bloom_kernel, hc, c, screenWidth, screenHeight](CommandBuffer &cb, const RenderGraph &rg) {
-                    Rhi::CommandEncoder &encoder = cb.GetEncoder();                    bloom_kernel.Dispatch(
+                    Rhi::CommandEncoder &encoder = cb.GetEncoder();
+                    bloom_kernel.Dispatch(
                         encoder,
                         {{"inputImage", Rhi::ComputeKernelResource::Image(*rg.GetInternalTextureResource(hc))},
                          {"outputImage", Rhi::ComputeKernelResource::Image(*rg.GetInternalTextureResource(c))}},
@@ -373,9 +374,7 @@ int main(int argc, char **argv) {
             .AppendColorAttachment(
                 {c, {}, AttachmentUtils::LoadOperation::Load, AttachmentUtils::StoreOperation::Store}
             )
-            .SetPassFunction([rsys, gsys](CommandBuffer &cb, const RenderGraph &) {
-                gsys->DrawGUI(cb.GetEncoder());
-            })
+            .SetPassFunction([rsys, gsys](CommandBuffer &cb, const RenderGraph &) { gsys->DrawGUI(cb.GetEncoder()); })
             .WrapRenderPass()
             .Get()
     );
@@ -484,9 +483,3 @@ int main(int argc, char **argv) {
     SDL_LogVerbose(SDL_LOG_CATEGORY_APPLICATION, "Unloading Main-class");
     return 0;
 }
-
-
-
-
-
-

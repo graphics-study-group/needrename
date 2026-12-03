@@ -115,18 +115,19 @@ fn fs_main() -> @location(0) vec4f {
         if (state->adapter != nullptr && state->device == nullptr) {
             WGPURequestDeviceCallbackInfo device_cb{};
             device_cb.mode = WGPUCallbackMode_AllowProcessEvents;
-            device_cb.callback = [](WGPURequestDeviceStatus device_status, WGPUDevice device, WGPUStringView, void *data, void *) {
-                State *device_state = static_cast<State *>(data);
-                SDL_Log("webgpu_clear: device status %d", static_cast<int>(device_status));
-                if (device_status == WGPURequestDeviceStatus_Success) {
-                    device_state->device = device;
-                    device_state->queue = wgpuDeviceGetQueue(device);
-                }
-                device_done = true;
-                if (device_state->device != nullptr) {
-                    StartRendering(*device_state);
-                }
-            };
+            device_cb.callback =
+                [](WGPURequestDeviceStatus device_status, WGPUDevice device, WGPUStringView, void *data, void *) {
+                    State *device_state = static_cast<State *>(data);
+                    SDL_Log("webgpu_clear: device status %d", static_cast<int>(device_status));
+                    if (device_status == WGPURequestDeviceStatus_Success) {
+                        device_state->device = device;
+                        device_state->queue = wgpuDeviceGetQueue(device);
+                    }
+                    device_done = true;
+                    if (device_state->device != nullptr) {
+                        StartRendering(*device_state);
+                    }
+                };
             device_cb.userdata1 = state;
             wgpuAdapterRequestDevice(state->adapter, nullptr, device_cb);
         }

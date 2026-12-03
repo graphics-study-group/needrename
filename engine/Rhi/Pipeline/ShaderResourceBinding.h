@@ -7,8 +7,8 @@
 
 // GLM forward declarations.
 
-#include <memory>
 #include <glm.hpp>
+#include <memory>
 #include <string>
 
 namespace Engine::Rhi {
@@ -108,9 +108,3 @@ namespace Engine::Rhi {
 } // namespace Engine::Rhi
 
 #endif // ENGINE_RHI_SHADERRESOURCEBINDING_INCLUDED
-
-
-
-
-
-

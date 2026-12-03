@@ -167,9 +167,10 @@ namespace {
 
     Result RunCase(RenderSystem &rsys, SumByKey &reducer, BenchCtx &ctx, uint32_t iterations) {
         const auto &queues = rsys.GetDeviceInterface().GetQueueInfo();
-        auto cb = ToVulkanDevice(rsys.GetDeviceInterface().GetDevice()).allocateCommandBuffers(
-            vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
-        )[0];
+        auto cb = ToVulkanDevice(rsys.GetDeviceInterface().GetDevice())
+                      .allocateCommandBuffers(
+                          vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
+                      )[0];
         Rhi::CommandEncoder record_encoder{Rhi::FromVulkan(cb)};
 
         ctx.Flush();
@@ -257,5 +258,3 @@ int main(int argc, char **argv) {
     rsys->WaitForIdle();
     return 0;
 }
-
-

@@ -54,7 +54,8 @@ namespace Engine {
         // no reflection library, which is why both are build artifacts rather than something
         // derived here.
         const std::filesystem::path stem =
-            PhysicsSpirvDir() / std::filesystem::path{std::string(relative_path).substr(0, std::string(relative_path).size() - 4)};
+            PhysicsSpirvDir()
+            / std::filesystem::path{std::string(relative_path).substr(0, std::string(relative_path).size() - 4)};
         const std::filesystem::path wgsl_path = stem.string() + ".wgsl";
         const std::filesystem::path description_path = stem.string() + ".iface.json";
 
@@ -76,9 +77,7 @@ namespace Engine {
         }
 
         const Rhi::ShaderModule module = Rhi::ShaderModule::Create(
-            device_context.GetDeviceInterface(),
-            std::as_bytes(std::span{wgsl.data(), wgsl.size()}),
-            debug_name
+            device_context.GetDeviceInterface(), std::as_bytes(std::span{wgsl.data(), wgsl.size()}), debug_name
         );
         return device_context.RequestComputeKernelFromModule(
             relative_path, module.GetHandle(), description.value(), description->entry_point, debug_name

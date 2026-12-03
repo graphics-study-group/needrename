@@ -12,7 +12,8 @@ namespace Engine::Rhi {
         vk::Device device{};
     };
 
-    Fence::Fence(std::unique_ptr<impl> p) noexcept : pimpl(std::move(p)) {}
+    Fence::Fence(std::unique_ptr<impl> p) noexcept : pimpl(std::move(p)) {
+    }
 
     Fence Fence::Create(const DeviceInterface &device_interface, bool signaled, std::string_view name) {
         auto p = std::make_unique<impl>();
@@ -41,4 +42,3 @@ namespace Engine::Rhi {
         pimpl->device.resetFences(pimpl->fence.get());
     }
 } // namespace Engine::Rhi
-

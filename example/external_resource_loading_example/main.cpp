@@ -4,8 +4,8 @@
 #include <cstdlib>
 #endif
 #include <cassert>
-#include <filesystem>
 #include <chrono>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <nlohmann/json.hpp>
@@ -159,5 +159,3 @@ int RunExample(int argc, char **argv) {
 
     return 0;
 }
-
-

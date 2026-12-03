@@ -8,8 +8,8 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
-#include <string>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -139,9 +139,7 @@ namespace Engine::Rhi {
          *
          * @param name Debug name applied to the layout.
          */
-        DescriptorSetLayoutRef ResolveLayout(
-            const DescriptorSetLayout &layout, const char *name = nullptr
-        );
+        DescriptorSetLayoutRef ResolveLayout(const DescriptorSetLayout &layout, const char *name = nullptr);
 
         /**
          * @brief Pool layer: allocate a set for a layout, without knowing its contents.
@@ -215,8 +213,3 @@ namespace Engine::Rhi {
 } // namespace Engine::Rhi
 
 #endif // ENGINE_RHI_DESCRIPTORARENA_INCLUDED
-
-
-
-
-

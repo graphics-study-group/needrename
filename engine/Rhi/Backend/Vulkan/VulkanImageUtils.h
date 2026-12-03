@@ -21,7 +21,7 @@ namespace Engine::Rhi {
         }
     }
 
-// HasDepthAspect moved to Rhi/Texture/ImageUtils.h: the render graph asks it on both backends.
+    // HasDepthAspect moved to Rhi/Texture/ImageUtils.h: the render graph asks it on both backends.
 
     constexpr bool HasStencilAspect(ImageFormat format) {
         switch (format) {
@@ -30,7 +30,7 @@ namespace Engine::Rhi {
         }
     }
 
-// CanCompressToBasis moved to Rhi/Texture/ImageUtils.h: it is a property of the format.
+    // CanCompressToBasis moved to Rhi/Texture/ImageUtils.h: it is a property of the format.
 
     /// @brief Convert a portable image aspect to the Vulkan flag it names.
     constexpr vk::ImageAspectFlags GetVkAspect(ImageAspect aspect) {
@@ -329,11 +329,3 @@ namespace Engine::Rhi {
 } // namespace Engine::Rhi
 
 #endif // ENGINE_RHI_VULKANIMAGEUTILS_INCLUDED
-
-
-
-
-
-
-
-

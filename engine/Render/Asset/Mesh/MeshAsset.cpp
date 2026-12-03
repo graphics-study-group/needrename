@@ -63,8 +63,7 @@ namespace Engine {
             using Unsigned = std::make_unsigned_t<T>;
             Unsigned bits = 0;
             for (size_t byte = 0; byte < sizeof(T); byte++) {
-                bits |= static_cast<Unsigned>(std::to_integer<Unsigned>(data[offset + byte]))
-                        << (byte * 8u);
+                bits |= static_cast<Unsigned>(std::to_integer<Unsigned>(data[offset + byte])) << (byte * 8u);
             }
             offset += sizeof(T);
             value = static_cast<T>(bits);
@@ -131,8 +130,7 @@ namespace Engine {
                 }
                 uint64_t result = 0;
                 for (size_t byte = 0; byte < width; byte++) {
-                    result |= static_cast<uint64_t>(std::to_integer<uint8_t>(data[offset + byte]))
-                              << (byte * 8u);
+                    result |= static_cast<uint64_t>(std::to_integer<uint8_t>(data[offset + byte])) << (byte * 8u);
                 }
                 offset += width;
                 value = result;
@@ -167,9 +165,16 @@ namespace Engine {
                 // normal map through the UV, so a swapped pair shades the surface black with thin
                 // lit slivers, and only on assets archived before the format changed.
                 Submesh::Attributes *const attributes[10] = {
-                    &parsed[i].positions, &parsed[i].color,      &parsed[i].normal,       &parsed[i].texcoord0,
-                    &parsed[i].tangent,   &parsed[i].texcoord1,  &parsed[i].texcoord2,    &parsed[i].texcoord3,
-                    &parsed[i].bone_indices, &parsed[i].bone_weights
+                    &parsed[i].positions,
+                    &parsed[i].color,
+                    &parsed[i].normal,
+                    &parsed[i].texcoord0,
+                    &parsed[i].tangent,
+                    &parsed[i].texcoord1,
+                    &parsed[i].texcoord2,
+                    &parsed[i].texcoord3,
+                    &parsed[i].bone_indices,
+                    &parsed[i].bone_weights
                 };
                 for (Submesh::Attributes *const attribute : attributes) {
                     // The struct was written whole: the enum, then two `size_t`s, then padding to
@@ -196,8 +201,7 @@ namespace Engine {
                 }
 
                 const size_t index_bytes = static_cast<size_t>(index_count) * sizeof(uint32_t);
-                if (index_bytes > data.size() - offset
-                    || vertex_buffer_size > data.size() - offset - index_bytes) {
+                if (index_bytes > data.size() - offset || vertex_buffer_size > data.size() - offset - index_bytes) {
                     ok = false;
                     break;
                 }
@@ -281,11 +285,16 @@ namespace Engine {
                 Submesh::Attributes *attribute;
             };
             const std::array<AttributeSlot, 10> slots = {
-                AttributeSlot{&m_submeshes[i].positions},    AttributeSlot{&m_submeshes[i].color},
-                AttributeSlot{&m_submeshes[i].normal},       AttributeSlot{&m_submeshes[i].tangent},
-                AttributeSlot{&m_submeshes[i].texcoord0},    AttributeSlot{&m_submeshes[i].texcoord1},
-                AttributeSlot{&m_submeshes[i].texcoord2},    AttributeSlot{&m_submeshes[i].texcoord3},
-                AttributeSlot{&m_submeshes[i].bone_indices}, AttributeSlot{&m_submeshes[i].bone_weights}
+                AttributeSlot{&m_submeshes[i].positions},
+                AttributeSlot{&m_submeshes[i].color},
+                AttributeSlot{&m_submeshes[i].normal},
+                AttributeSlot{&m_submeshes[i].tangent},
+                AttributeSlot{&m_submeshes[i].texcoord0},
+                AttributeSlot{&m_submeshes[i].texcoord1},
+                AttributeSlot{&m_submeshes[i].texcoord2},
+                AttributeSlot{&m_submeshes[i].texcoord3},
+                AttributeSlot{&m_submeshes[i].bone_indices},
+                AttributeSlot{&m_submeshes[i].bone_weights}
             };
             for (const AttributeSlot &slot : slots) {
                 if (!read_attr(*slot.attribute)) {

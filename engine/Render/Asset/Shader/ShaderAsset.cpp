@@ -34,8 +34,10 @@ namespace Engine {
             size_t wgsl_extra_data_id = archive.create_new_extra_data_buffer(".wgsl");
             json["wgsl_extra_data_id"] = wgsl_extra_data_id;
             auto &data = archive.m_context->extra_data[wgsl_extra_data_id];
-            data.assign(reinterpret_cast<const std::byte *>(wgsl.data()),
-                        reinterpret_cast<const std::byte *>(wgsl.data()) + wgsl.size());
+            data.assign(
+                reinterpret_cast<const std::byte *>(wgsl.data()),
+                reinterpret_cast<const std::byte *>(wgsl.data()) + wgsl.size()
+            );
         }
         if (!interface_description.empty()) {
             size_t description_extra_data_id = archive.create_new_extra_data_buffer(".iface.json");

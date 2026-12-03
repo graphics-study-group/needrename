@@ -150,8 +150,3 @@ int main() {
     std::cout << "PhysicsSystem model matrices test PASSED." << std::endl;
     return 0;
 }
-
-
-
-
-

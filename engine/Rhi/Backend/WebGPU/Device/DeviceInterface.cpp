@@ -116,7 +116,8 @@ namespace Engine::Rhi {
             // correctly. Supply that directory explicitly for FXC; DXC remains
             // application-local through Dawn's default executable search path.
             std::array<char, MAX_PATH> system_directory{};
-            const UINT length = GetSystemDirectoryA(system_directory.data(), static_cast<UINT>(system_directory.size()));
+            const UINT length =
+                GetSystemDirectoryA(system_directory.data(), static_cast<UINT>(system_directory.size()));
             if (length == 0 || length >= system_directory.size()) {
                 throw std::runtime_error("WebGPU: cannot locate the Windows system directory.");
             }

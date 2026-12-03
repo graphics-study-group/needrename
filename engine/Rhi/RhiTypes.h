@@ -3,8 +3,8 @@
 
 #include "Rhi/rhi_export.h"
 
-#include <cstddef>
 #include "Rhi/Device/MemoryAccessTypes.h"
+#include <cstddef>
 
 #include <cstdint>
 #include <functional>
@@ -21,8 +21,7 @@ namespace Engine::Rhi {
      * boundary of its implementation units, so a header that includes this one
      * compiles without any graphics API header on the include path.
      */
-    namespace RhiTypes {
-    } // namespace RhiTypes
+    namespace RhiTypes {} // namespace RhiTypes
 
     /**
      * @brief An opaque, backend-owned object identity.
@@ -561,7 +560,6 @@ namespace Engine::Rhi {
         std::function<void()> on_complete;
     };
 
-
     /**
      * @brief A capability a format may or may not have on the current device.
      *
@@ -579,16 +577,3 @@ namespace Engine::Rhi {
 } // namespace Engine::Rhi
 
 #endif // ENGINE_RHI_RHITYPES_INCLUDED
-
-
-
-
-
-
-
-
-
-
-
-
-

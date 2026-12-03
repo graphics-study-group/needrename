@@ -136,7 +136,6 @@ namespace Engine {
 
         /// @brief The skips stated through @ref SetDiagnosticSkip, as a bit mask.
         static inline uint32_t diagnostic_skip{0};
-
     };
 } // namespace Engine
 

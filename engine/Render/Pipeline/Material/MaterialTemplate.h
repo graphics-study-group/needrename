@@ -164,6 +164,3 @@ namespace Engine {
 } // namespace Engine
 
 #endif // PIPELINE_MATERIAL_MATERIALTEMPLATE_INCLUDED
-
-
-

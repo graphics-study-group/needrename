@@ -12,12 +12,12 @@
 // Every scenario builds its own headless DeviceContext with no render system.
 
 #include "Render/Asset/Shader/ShaderCompiler.h"
+#include "Rhi/Backend/Vulkan/VulkanStructs.h"
 #include "Rhi/Buffer/ComputeBuffer.h"
 #include "Rhi/Device/AllocatorState.h"
 #include "Rhi/Device/DeviceContext.h"
 #include "Rhi/Device/DeviceInterface.h"
 #include "Rhi/Device/MemoryTypes.h"
-#include "Rhi/Backend/Vulkan/VulkanStructs.h"
 #include "Rhi/Pipeline/ComputeKernel.h"
 #include "Rhi/Resource/DescriptorArena.h"
 #include "Rhi/Texture/Texture.h"
@@ -34,9 +34,9 @@
 #include <vulkan/vulkan.hpp>
 
 #ifdef _MSC_VER
+#include <Rhi/Backend/Vulkan/VulkanHandles.h>
 #include <crtdbg.h>
 #include <stdlib.h>
-#include <Rhi/Backend/Vulkan/VulkanHandles.h>
 #endif
 
 using namespace Engine;
@@ -161,9 +161,11 @@ void main() {
 
         vk::CommandBuffer Begin() {
             const auto &queues = context.GetDeviceInterface().GetQueueInfo();
-            auto cb = Rhi::ToVulkanDevice(context.GetDevice()).allocateCommandBuffers(
-                vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
-            )[0];
+            auto cb =
+                Rhi::ToVulkanDevice(context.GetDevice())
+                    .allocateCommandBuffers(
+                        vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
+                    )[0];
             cb.begin(vk::CommandBufferBeginInfo{});
             return cb;
         }
@@ -644,10 +646,3 @@ int main(int argc, char **argv) {
     std::cout << "Compute kernel test PASSED." << std::endl;
     return 0;
 }
-
-
-
-
-
-
-

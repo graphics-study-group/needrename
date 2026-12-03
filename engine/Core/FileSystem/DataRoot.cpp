@@ -110,8 +110,7 @@ namespace Engine {
 
     std::filesystem::path ResolveDataDir(std::string_view subdir) {
         const DataRootResolution &resolution = CachedResolution();
-        const std::filesystem::path candidate =
-            (resolution.root / std::filesystem::path(subdir)).lexically_normal();
+        const std::filesystem::path candidate = (resolution.root / std::filesystem::path(subdir)).lexically_normal();
 
         if (!IsDirectory(candidate)) {
             throw std::runtime_error(

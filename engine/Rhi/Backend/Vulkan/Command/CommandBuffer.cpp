@@ -14,7 +14,8 @@ namespace Engine::Rhi {
         vk::Device device{};
     };
 
-    CommandBuffer::CommandBuffer(std::unique_ptr<impl> p) noexcept : pimpl(std::move(p)) {}
+    CommandBuffer::CommandBuffer(std::unique_ptr<impl> p) noexcept : pimpl(std::move(p)) {
+    }
 
     std::vector<CommandBuffer> CommandBuffer::Create(
         const DeviceContext &device_context, CommandBufferPool pool, uint32_t count
@@ -61,4 +62,3 @@ namespace Engine::Rhi {
         pimpl->buffer->reset();
     }
 } // namespace Engine::Rhi
-

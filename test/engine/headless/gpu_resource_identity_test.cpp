@@ -68,9 +68,10 @@ namespace {
 
     vk::CommandBuffer BeginCommandBuffer(RenderSystem &rsys) {
         const auto &queues = rsys.GetDeviceInterface().GetQueueInfo();
-        auto cb = ToVulkanDevice(rsys.GetDeviceInterface().GetDevice()).allocateCommandBuffers(
-            vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
-        )[0];
+        auto cb = ToVulkanDevice(rsys.GetDeviceInterface().GetDevice())
+                      .allocateCommandBuffers(
+                          vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
+                      )[0];
         Rhi::CommandEncoder record_encoder{Rhi::FromVulkan(cb)};
         cb.begin(vk::CommandBufferBeginInfo{});
         return cb;
@@ -205,8 +206,9 @@ int main() try {
             .image_layout = Rhi::ResourceState::ShaderReadOnly
         }};
 
-        const auto view_value =
-            static_cast<uint64_t>(reinterpret_cast<uintptr_t>(static_cast<VkImageView>(Engine::Rhi::ToVulkanImageView(content[0].image_view.handle))));
+        const auto view_value = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(
+            static_cast<VkImageView>(Engine::Rhi::ToVulkanImageView(content[0].image_view.handle))
+        ));
         if (!seen_view_handles.insert(view_value).second) recycled_view_handles++;
 
         const size_t minted_before = arena.GetMintedSetCount();
@@ -235,8 +237,9 @@ int main() try {
         // likely candidates for a recycled `VkBuffer` value.
         for (int i = 0; i < 32; i++) {
             auto buf = MakeHostBuffer(*rsys, 256, "Recycle probe");
-            const auto value =
-                static_cast<uint64_t>(reinterpret_cast<uintptr_t>(static_cast<VkBuffer>(Rhi::ToVulkanBuffer(buf->GetBuffer()))));
+            const auto value = static_cast<uint64_t>(
+                reinterpret_cast<uintptr_t>(static_cast<VkBuffer>(Rhi::ToVulkanBuffer(buf->GetBuffer())))
+            );
             if (!seen_buffer_handles.insert(value).second) recycled_buffer_handles++;
         }
     }
@@ -258,10 +261,3 @@ int main() try {
     std::cerr << "gpu_resource_identity_test ABORTED: unknown exception" << std::endl;
     return 1;
 }
-
-
-
-
-
-
-

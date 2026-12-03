@@ -4,7 +4,6 @@
 #include "Rhi/Device/BindingRef.h"
 #include "Rhi/rhi_export.h"
 
-
 #include <memory>
 
 namespace vk {
@@ -58,9 +57,7 @@ namespace Engine::Rhi {
          * Immutable samplers will be hashed directly. This should be fine
          * so long as all samplers are managed by this cache.
          */
-        DescriptorSetLayoutHandle GetDescriptorSetLayout(
-            const DescriptorSetLayout &, const char *name = nullptr
-        );
+        DescriptorSetLayoutHandle GetDescriptorSetLayout(const DescriptorSetLayout &, const char *name = nullptr);
 
         /**
          * @brief Request a descriptor set layout together with the identity it
@@ -85,8 +82,3 @@ namespace Engine::Rhi {
 } // namespace Engine::Rhi
 
 #endif // ENGINE_RHI_IMMUTABLERESOURCECACHE_INCLUDED
-
-
-
-
-

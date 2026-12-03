@@ -19,7 +19,9 @@ namespace Engine::Rhi {
     void ImageAllocation::Destory() noexcept {
         if (pimpl) {
             if (pimpl->image) {
-                vmaDestroyImage(static_cast<VmaAllocator>(GetAllocator()), pimpl->image, static_cast<VmaAllocation>(GetAllocation()));
+                vmaDestroyImage(
+                    static_cast<VmaAllocator>(GetAllocator()), pimpl->image, static_cast<VmaAllocation>(GetAllocation())
+                );
             }
             pimpl.reset();
         }
@@ -84,13 +86,16 @@ namespace Engine::Rhi {
             if (pimpl->mapped_ptr) {
                 vmaUnmapMemory(static_cast<VmaAllocator>(GetAllocator()), static_cast<VmaAllocation>(GetAllocation()));
             }
-            vmaDestroyBuffer(static_cast<VmaAllocator>(GetAllocator()), pimpl->buffer, static_cast<VmaAllocation>(GetAllocation()));
+            vmaDestroyBuffer(
+                static_cast<VmaAllocator>(GetAllocator()), pimpl->buffer, static_cast<VmaAllocation>(GetAllocation())
+            );
             pimpl.reset();
         }
     }
     BufferAllocation::BufferAllocation(
         BufferHandle buffer, void *allocation, void *allocator, BufferType type, EpochTracker *sink
-    ) : VmaMemoryAllocation(allocation, allocator),
+    ) :
+        VmaMemoryAllocation(allocation, allocator),
         pimpl(std::make_unique<impl>(ToVulkanBuffer(buffer), type, nullptr, sink)) {
     }
     BufferAllocation::~BufferAllocation() {
@@ -130,7 +135,10 @@ namespace Engine::Rhi {
         }
         void *ptr{nullptr};
         vk::detail::resultCheck(
-            static_cast<vk::Result>(vmaMapMemory(static_cast<VmaAllocator>(GetAllocator()), static_cast<VmaAllocation>(GetAllocation()), &ptr)), "Cannot map memory."
+            static_cast<vk::Result>(vmaMapMemory(
+                static_cast<VmaAllocator>(GetAllocator()), static_cast<VmaAllocation>(GetAllocation()), &ptr
+            )),
+            "Cannot map memory."
         );
         pimpl->mapped_ptr = reinterpret_cast<std::byte *>(ptr);
         return pimpl->mapped_ptr;
@@ -161,7 +169,9 @@ namespace Engine::Rhi {
             size = vk::WholeSize;
         }
         vk::detail::resultCheck(
-            static_cast<vk::Result>(vmaFlushAllocation(static_cast<VmaAllocator>(GetAllocator()), static_cast<VmaAllocation>(GetAllocation()), offset, size)),
+            static_cast<vk::Result>(vmaFlushAllocation(
+                static_cast<VmaAllocator>(GetAllocator()), static_cast<VmaAllocation>(GetAllocation()), offset, size
+            )),
             "Failed to flush mapped memory."
         );
     }
@@ -172,7 +182,9 @@ namespace Engine::Rhi {
             size = VK_WHOLE_SIZE;
         }
         vk::detail::resultCheck(
-            static_cast<vk::Result>(vmaInvalidateAllocation(static_cast<VmaAllocator>(GetAllocator()), static_cast<VmaAllocation>(GetAllocation()), offset, size)),
+            static_cast<vk::Result>(vmaInvalidateAllocation(
+                static_cast<VmaAllocator>(GetAllocator()), static_cast<VmaAllocation>(GetAllocation()), offset, size
+            )),
             "Failed to invalidate mapped memory."
         );
     }
@@ -182,8 +194,3 @@ namespace Engine::Rhi {
         return pimpl->type;
     }
 } // namespace Engine::Rhi
-
-
-
-
-

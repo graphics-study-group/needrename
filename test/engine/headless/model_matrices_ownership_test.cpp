@@ -135,7 +135,10 @@ int main() {
         // A request within the initial reservation reallocates nothing.
         scene_data.EnsureModelMatricesCapacity(4u);
         Check(&scene_data.GetModelMatricesBuffer() == address, "the buffer object must not move");
-        Check(Rhi::ToVulkanBuffer(address->GetBuffer()) == handle_initial, "a within-capacity request must not change the handle");
+        Check(
+            Rhi::ToVulkanBuffer(address->GetBuffer()) == handle_initial,
+            "a within-capacity request must not change the handle"
+        );
         Check(address->GetSize() == capacity_initial, "a within-capacity request must not change the capacity");
 
         // A request above the reservation grows the storage in place.
@@ -146,7 +149,10 @@ int main() {
             &scene_data.GetModelMatricesBuffer() == address,
             "growth must keep the buffer object at the same address, so a long-lived reference stays valid"
         );
-        Check(Rhi::ToVulkanBuffer(address->GetBuffer()) != handle_initial, "growth must replace the storage and its handle");
+        Check(
+            Rhi::ToVulkanBuffer(address->GetBuffer()) != handle_initial,
+            "growth must replace the storage and its handle"
+        );
         Check(
             address->GetSize() >= static_cast<size_t>(grown) * sizeof(glm::mat4),
             "the grown buffer must satisfy the requested element count"
@@ -178,7 +184,8 @@ int main() {
             "a growth after the graph was built must leave the imported object alive"
         );
         Check(
-            Rhi::ToVulkanBuffer(address->GetBuffer()) != handle_imported && Rhi::ToVulkanBuffer(address->GetBuffer()) != nullptr,
+            Rhi::ToVulkanBuffer(address->GetBuffer()) != handle_imported
+                && Rhi::ToVulkanBuffer(address->GetBuffer()) != nullptr,
             "the object the graph imported reports the current handle after a growth"
         );
         Check(
@@ -251,7 +258,10 @@ int main() {
 
         // A step alone writes no model matrices: the target stays untouched.
         zero_target();
-        run_command_buffer([&](vk::CommandBuffer cb) { Rhi::CommandEncoder enc{Rhi::FromVulkan(cb)}; physics.GPUStep(enc); });
+        run_command_buffer([&](vk::CommandBuffer cb) {
+            Rhi::CommandEncoder enc{Rhi::FromVulkan(cb)};
+            physics.GPUStep(enc);
+        });
         Check(target_is_zeroed(), "a step alone must issue no model matrix dispatch");
 
         // 6.2 paused-frame fixture: simulation disabled and no step at all, yet
@@ -260,7 +270,10 @@ int main() {
         // which the check below reports.
         scene.SetSimulationEnabled(false);
         zero_target();
-        run_command_buffer([&](vk::CommandBuffer cb) { Rhi::CommandEncoder enc{Rhi::FromVulkan(cb)}; physics.GPUCalcModelMatrices(scene, enc, *target); });
+        run_command_buffer([&](vk::CommandBuffer cb) {
+            Rhi::CommandEncoder enc{Rhi::FromVulkan(cb)};
+            physics.GPUCalcModelMatrices(scene, enc, *target);
+        });
         Check(!target_is_zeroed(), "a paused frame with no step must still produce model matrices");
         target_matches_pose(body_z);
 
@@ -292,12 +305,3 @@ int main() {
     std::cout << "Model matrices ownership test PASSED." << std::endl;
     return 0;
 }
-
-
-
-
-
-
-
-
-

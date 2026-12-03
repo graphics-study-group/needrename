@@ -23,13 +23,12 @@ namespace Engine::Rhi {
         const vk::Device device = ToVulkanDevice(context.GetDeviceInterface().GetDevice());
 
         auto buffers = device.allocateCommandBuffersUnique(
-            vk::CommandBufferAllocateInfo{
-                queue_info.graphicsOneTimePool.get(), vk::CommandBufferLevel::ePrimary, 1
-            }
+            vk::CommandBufferAllocateInfo{queue_info.graphicsOneTimePool.get(), vk::CommandBufferLevel::ePrimary, 1}
         );
         pimpl->buffer = std::move(buffers[0]);
         pimpl->buffer->begin(vk::CommandBufferBeginInfo{vk::CommandBufferUsageFlagBits::eOneTimeSubmit});
-        pimpl->encoder = std::make_unique<CommandEncoder>(FromVulkan(static_cast<VkCommandBuffer>(pimpl->buffer.get())));
+        pimpl->encoder =
+            std::make_unique<CommandEncoder>(FromVulkan(static_cast<VkCommandBuffer>(pimpl->buffer.get())));
     }
 
     RecordingScope::~RecordingScope() {

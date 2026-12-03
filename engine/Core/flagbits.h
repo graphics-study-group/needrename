@@ -141,4 +141,3 @@ namespace Engine {
 } // namespace Engine
 
 #endif // CORE_FLAGBITS
-

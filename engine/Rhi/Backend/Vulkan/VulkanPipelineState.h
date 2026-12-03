@@ -26,17 +26,29 @@ namespace Engine::Rhi {
         VulkanPipelineState &operator=(VulkanPipelineState &&) = delete;
 
         /// @brief Vertex buffers, translated.
-        const vk::PipelineVertexInputStateCreateInfo &VertexInput() const noexcept { return m_vertex_input; }
+        const vk::PipelineVertexInputStateCreateInfo &VertexInput() const noexcept {
+            return m_vertex_input;
+        }
         /// @brief Primitive assembly, translated.
-        const vk::PipelineInputAssemblyStateCreateInfo &InputAssembly() const noexcept { return m_input_assembly; }
+        const vk::PipelineInputAssemblyStateCreateInfo &InputAssembly() const noexcept {
+            return m_input_assembly;
+        }
         /// @brief Rasterisation, translated.
-        const vk::PipelineRasterizationStateCreateInfo &Rasterization() const noexcept { return m_rasterization; }
+        const vk::PipelineRasterizationStateCreateInfo &Rasterization() const noexcept {
+            return m_rasterization;
+        }
         /// @brief Depth and stencil, translated.
-        const vk::PipelineDepthStencilStateCreateInfo &DepthStencil() const noexcept { return m_depth_stencil; }
+        const vk::PipelineDepthStencilStateCreateInfo &DepthStencil() const noexcept {
+            return m_depth_stencil;
+        }
         /// @brief Blending, translated.
-        const vk::PipelineColorBlendStateCreateInfo &ColorBlend() const noexcept { return m_color_blend; }
+        const vk::PipelineColorBlendStateCreateInfo &ColorBlend() const noexcept {
+            return m_color_blend;
+        }
         /// @brief The attachment formats the pipeline is created against.
-        const vk::PipelineRenderingCreateInfo &Rendering() const noexcept { return m_rendering; }
+        const vk::PipelineRenderingCreateInfo &Rendering() const noexcept {
+            return m_rendering;
+        }
 
     private:
         std::vector<vk::VertexInputBindingDescription> m_vertex_bindings;
@@ -54,4 +66,3 @@ namespace Engine::Rhi {
 } // namespace Engine::Rhi
 
 #endif // ENGINE_RHI_VULKANPIPELINESTATE_INCLUDED
-

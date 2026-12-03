@@ -32,7 +32,8 @@ namespace Editor {
             m_color_att_id = ImTextureID_Invalid;
         }
         m_color_att_id = gui->AddTexture(texture);
-        m_texture_size = ImVec2(1.0f * texture.GetTextureDescription().width, 1.0f * texture.GetTextureDescription().height);
+        m_texture_size =
+            ImVec2(1.0f * texture.GetTextureDescription().width, 1.0f * texture.GetTextureDescription().height);
         SDL_LogInfo(
             SDL_LOG_CATEGORY_APPLICATION,
             "[GameWidget::SetDisplayTexture] texture=%p size=(%u,%u) ds=%llu",

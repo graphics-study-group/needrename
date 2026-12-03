@@ -5,7 +5,6 @@
 
 #include "Render/render_export.h"
 
-
 #include "Render/RenderSystem/CameraManager.h"
 #include "Render/RenderSystem/FrameManager.h"
 #include "Render/RenderSystem/RendererManager.h"
@@ -50,6 +49,3 @@
 #include "Render/RenderSystem.h"
 
 #endif // RENDER_FULLRENDERSYSTEM
-
-
-

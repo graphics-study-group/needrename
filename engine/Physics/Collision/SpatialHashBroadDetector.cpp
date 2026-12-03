@@ -8,7 +8,6 @@
 
 #include <Physics/PhysicsSpirvLoader.h>
 
-
 #include <Physics/PhysicsScene.h>
 #include <Rhi/Buffer/ComputeBuffer.h>
 #include <Rhi/Buffer/DeviceBuffer.h>
@@ -204,7 +203,9 @@ namespace Engine {
             memset_kernel->Dispatch(encoder, {{"Target", target}}, wg, 1, 1, elem_count);
         }
 
-        void DispatchCopy(Rhi::CommandEncoder &encoder, Rhi::ComputeBuffer &src, Rhi::ComputeBuffer &dst, uint32_t elem_count) {
+        void DispatchCopy(
+            Rhi::CommandEncoder &encoder, Rhi::ComputeBuffer &src, Rhi::ComputeBuffer &dst, uint32_t elem_count
+        ) {
             uint32_t wg = (elem_count + 63u) / 64u;
             if (wg == 0) wg = 1;
             copy_kernel->Dispatch(encoder, {{"SrcBuffer", src}, {"DstBuffer", dst}}, wg, 1, 1, elem_count);
@@ -218,7 +219,8 @@ namespace Engine {
             const auto gpu = scene->GetGpuBuffers();
 
             uint32_t wg = (shape_count + 63u) / 64u;
-            aabb_kernel->Dispatch(encoder,
+            aabb_kernel->Dispatch(
+                encoder,
                 {{"ShapeAlive", *gpu.shape_alive},
                  {"ShapeType", *gpu.shape_type},
                  {"ShapeFeature", *gpu.shape_feature},
@@ -244,7 +246,8 @@ namespace Engine {
 
             uint32_t total_pairs = (shape_count * (shape_count - 1u)) / 2u;
             uint32_t wg = (total_pairs + 63u) / 64u;
-            fallback_pairs_kernel->Dispatch(encoder,
+            fallback_pairs_kernel->Dispatch(
+                encoder,
                 {{"ShapeAlive", *gpu.shape_alive},
                  {"CollisionPairs", *gpu_collision_pairs},
                  {"PairCount", *gpu_pair_count},
@@ -267,7 +270,8 @@ namespace Engine {
             // Count cells
             {
                 uint32_t wg = (shape_count + 63u) / 64u;
-                count_cells_kernel->Dispatch(encoder,
+                count_cells_kernel->Dispatch(
+                    encoder,
                     {{"AabbMin", *gpu_aabb_min},
                      {"AabbMax", *gpu_aabb_max},
                      {"GlobalFlags", *gpu_global_flags},
@@ -288,7 +292,8 @@ namespace Engine {
             // Fill cells
             {
                 uint32_t wg = (shape_count + 63u) / 64u;
-                fill_cells_kernel->Dispatch(encoder,
+                fill_cells_kernel->Dispatch(
+                    encoder,
                     {{"AabbMin", *gpu_aabb_min},
                      {"AabbMax", *gpu_aabb_max},
                      {"GlobalFlags", *gpu_global_flags},
@@ -309,7 +314,8 @@ namespace Engine {
             // Histogram
             {
                 uint32_t wg = (max_cell_shape_pair_count + 63u) / 64u;
-                histogram_kernel->Dispatch(encoder,
+                histogram_kernel->Dispatch(
+                    encoder,
                     {{"CellShapePairs", *gpu_cell_shape_pairs},
                      {"CellHistogram", *gpu_cell_histogram},
                      {"TotalAssignments", *gpu_total_assignments}},
@@ -331,7 +337,8 @@ namespace Engine {
             // Scatter sort
             {
                 uint32_t wg = (max_cell_shape_pair_count + 63u) / 64u;
-                scatter_sort_kernel->Dispatch(encoder,
+                scatter_sort_kernel->Dispatch(
+                    encoder,
                     {{"CellShapePairs", *gpu_cell_shape_pairs},
                      {"SortedPairs", *gpu_cell_shape_pairs_sorted},
                      {"CellScratch", *gpu_cell_scratch},
@@ -350,7 +357,8 @@ namespace Engine {
             // Generate pairs
             {
                 uint32_t wg = (grid_total_cells + 63u) / 64u;
-                generate_pairs_kernel->Dispatch(encoder,
+                generate_pairs_kernel->Dispatch(
+                    encoder,
                     {{"SortedPairs", *gpu_cell_shape_pairs_sorted},
                      {"CellOffsets", *gpu_cell_histogram},
                      {"GlobalFlags", *gpu_global_flags},
@@ -372,7 +380,8 @@ namespace Engine {
             // Generate global pairs
             {
                 uint32_t n_wg = (shape_count + 63u) / 64u;
-                global_pairs_kernel->Dispatch(encoder,
+                global_pairs_kernel->Dispatch(
+                    encoder,
                     {{"GlobalList", *gpu_global_list},
                      {"GlobalCount", *gpu_global_count},
                      {"GlobalFlags", *gpu_global_flags},
@@ -401,11 +410,14 @@ namespace Engine {
                 DispatchBarrier(encoder);
 
                 // CompactUnique compacts the sorted keys in place.
-                compact_unique->Record(encoder, *gpu_pair_keys, *gpu_unique_count, *gpu_pair_count, max_output_pair_count);
+                compact_unique->Record(
+                    encoder, *gpu_pair_keys, *gpu_unique_count, *gpu_pair_count, max_output_pair_count
+                );
                 DispatchBarrier(encoder);
 
                 uint32_t wg = (max_output_pair_count + 63u) / 64u;
-                unpack_pairs_kernel->Dispatch(encoder,
+                unpack_pairs_kernel->Dispatch(
+                    encoder,
                     {{"CompactedKeys", *gpu_pair_keys},
                      {"CollisionPairs", *gpu_collision_pairs},
                      {"UniqueCount", *gpu_unique_count},
@@ -547,7 +559,3 @@ namespace Engine {
         }
     }
 } // namespace Engine
-
-
-
-

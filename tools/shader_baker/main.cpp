@@ -345,9 +345,9 @@ int main(int argc, char **argv) {
         if (!options.spirv_directory.empty()) {
             Engine::ShaderBake::WgslBakeOptions wgsl_options{};
             wgsl_options.spirv_directory = options.spirv_directory;
-            wgsl_options.converter_executable =
-                options.converter_executable.empty() ? Engine::ShaderBake::DefaultConverterExecutable()
-                                                     : options.converter_executable;
+            wgsl_options.converter_executable = options.converter_executable.empty()
+                                                    ? Engine::ShaderBake::DefaultConverterExecutable()
+                                                    : options.converter_executable;
             std::cout << "Baking WGSL variants in " << options.spirv_directory.string() << " with "
                       << wgsl_options.converter_executable << '\n';
             return Engine::ShaderBake::BakeWgslTree(wgsl_options);

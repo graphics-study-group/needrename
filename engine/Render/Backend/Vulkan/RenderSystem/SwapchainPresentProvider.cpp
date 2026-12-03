@@ -2,11 +2,11 @@
 #if defined(ENGINE_RHI_BACKEND_VULKAN)
 #include "Rhi/Backend/Vulkan/VulkanImageUtils.h"
 
-#include "Rhi/Backend/Vulkan/MemoryAccessHelper.hpp"
 #include "Render/Resource/RenderTargetTexture.h"
-#include "Rhi/Device/DeviceInterface.h"
+#include "Rhi/Backend/Vulkan/MemoryAccessHelper.hpp"
 #include "Rhi/Backend/Vulkan/VulkanHandles.h"
 #include "Rhi/Backend/Vulkan/VulkanStructs.h"
+#include "Rhi/Device/DeviceInterface.h"
 
 #include <SDL3/SDL.h>
 #include <vulkan/vulkan.hpp>
@@ -318,19 +318,5 @@ namespace Engine::RenderSystemState {
         return needs_recreating;
     }
 } // namespace Engine::RenderSystemState
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 #endif

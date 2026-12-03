@@ -59,11 +59,9 @@ namespace Engine::RenderSystemState {
                  pimpl->camera_descriptor_set_layout.handle},
                 {{0, RendererManager::GetPushConstantBlockSize(), false}}
             };
-            pimpl->camera_common_pipeline_layout = m_system.GetIRCache().GetPipelineLayout(
-                camera_pipeline_description, "Camera Common Pipeline Layout"
-            );
+            pimpl->camera_common_pipeline_layout =
+                m_system.GetIRCache().GetPipelineLayout(camera_pipeline_description, "Camera Common Pipeline Layout");
         }
-
 
         // The arena owns the pool. These sets live until it is destroyed, and the
         // caller must not rewrite one while a command buffer that binds it may
@@ -198,23 +196,3 @@ namespace Engine::RenderSystemState {
         return camera->GetProjectionMatrix() * glm::mat4(view_mat_without_translation);
     }
 } // namespace Engine::RenderSystemState
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

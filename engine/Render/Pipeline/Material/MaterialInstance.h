@@ -99,5 +99,3 @@ namespace Engine {
 } // namespace Engine
 
 #endif // PIPELINE_MATERIAL_MATERIALINSTANCE
-
-

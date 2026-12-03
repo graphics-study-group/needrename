@@ -10,16 +10,15 @@
 #include <Rhi/Pipeline/ShaderParameterLayout.h>
 
 #include <algorithm>
-#include <map>
-#include <regex>
-#include <utility>
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
-#include <set>
+#include <map>
 #include <regex>
+#include <set>
 #include <sstream>
+#include <utility>
 #include <vector>
 
 namespace Engine::ShaderBake {
@@ -47,7 +46,8 @@ namespace Engine::ShaderBake {
                 return false;
             }
             file.write(
-                reinterpret_cast<const char *>(words.data()), static_cast<std::streamsize>(words.size() * sizeof(uint32_t))
+                reinterpret_cast<const char *>(words.data()),
+                static_cast<std::streamsize>(words.size() * sizeof(uint32_t))
             );
             return static_cast<bool>(file);
         }
@@ -70,9 +70,7 @@ namespace Engine::ShaderBake {
          * is not expressible and the bake says so instead of producing a shader whose sampler
          * nothing binds.
          */
-        bool SamplerMappingArgument(
-            const Engine::Rhi::SPLayout &layout, std::string &argument, std::string &error
-        ) {
+        bool SamplerMappingArgument(const Engine::Rhi::SPLayout &layout, std::string &argument, std::string &error) {
             using namespace Engine::Rhi;
             std::string mapping;
             for (const auto &interface : layout.interfaces) {
@@ -85,8 +83,7 @@ namespace Engine::ShaderBake {
                 }
                 const uint32_t slot = SplitSamplerBinding(interface->layout_binding);
                 if (slot > 9u) {
-                    error = "the sampler of '" + interface->name + "' would land at binding "
-                            + std::to_string(slot)
+                    error = "the sampler of '" + interface->name + "' would land at binding " + std::to_string(slot)
                             + ", which the converter cannot express; renumber the shader so the"
                               " slot after the texture is free and below ten.";
                     return false;
@@ -94,8 +91,8 @@ namespace Engine::ShaderBake {
                 if (!mapping.empty()) {
                     mapping += " ";
                 }
-                mapping += std::to_string(interface->layout_set) + "," + std::to_string(interface->layout_binding)
-                           + ":" + std::to_string(interface->layout_set) + "," + std::to_string(slot);
+                mapping += std::to_string(interface->layout_set) + "," + std::to_string(interface->layout_binding) + ":"
+                           + std::to_string(interface->layout_set) + "," + std::to_string(slot);
             }
             argument = mapping.empty() ? std::string{} : " --sampler-mapping \"" + mapping + "\"";
             return true;
@@ -213,9 +210,7 @@ namespace Engine::ShaderBake {
             std::map<std::pair<uint32_t, uint32_t>, bool> access;
             std::istringstream lines{wgsl};
             std::string line;
-            std::regex binding_pattern(
-                R"(@group\((\d+)u\)\s*@binding\((\d+)u\)\s*var<storage,\s*(read|read_write)>)"
-            );
+            std::regex binding_pattern(R"(@group\((\d+)u\)\s*@binding\((\d+)u\)\s*var<storage,\s*(read|read_write)>)");
             std::regex storage_texture_pattern(
                 R"(@group\((\d+)u\)\s*@binding\((\d+)u\)\s*var\s+\w+\s*:\s*texture_storage_\w+<[^,]+,\s*(read|write|read_write)>)"
             );
@@ -258,7 +253,8 @@ namespace Engine::ShaderBake {
                 const char *kind = DescribeKind(*interface);
                 uint32_t storage_format = 0;
                 bool storage_read_only = false;
-                if (const auto *storage = dynamic_cast<const Engine::Rhi::SPInterfaceOpaqueStorageImage *>(interface.get())) {
+                if (const auto *storage =
+                        dynamic_cast<const Engine::Rhi::SPInterfaceOpaqueStorageImage *>(interface.get())) {
                     // A storage image's format and access are part of its declaration, and the
                     // runtime's layout has to state both: a binding whose format disagrees with
                     // the shader's is a pipeline that does not build.
@@ -307,8 +303,7 @@ namespace Engine::ShaderBake {
                     entries.back().members = structured->buffer_placer->Enumerate();
                     entries.back().block_size = static_cast<uint32_t>(structured->buffer_placer->GetBlockSize());
                 }
-                const auto override_entry =
-                    access_from_wgsl.find({interface->layout_set, interface->layout_binding});
+                const auto override_entry = access_from_wgsl.find({interface->layout_set, interface->layout_binding});
                 if (override_entry != access_from_wgsl.end()) {
                     entries.back().storage_read_only = override_entry->second;
                 }
@@ -320,8 +315,9 @@ namespace Engine::ShaderBake {
             json << "  \"stage\": \"" << stage << "\",\n";
             json << "  \"entry_point\": \"" << entry_point << "\",\n";
             if (constant_block.has_block) {
-                json << "  \"constant_block\": { \"set\": " << constant_block.set << ", \"binding\": "
-                     << constant_block.binding << ", \"size\": " << constant_block.size_bytes << " },\n";
+                json << "  \"constant_block\": { \"set\": " << constant_block.set
+                     << ", \"binding\": " << constant_block.binding << ", \"size\": " << constant_block.size_bytes
+                     << " },\n";
             } else {
                 json << "  \"constant_block\": null,\n";
             }
@@ -350,8 +346,8 @@ namespace Engine::ShaderBake {
                             json << ", ";
                         }
                         json << "{ \"name\": \"" << member.name << "\", \"offset\": " << member.offset
-                             << ", \"size\": " << member.size << ", \"kind\": "
-                             << static_cast<uint32_t>(member.kind) << " }";
+                             << ", \"size\": " << member.size << ", \"kind\": " << static_cast<uint32_t>(member.kind)
+                             << " }";
                     }
                     json << "]";
                 }
@@ -463,7 +459,8 @@ namespace Engine::ShaderBake {
 
             // The rewritten module is an intermediate: it exists so the
             // converter sees a module WGSL can express, and it is not shipped.
-            const std::filesystem::path intermediate = module_path.parent_path() / (module_path.stem().string() + ".webgpu.tmp.spv");
+            const std::filesystem::path intermediate =
+                module_path.parent_path() / (module_path.stem().string() + ".webgpu.tmp.spv");
             if (!WriteSpirv(intermediate, rewritten)) {
                 error = "cannot write the intermediate module";
                 return false;
@@ -484,12 +481,11 @@ namespace Engine::ShaderBake {
             // so it is captured rather than discarded and quoted back in the
             // error message.
             const std::string redirect = " > " + Quote(log_path) + " 2>&1";
-            const std::string convert = is_tint
-                                            ? Quote(options.converter_executable) + " -f wgsl -o " + Quote(wgsl_path)
-                                                  + " " + Quote(intermediate) + k_tint_flags + sampler_mapping
-                                                  + redirect
-                                            : Quote(options.converter_executable) + " " + Quote(intermediate) + " "
-                                                  + Quote(wgsl_path) + redirect;
+            const std::string convert = is_tint ? Quote(options.converter_executable) + " -f wgsl -o "
+                                                      + Quote(wgsl_path) + " " + Quote(intermediate) + k_tint_flags
+                                                      + sampler_mapping + redirect
+                                                : Quote(options.converter_executable) + " " + Quote(intermediate) + " "
+                                                      + Quote(wgsl_path) + redirect;
             const bool converted = Run(convert) == 0 && std::filesystem::is_regular_file(wgsl_path);
             std::error_code remove_error;
             std::filesystem::remove(intermediate, remove_error);
@@ -510,8 +506,7 @@ namespace Engine::ShaderBake {
                 std::set<std::pair<uint32_t, uint32_t>> declared;
                 const std::regex slot(R"(@group\((\d+)u?\)\s*@binding\((\d+)u?\))");
                 const std::string text = wgsl_text.str();
-                for (auto it = std::sregex_iterator(text.begin(), text.end(), slot);
-                     it != std::sregex_iterator();
+                for (auto it = std::sregex_iterator(text.begin(), text.end(), slot); it != std::sregex_iterator();
                      ++it) {
                     declared.emplace(
                         static_cast<uint32_t>(std::stoul((*it)[1].str())),
@@ -598,8 +593,7 @@ namespace Engine::ShaderBake {
     } // namespace
 
     std::string DefaultConverterExecutable() {
-        if (const char *converter = std::getenv("SHADER_WGSL_CONVERTER");
-            converter != nullptr && *converter != '\0') {
+        if (const char *converter = std::getenv("SHADER_WGSL_CONVERTER"); converter != nullptr && *converter != '\0') {
             return converter;
         }
         if (const char *tint = std::getenv("TINT"); tint != nullptr && *tint != '\0') {
@@ -648,8 +642,7 @@ namespace Engine::ShaderBake {
         // The scratch files go next to the module rather than in the system temporary
         // directory: a build step may run in an environment that refuses writes there, and the
         // module's own directory is known to be writable because the bake writes beside it.
-        const std::filesystem::path scratch =
-            scratch_directory / ("needrename_wgsl_" + std::to_string(std::rand()));
+        const std::filesystem::path scratch = scratch_directory / ("needrename_wgsl_" + std::to_string(std::rand()));
         const std::filesystem::path intermediate = scratch.string() + ".spv";
         const std::filesystem::path output = scratch.string() + ".wgsl";
         const std::filesystem::path log_path = scratch.string() + ".log";
@@ -660,11 +653,10 @@ namespace Engine::ShaderBake {
 
         const bool is_tint = converter_executable.find("tint") != std::string::npos;
         const std::string redirect = " > " + Quote(log_path) + " 2>&1";
-        const std::string command = is_tint
-                                        ? Quote(converter_executable) + " -f wgsl -o " + Quote(output) + " "
-                                              + Quote(intermediate) + k_tint_flags + sampler_mapping + redirect
-                                        : Quote(converter_executable) + " " + Quote(intermediate) + " "
-                                              + Quote(output) + redirect;
+        const std::string command =
+            is_tint ? Quote(converter_executable) + " -f wgsl -o " + Quote(output) + " " + Quote(intermediate)
+                          + k_tint_flags + sampler_mapping + redirect
+                    : Quote(converter_executable) + " " + Quote(intermediate) + " " + Quote(output) + redirect;
         const bool converted = Run(command) == 0 && std::filesystem::is_regular_file(output);
         std::filesystem::remove(intermediate, remove_error);
         if (!converted) {
@@ -746,9 +738,3 @@ namespace Engine::ShaderBake {
         return static_cast<int>(failures);
     }
 } // namespace Engine::ShaderBake
-
-
-
-
-
-

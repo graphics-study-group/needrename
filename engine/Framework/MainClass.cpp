@@ -146,9 +146,9 @@ namespace Engine {
             .application_version = 0,
         };
         this->m_device_context = std::make_unique<Rhi::DeviceContext>(cfg);
-        const Rhi::Extent2D render_extent = is_headless
-                                                ? Rhi::Extent2D{(uint32_t)opt->resol_x, (uint32_t)opt->resol_y}
-                                                : Rhi::Extent2D{0, 0}; // windowed: render system derives from SDL pixels
+        const Rhi::Extent2D render_extent =
+            is_headless ? Rhi::Extent2D{(uint32_t)opt->resol_x, (uint32_t)opt->resol_y}
+                        : Rhi::Extent2D{0, 0}; // windowed: render system derives from SDL pixels
         this->renderer = std::make_shared<RenderSystem>(this->window, *this->m_device_context, render_extent);
         this->physics = std::make_shared<PhysicsSystem>();
         this->world = std::make_shared<WorldSystem>();
@@ -239,9 +239,7 @@ namespace Engine {
         return shader_compiler;
     }
 
-    void MainClass::SetRenderGraph(
-        std::unique_ptr<RenderGraph> graph, RGTextureHandle final_color_attachment_id
-    ) {
+    void MainClass::SetRenderGraph(std::unique_ptr<RenderGraph> graph, RGTextureHandle final_color_attachment_id) {
         this->render_graph = std::move(graph);
         this->m_final_color_attachment_id = final_color_attachment_id;
     }
@@ -349,8 +347,3 @@ namespace Engine {
         );
     }
 } // namespace Engine
-
-
-
-
-

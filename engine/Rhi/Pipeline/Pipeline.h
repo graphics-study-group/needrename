@@ -39,7 +39,9 @@ namespace Engine::Rhi {
          * invalid rather than throwing, because a material that cannot build is a
          * content problem, not a programming one.
          */
-        static Pipeline Create(const DeviceContext &device_context, const GraphicsPipelineBuildDescription &description);
+        static Pipeline Create(
+            const DeviceContext &device_context, const GraphicsPipelineBuildDescription &description
+        );
 
         ~Pipeline();
 

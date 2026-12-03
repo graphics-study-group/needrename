@@ -1,15 +1,15 @@
 #include "Render/Asset/Shader/ShaderCompiler.h"
+#include "Rhi/Backend/Vulkan/VulkanStructs.h"
 #include "Rhi/Device/AllocatorState.h"
 #include "Rhi/Device/DeviceContext.h"
 #include "Rhi/Device/DeviceInterface.h"
 #include "Rhi/Device/MemoryTypes.h"
-#include "Rhi/Backend/Vulkan/VulkanStructs.h"
 #include "Rhi/Resource/DescriptorArena.h"
+#include <Rhi/Backend/Vulkan/VulkanHandles.h>
 #include <SDL3/SDL.h>
 #include <cassert>
 #include <iostream>
 #include <vulkan/vulkan.hpp>
-#include <Rhi/Backend/Vulkan/VulkanHandles.h>
 
 using namespace Engine;
 
@@ -131,12 +131,3 @@ int main() {
     std::cout << "Rhi standalone test PASSED." << std::endl;
     return 0;
 }
-
-
-
-
-
-
-
-
-

@@ -1,6 +1,5 @@
 #include "ConvexCollisionDetector.h"
 
-
 #include <Physics/Collision/SpatialHashBroadDetector.h>
 #include <Physics/PhysicsDispatch.h>
 #include <Physics/PhysicsScene.h>
@@ -177,7 +176,8 @@ namespace Engine {
         const DetectPushParams params{m_impl->contact_margin, m_impl->shape_slot_count, m_impl->contact_capacity};
 
         const uint32_t detect_wg = std::max(1u, (m_impl->max_input_collision_pairs + 63u) / 64u);
-        m_impl->detect_kernel->Dispatch(encoder,
+        m_impl->detect_kernel->Dispatch(
+            encoder,
             {{"ShapeAlive", *gpu.shape_alive},
              {"ShapeType", *gpu.shape_type},
              {"ShapeFeature", *gpu.shape_feature},
@@ -196,6 +196,3 @@ namespace Engine {
         );
     }
 } // namespace Engine
-
-
-

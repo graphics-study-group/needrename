@@ -1,8 +1,8 @@
 #include "Rhi/Pipeline/ComputeKernel.h"
 #include "Rhi/Backend/Vulkan/VulkanHandles.h"
 
-#include "Rhi/Buffer/DeviceBuffer.h"
 #include "Rhi/Backend/Vulkan/VulkanDebugUtils.h"
+#include "Rhi/Buffer/DeviceBuffer.h"
 #include "Rhi/Device/DeviceContext.h"
 #include "Rhi/Device/DeviceInterface.h"
 #include "Rhi/Pipeline/InterfaceBindingResolver.h"
@@ -93,7 +93,8 @@ namespace Engine::Rhi {
             if (push_constant_size > 0) {
                 pc_ranges.emplace_back(vk::ShaderStageFlagBits::eCompute, 0, push_constant_size);
             }
-            const vk::DescriptorSetLayout descriptor_set_layout = ToVulkanDescriptorSetLayout(pass_info.desc_layout.handle);
+            const vk::DescriptorSetLayout descriptor_set_layout =
+                ToVulkanDescriptorSetLayout(pass_info.desc_layout.handle);
             vk::PipelineLayoutCreateInfo plci{vk::PipelineLayoutCreateFlags{}, {descriptor_set_layout}, pc_ranges};
             pass_info.pipeline_layout = device.createPipelineLayoutUnique(plci);
             DEBUG_SET_NAME_TEMPLATE(
@@ -344,9 +345,7 @@ namespace Engine::Rhi {
         );
         encoder.BindDescriptorSet(0, set);
         if (push != nullptr && push_size > 0) {
-            encoder.SetKernelParams(
-                std::span<const std::byte>(static_cast<const std::byte *>(push), push_size)
-            );
+            encoder.SetKernelParams(std::span<const std::byte>(static_cast<const std::byte *>(push), push_size));
         }
         encoder.DispatchCompute(group_count_x, group_count_y, group_count_z);
     }
@@ -398,22 +397,3 @@ namespace Engine::Rhi {
         return pimpl->kernels.size();
     }
 } // namespace Engine::Rhi
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

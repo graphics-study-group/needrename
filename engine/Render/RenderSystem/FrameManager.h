@@ -120,8 +120,8 @@ namespace Engine {
              * once each frame.
              */
             CommandBuffer BeginMainCommandBuffer();
-        /// @brief The encoder over the current frame's main command buffer.
-        Rhi::CommandEncoder &GetMainEncoder();
+            /// @brief The encoder over the current frame's main command buffer.
+            Rhi::CommandEncoder &GetMainEncoder();
 
             /**
              * @brief Get the raw main command buffer handle of the current
@@ -214,5 +214,3 @@ namespace Engine {
 } // namespace Engine
 
 #endif // RENDER_RENDERSYSTEM_FRAMEMANAGER_INCLUDED
-
-

@@ -216,7 +216,11 @@ namespace Engine::Rhi {
                 samplers = &immutable_sampler_storage->back();
             }
             bindings.emplace_back(
-                binding.binding, ToVulkanDescriptorType(binding.type), binding.count, vk::ShaderStageFlagBits::eAll, samplers
+                binding.binding,
+                ToVulkanDescriptorType(binding.type),
+                binding.count,
+                vk::ShaderStageFlagBits::eAll,
+                samplers
             );
         }
         return bindings;
@@ -270,11 +274,3 @@ namespace Engine::Rhi {
 } // namespace Engine::Rhi
 
 #endif // ENGINE_RHI_VULKANHANDLES_INCLUDED
-
-
-
-
-
-
-
-

@@ -216,10 +216,26 @@ namespace {
             }
             const size_t bytes = static_cast<size_t>(gpu.rigid_body_slot_count) * sizeof(glm::vec4);
             const vk::BufferCopy copy{0u, 0u, bytes};
-            cb.copyBuffer(Rhi::ToVulkanBuffer(gpu.rigid_body_center_world_position->GetBuffer()), Rhi::ToVulkanBuffer(pos_staging->GetBuffer()), copy);
-            cb.copyBuffer(Rhi::ToVulkanBuffer(gpu.rigid_body_center_world_rotation->GetBuffer()), Rhi::ToVulkanBuffer(rot_staging->GetBuffer()), copy);
-            cb.copyBuffer(Rhi::ToVulkanBuffer(gpu.rigid_body_linear_velocity->GetBuffer()), Rhi::ToVulkanBuffer(linvel_staging->GetBuffer()), copy);
-            cb.copyBuffer(Rhi::ToVulkanBuffer(gpu.rigid_body_angular_velocity->GetBuffer()), Rhi::ToVulkanBuffer(angvel_staging->GetBuffer()), copy);
+            cb.copyBuffer(
+                Rhi::ToVulkanBuffer(gpu.rigid_body_center_world_position->GetBuffer()),
+                Rhi::ToVulkanBuffer(pos_staging->GetBuffer()),
+                copy
+            );
+            cb.copyBuffer(
+                Rhi::ToVulkanBuffer(gpu.rigid_body_center_world_rotation->GetBuffer()),
+                Rhi::ToVulkanBuffer(rot_staging->GetBuffer()),
+                copy
+            );
+            cb.copyBuffer(
+                Rhi::ToVulkanBuffer(gpu.rigid_body_linear_velocity->GetBuffer()),
+                Rhi::ToVulkanBuffer(linvel_staging->GetBuffer()),
+                copy
+            );
+            cb.copyBuffer(
+                Rhi::ToVulkanBuffer(gpu.rigid_body_angular_velocity->GetBuffer()),
+                Rhi::ToVulkanBuffer(angvel_staging->GetBuffer()),
+                copy
+            );
         }
 
         /// Make the readback visible to the host after the submission completes.
@@ -236,9 +252,12 @@ namespace {
         void Step(uint32_t steps) {
             for (uint32_t i = 0; i < steps; ++i) {
                 const auto &queues = rsys.GetDeviceInterface().GetQueueInfo();
-                auto cb = ToVulkanDevice(rsys.GetDeviceInterface().GetDevice()).allocateCommandBuffers(
-                    vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
-                )[0];
+                auto cb = ToVulkanDevice(rsys.GetDeviceInterface().GetDevice())
+                              .allocateCommandBuffers(
+                                  vk::CommandBufferAllocateInfo{
+                                      queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1
+                                  }
+                              )[0];
                 cb.begin(vk::CommandBufferBeginInfo{});
                 Rhi::CommandEncoder step_encoder{Rhi::FromVulkan(cb)};
                 physics.GPUStep(step_encoder);
@@ -286,9 +305,11 @@ namespace {
     void StepAll(RenderSystem &rsys, PhysicsSystem &physics, const std::vector<Fixture *> &fixtures, uint32_t steps) {
         for (uint32_t s = 0; s < steps; ++s) {
             const auto &queues = rsys.GetDeviceInterface().GetQueueInfo();
-            auto cb = ToVulkanDevice(rsys.GetDeviceInterface().GetDevice()).allocateCommandBuffers(
-                vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
-            )[0];
+            auto cb =
+                ToVulkanDevice(rsys.GetDeviceInterface().GetDevice())
+                    .allocateCommandBuffers(
+                        vk::CommandBufferAllocateInfo{queues.graphicsPool.get(), vk::CommandBufferLevel::ePrimary, 1}
+                    )[0];
             cb.begin(vk::CommandBufferBeginInfo{});
             Rhi::CommandEncoder step_encoder{Rhi::FromVulkan(cb)};
             physics.GPUStep(step_encoder);
@@ -547,6 +568,3 @@ int main() {
     std::cerr << "xpbd_reduce_capacity_test FAILED (" << g_failures << " failures)." << std::endl;
     return 1;
 }
-
-
-

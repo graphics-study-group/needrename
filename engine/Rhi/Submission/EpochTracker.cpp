@@ -167,7 +167,3 @@ namespace Engine::Rhi {
         return m_outstanding.contains(epoch);
     }
 } // namespace Engine::Rhi
-
-
-
-

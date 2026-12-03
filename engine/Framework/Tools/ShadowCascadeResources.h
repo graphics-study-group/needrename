@@ -35,8 +35,11 @@ namespace Engine {
      *         order.
      */
     FRAMEWORK_API std::vector<RGTextureHandle> AddShadowCascadePasses(
-        RenderGraphBuilder &builder, RenderSystem &system, RGBufferHandle model_matrices,
-        bool add_passes = true, bool add_draws = true
+        RenderGraphBuilder &builder,
+        RenderSystem &system,
+        RGBufferHandle model_matrices,
+        bool add_passes = true,
+        bool add_draws = true
     );
 } // namespace Engine
 

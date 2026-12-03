@@ -174,4 +174,3 @@ namespace Engine::RenderSystemState {
         return sizeof(RendererDataStruct);
     };
 } // namespace Engine::RenderSystemState
-

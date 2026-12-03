@@ -117,4 +117,3 @@ namespace Engine {
 } // namespace Engine
 
 #endif // ENGINE_PHYSICS_CONVEXCOLLISIONDETECTOR_INCLUDED
-

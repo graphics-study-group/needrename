@@ -19,7 +19,6 @@
 #include <Render/UserInterface/GUISystem.h>
 #include <Rhi/Pipeline/ComputeKernel.h>
 
-
 #include <Rhi/Buffer/ComputeBuffer.h>
 
 namespace Engine {
@@ -79,9 +78,8 @@ namespace Engine {
             (diagnostic_skip & static_cast<uint32_t>(MainClass::DiagnosticSkip::ComputePasses)) != 0;
         const bool skip_shadow_draws =
             (diagnostic_skip & static_cast<uint32_t>(MainClass::DiagnosticSkip::ShadowDraws)) != 0;
-        const std::vector<RGTextureHandle> shadow_ids = AddShadowCascadePasses(
-            rgb, m_system, mm_handle, !skip_shadow_passes, !skip_shadow_draws
-        );
+        const std::vector<RGTextureHandle> shadow_ids =
+            AddShadowCascadePasses(rgb, m_system, mm_handle, !skip_shadow_passes, !skip_shadow_draws);
 
         // Set up the bloom kernel: one kernel exists per shader asset on the
         // device, no matter how many builders request it.
@@ -225,7 +223,3 @@ namespace Engine {
         return rgb.BuildRenderGraph();
     }
 } // namespace Engine
-
-
-
-

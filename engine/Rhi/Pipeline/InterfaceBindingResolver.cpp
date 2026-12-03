@@ -26,15 +26,15 @@ namespace Engine::Rhi {
             switch (buffer->type) {
             case SPInterfaceBuffer::Type::UniformBuffer:
                 return InterfaceBinding{
-                    .type = enforce_dynamic_uniform ? DescriptorType::UniformBufferDynamic
-                                                    : DescriptorType::UniformBuffer,
+                    .type =
+                        enforce_dynamic_uniform ? DescriptorType::UniformBufferDynamic : DescriptorType::UniformBuffer,
                     .image_layout = ResourceState::ShaderReadOnly,
                     .is_image = false
                 };
             case SPInterfaceBuffer::Type::StorageBuffer:
                 return InterfaceBinding{
-                    .type = enforce_dynamic_storage ? DescriptorType::StorageBufferDynamic
-                                                    : DescriptorType::StorageBuffer,
+                    .type =
+                        enforce_dynamic_storage ? DescriptorType::StorageBufferDynamic : DescriptorType::StorageBuffer,
                     .image_layout = ResourceState::ShaderReadOnly,
                     .is_image = false
                 };
@@ -46,6 +46,3 @@ namespace Engine::Rhi {
         return std::nullopt;
     }
 } // namespace Engine::Rhi
-
-
-

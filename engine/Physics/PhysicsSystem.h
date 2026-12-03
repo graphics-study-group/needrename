@@ -9,7 +9,6 @@
 #include "Solver/ISolver.h"
 #include "physics_export.h"
 
-
 namespace Engine {
     class PhysicsScene;
 
@@ -143,4 +142,3 @@ namespace Engine {
 } // namespace Engine
 
 #endif // ENGINE_PHYSICS_PHYSICSSYSTEM_INCLUDED
-

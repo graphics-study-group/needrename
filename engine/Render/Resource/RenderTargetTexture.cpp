@@ -86,5 +86,3 @@ namespace Engine {
         return support_atomic_access;
     }
 } // namespace Engine
-
-

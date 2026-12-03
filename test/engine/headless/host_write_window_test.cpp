@@ -31,13 +31,11 @@ using namespace Engine::Rhi;
 namespace {
     constexpr size_t PATTERN_WORDS = 16;
     constexpr uint32_t PATTERN_SEED = 0x9E3779B9u;
-}
+} // namespace
 
 int main(int, char **) {
     SDL_Init(SDL_INIT_VIDEO);
-    StartupOptions opt{
-        .resol_x = 320, .resol_y = 240, .headless = true, .title = "Host write window test"
-    };
+    StartupOptions opt{.resol_x = 320, .resol_y = 240, .headless = true, .title = "Host write window test"};
     auto cmc = MainClass::GetInstance();
     cmc->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_ERROR);
     auto rsys = cmc->GetRenderSystem();
@@ -112,9 +110,8 @@ int main(int, char **) {
     }
     if (mismatches != 0) {
         std::cerr << "Host write window test FAILED: " << mismatches << " of " << PATTERN_WORDS
-                  << " words differ; first at " << first_bad << " (" << got[first_bad] << " vs "
-                  << expected[first_bad] << "). The window was never published before the copy."
-                  << std::endl;
+                  << " words differ; first at " << first_bad << " (" << got[first_bad] << " vs " << expected[first_bad]
+                  << "). The window was never published before the copy." << std::endl;
         return 1;
     }
 

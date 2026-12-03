@@ -19,32 +19,32 @@ namespace {
     // that is where the transition code needed them first.
     constexpr bool HasReadAccess(Engine::Rhi::MemoryAccessTypeBuffer a) noexcept {
         return a.Test(Engine::Rhi::MemoryAccessTypeBufferBits::IndirectDrawRead)
-            || a.Test(Engine::Rhi::MemoryAccessTypeBufferBits::IndexRead)
-            || a.Test(Engine::Rhi::MemoryAccessTypeBufferBits::VertexRead)
-            || a.Test(Engine::Rhi::MemoryAccessTypeBufferBits::ShaderRead)
-            || a.Test(Engine::Rhi::MemoryAccessTypeBufferBits::ShaderSampled)
-            || a.Test(Engine::Rhi::MemoryAccessTypeBufferBits::ShaderRandomRead)
-            || a.Test(Engine::Rhi::MemoryAccessTypeBufferBits::TransferRead);
+               || a.Test(Engine::Rhi::MemoryAccessTypeBufferBits::IndexRead)
+               || a.Test(Engine::Rhi::MemoryAccessTypeBufferBits::VertexRead)
+               || a.Test(Engine::Rhi::MemoryAccessTypeBufferBits::ShaderRead)
+               || a.Test(Engine::Rhi::MemoryAccessTypeBufferBits::ShaderSampled)
+               || a.Test(Engine::Rhi::MemoryAccessTypeBufferBits::ShaderRandomRead)
+               || a.Test(Engine::Rhi::MemoryAccessTypeBufferBits::TransferRead);
     }
 
     constexpr bool HasWriteAccess(Engine::Rhi::MemoryAccessTypeBuffer a) noexcept {
         return a.Test(Engine::Rhi::MemoryAccessTypeBufferBits::ShaderRandomWrite)
-            || a.Test(Engine::Rhi::MemoryAccessTypeBufferBits::TransferWrite);
+               || a.Test(Engine::Rhi::MemoryAccessTypeBufferBits::TransferWrite);
     }
 
     constexpr bool HasReadAccess(Engine::Rhi::MemoryAccessTypeImage a) noexcept {
         return a.Test(Engine::Rhi::MemoryAccessTypeImageBits::ColorAttachmentRead)
-            || a.Test(Engine::Rhi::MemoryAccessTypeImageBits::DepthStencilAttachmentRead)
-            || a.Test(Engine::Rhi::MemoryAccessTypeImageBits::TransferRead)
-            || a.Test(Engine::Rhi::MemoryAccessTypeImageBits::ShaderSampledRead)
-            || a.Test(Engine::Rhi::MemoryAccessTypeImageBits::ShaderRandomRead);
+               || a.Test(Engine::Rhi::MemoryAccessTypeImageBits::DepthStencilAttachmentRead)
+               || a.Test(Engine::Rhi::MemoryAccessTypeImageBits::TransferRead)
+               || a.Test(Engine::Rhi::MemoryAccessTypeImageBits::ShaderSampledRead)
+               || a.Test(Engine::Rhi::MemoryAccessTypeImageBits::ShaderRandomRead);
     }
 
     constexpr bool HasWriteAccess(Engine::Rhi::MemoryAccessTypeImage a) noexcept {
         return a.Test(Engine::Rhi::MemoryAccessTypeImageBits::ColorAttachmentWrite)
-            || a.Test(Engine::Rhi::MemoryAccessTypeImageBits::DepthStencilAttachmentWrite)
-            || a.Test(Engine::Rhi::MemoryAccessTypeImageBits::TransferWrite)
-            || a.Test(Engine::Rhi::MemoryAccessTypeImageBits::ShaderRandomWrite);
+               || a.Test(Engine::Rhi::MemoryAccessTypeImageBits::DepthStencilAttachmentWrite)
+               || a.Test(Engine::Rhi::MemoryAccessTypeImageBits::TransferWrite)
+               || a.Test(Engine::Rhi::MemoryAccessTypeImageBits::ShaderRandomWrite);
     }
 
 #if defined(ENGINE_RHI_BACKEND_VULKAN)
@@ -760,7 +760,3 @@ namespace Engine {
     }
 
 } // namespace Engine
-
-
-
-

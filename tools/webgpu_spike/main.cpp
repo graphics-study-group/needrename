@@ -137,11 +137,7 @@ namespace {
     }
 
     void OnDeviceRequested(
-        WGPURequestDeviceStatus status,
-        WGPUDevice device,
-        WGPUStringView message,
-        void *userdata1,
-        void * /*userdata2*/
+        WGPURequestDeviceStatus status, WGPUDevice device, WGPUStringView message, void *userdata1, void * /*userdata2*/
     ) {
         auto &request = *static_cast<DeviceRequest *>(userdata1);
         if (status == WGPURequestDeviceStatus_Success) {
@@ -178,7 +174,10 @@ namespace {
         void * /*userdata2*/
     ) {
         std::printf(
-            "  [uncaptured error type=%d] %.*s\n", static_cast<int>(type), static_cast<int>(message.length), message.data
+            "  [uncaptured error type=%d] %.*s\n",
+            static_cast<int>(type),
+            static_cast<int>(message.length),
+            message.data
         );
     }
 
@@ -392,16 +391,11 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         for (uint32_t index = 0; matches && index < k_element_count; ++index) {
             if (words[index] != index * 2 + 1) {
                 matches = false;
-                std::printf(
-                    "compute: element %u is %u, expected %u\n", index, words[index], index * 2 + 1
-                );
+                std::printf("compute: element %u is %u, expected %u\n", index, words[index], index * 2 + 1);
             }
         }
         std::printf(
-            "compute: %s (%zu of %u elements read back)\n",
-            matches ? "PASS" : "FAIL",
-            words.size(),
-            k_element_count
+            "compute: %s (%zu of %u elements read back)\n", matches ? "PASS" : "FAIL", words.size(), k_element_count
         );
 
         wgpuComputePassEncoderRelease(pass);
@@ -574,10 +568,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, nullptr);
             wgpuQueueSubmit(wgpuDeviceGetQueue(device), 1, &commands);
             WaitForQueue(instance, wgpuDeviceGetQueue(device));
-            const auto elapsed = std::chrono::duration<double, std::milli>(
-                                     std::chrono::steady_clock::now() - start
-            )
-                                     .count();
+            const auto elapsed =
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
             wgpuCommandBufferRelease(commands);
             wgpuCommandEncoderRelease(encoder);
             return elapsed;
@@ -776,8 +768,12 @@ fn read(@builtin(global_invocation_id) id: vec3<u32>) {
         // WebGPU requires the copy row pitch to be a multiple of 256 bytes, which
         // is why the target is 64 pixels of RGBA8 wide: 64 * 4 == 256.
         constexpr uint64_t k_row_bytes = k_render_target_size * 4;
-        WGPUBuffer readback =
-            CreateBuffer(device, "spike.triangle.readback", k_row_bytes * k_render_target_size, WGPUBufferUsage_CopyDst | WGPUBufferUsage_MapRead);
+        WGPUBuffer readback = CreateBuffer(
+            device,
+            "spike.triangle.readback",
+            k_row_bytes * k_render_target_size,
+            WGPUBufferUsage_CopyDst | WGPUBufferUsage_MapRead
+        );
         WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(device, nullptr);
         WGPUTexelCopyTextureInfo source_info{};
         source_info.texture = source;
@@ -794,8 +790,7 @@ fn read(@builtin(global_invocation_id) id: vec3<u32>) {
         wgpuQueueSubmit(wgpuDeviceGetQueue(device), 1, &commands);
         WaitForQueue(instance, wgpuDeviceGetQueue(device));
 
-        const std::vector<uint32_t> words =
-            ReadBack(instance, readback, k_row_bytes * k_render_target_size);
+        const std::vector<uint32_t> words = ReadBack(instance, readback, k_row_bytes * k_render_target_size);
         // How much of the target the triangle covered, which is what tells a
         // "nothing was drawn" result apart from a wrong pixel offset.
         size_t non_black = 0;

@@ -13,8 +13,8 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
-#include <vector>
 #include <stdexcept>
+#include <vector>
 #include <webgpu/webgpu.h>
 
 namespace Engine::Rhi {
@@ -39,7 +39,11 @@ namespace Engine::Rhi {
     struct SubmissionHelper::impl {
         WGPUDevice device{nullptr};
         WGPUQueue queue{nullptr};
-        enum class State { Reset, Enqueued, Submitted } state{State::Reset};
+        enum class State {
+            Reset,
+            Enqueued,
+            Submitted
+        } state{State::Reset};
     };
 
     SubmissionHelper::SubmissionHelper(
@@ -63,15 +67,11 @@ namespace Engine::Rhi {
             );
         }
         // The write is queued here. There is nothing to copy into and nothing to free.
-        wgpuQueueWriteBuffer(
-            pimpl->queue, ToWgpuBuffer(buffer.GetBuffer()), buffer_offset, data.data(), data.size()
-        );
+        wgpuQueueWriteBuffer(pimpl->queue, ToWgpuBuffer(buffer.GetBuffer()), buffer_offset, data.data(), data.size());
         pimpl->state = impl::State::Enqueued;
     }
 
-    void SubmissionHelper::EnqueueTextureBufferSubmission(
-        const Texture &texture, std::span<const std::byte> data
-    ) {
+    void SubmissionHelper::EnqueueTextureBufferSubmission(const Texture &texture, std::span<const std::byte> data) {
         if (pimpl->state == impl::State::Submitted) {
             throw std::runtime_error(
                 "SubmissionHelper: enqueueing while a deferred batch is pending; call "
@@ -93,13 +93,11 @@ namespace Engine::Rhi {
 
         const size_t source_tight_row = tight_row;
         const size_t source_layer_bytes = source_tight_row * desc.height;
-        std::vector<std::byte> padded(
-            static_cast<size_t>(padded_row) * desc.height * slices, std::byte{0}
-        );
+        std::vector<std::byte> padded(static_cast<size_t>(padded_row) * desc.height * slices, std::byte{0});
         for (uint32_t slice = 0; slice < slices; slice++) {
             for (uint32_t row = 0; row < desc.height; row++) {
-                const size_t source_offset = static_cast<size_t>(slice) * source_layer_bytes
-                                             + static_cast<size_t>(row) * source_tight_row;
+                const size_t source_offset =
+                    static_cast<size_t>(slice) * source_layer_bytes + static_cast<size_t>(row) * source_tight_row;
                 std::memcpy(
                     padded.data() + static_cast<size_t>(slice) * padded_row * desc.height
                         + static_cast<size_t>(row) * padded_row,
@@ -148,7 +146,10 @@ namespace Engine::Rhi {
         }
 
         void WriteTextureRows(
-            WGPUQueue queue, const Texture &texture, const std::vector<std::byte> &data, uint32_t layer_count,
+            WGPUQueue queue,
+            const Texture &texture,
+            const std::vector<std::byte> &data,
+            uint32_t layer_count,
             uint32_t bytes_per_row
         ) {
             const Texture::TextureDesc &desc = texture.GetTextureDescription();
@@ -161,9 +162,7 @@ namespace Engine::Rhi {
             layout.rowsPerImage = desc.height;
 
             WGPUExtent3D extent{desc.width, desc.height, desc.depth == 0 ? 1u : desc.depth};
-            wgpuQueueWriteTexture(
-                queue, &destination, data.data(), data.size() * layer_count, &layout, &extent
-            );
+            wgpuQueueWriteTexture(queue, &destination, data.data(), data.size() * layer_count, &layout, &extent);
             static_cast<void>(layer_count);
         }
     } // namespace
@@ -211,9 +210,8 @@ namespace Engine::Rhi {
         WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(pimpl->device, nullptr);
         for (uint32_t layer = 0; layer < layer_count; layer++) {
             WGPURenderPassDepthStencilAttachment attachment = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
-            attachment.view = ToWgpuTextureView(
-                texture.GetImageView(TextureSubresourceRange{layer, 1, 0, desc.mipmap_levels})
-            );
+            attachment.view =
+                ToWgpuTextureView(texture.GetImageView(TextureSubresourceRange{layer, 1, 0, desc.mipmap_levels}));
             attachment.depthLoadOp = WGPULoadOp_Clear;
             attachment.depthStoreOp = WGPUStoreOp_Store;
             attachment.depthClearValue = depth;
@@ -257,4 +255,3 @@ namespace Engine::Rhi {
         pimpl->state = impl::State::Reset;
     }
 } // namespace Engine::Rhi
-

@@ -10,7 +10,6 @@
 #include "Rhi/Backend/Vulkan/VulkanImageUtils.h"
 #endif
 
-
 namespace Engine {
     RenderGraphPassBuilder &RenderGraphPassBuilder::SetPassFunction(
         std::function<void(CommandBuffer &, const RenderGraph &)> fn
@@ -66,7 +65,8 @@ namespace Engine {
             // A pass covers everything its attachments can cover; the smaller of
             // them wins, which is what the render area has always been.
             description.area = Rhi::Rect2D{
-                Rhi::Offset2D{0, 0}, Rhi::Extent2D{std::numeric_limits<uint32_t>::max(), std::numeric_limits<uint32_t>::max()}
+                Rhi::Offset2D{0, 0},
+                Rhi::Extent2D{std::numeric_limits<uint32_t>::max(), std::numeric_limits<uint32_t>::max()}
             };
             description.color_attachments.reserve(ca.size());
             for (const auto &attachment : ca) {
@@ -106,8 +106,3 @@ namespace Engine {
         return *this;
     }
 } // namespace Engine
-
-
-
-
-

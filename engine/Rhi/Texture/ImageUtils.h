@@ -150,7 +150,6 @@ namespace Engine::Rhi {
         return format == ImageFormat::R8G8B8A8UNorm || format == ImageFormat::R8G8B8A8SRGB;
     }
 
-
     /**
      * @brief The VkFormat number of a format, for APIs that speak Vulkan's numbering.
      *
@@ -223,7 +222,6 @@ namespace Engine::Rhi {
         }
     }
 
-
     /// @brief Whether a format carries a depth aspect.
     ///
     /// It lived in the Vulkan image utilities while Vulkan was the only backend that had to
@@ -234,4 +232,3 @@ namespace Engine::Rhi {
     }
 } // namespace Engine::Rhi
 #endif // ENGINE_RHI_IMAGEUTILS_INCLUDED
-

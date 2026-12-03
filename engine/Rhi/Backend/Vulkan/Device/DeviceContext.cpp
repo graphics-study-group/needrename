@@ -58,10 +58,13 @@ namespace Engine::Rhi {
 
     DeviceContext::DeviceContext(DeviceInterface::DeviceConfiguration cfg) : pimpl(std::make_unique<impl>()) {
         pimpl->device_interface = std::make_unique<DeviceInterface>(std::move(cfg));
-        VULKAN_HPP_DEFAULT_DISPATCHER.init(ToVulkanInstance(pimpl->device_interface->GetInstance()), ::vkGetInstanceProcAddr);
+        VULKAN_HPP_DEFAULT_DISPATCHER.init(
+            ToVulkanInstance(pimpl->device_interface->GetInstance()), ::vkGetInstanceProcAddr
+        );
         VULKAN_HPP_DEFAULT_DISPATCHER.init(ToVulkanDevice(pimpl->device_interface->GetDevice()));
 
-        pimpl->immutable_resource_cache = std::make_unique<ImmutableResourceCache>(pimpl->device_interface->GetDevice());
+        pimpl->immutable_resource_cache =
+            std::make_unique<ImmutableResourceCache>(pimpl->device_interface->GetDevice());
         pimpl->allocator_state = std::make_unique<AllocatorState>(*pimpl->device_interface);
         pimpl->epoch_tracker = std::make_unique<EpochTracker>(pimpl->device_interface->GetDevice());
         // The arena reads the tracker, so the tracker must exist first.
@@ -217,14 +220,14 @@ namespace Engine::Rhi {
             case DescriptorType::UniformBufferDynamic:
             case DescriptorType::StorageBuffer:
             case DescriptorType::StorageBufferDynamic:
-                buffer_infos[i] = vk::DescriptorBufferInfo{
-                    ToVulkanBuffer(write.buffer), write.offset, write.range
-                };
+                buffer_infos[i] = vk::DescriptorBufferInfo{ToVulkanBuffer(write.buffer), write.offset, write.range};
                 vk_write.pBufferInfo = &buffer_infos[i];
                 break;
             case DescriptorType::CombinedImageSampler:
                 image_infos[i] = vk::DescriptorImageInfo{
-                    ToVulkanSampler(write.sampler), ToVulkanImageView(write.image_view), vk::ImageLayout::eReadOnlyOptimal
+                    ToVulkanSampler(write.sampler),
+                    ToVulkanImageView(write.image_view),
+                    vk::ImageLayout::eReadOnlyOptimal
                 };
                 vk_write.pImageInfo = &image_infos[i];
                 break;
@@ -235,13 +238,13 @@ namespace Engine::Rhi {
                 vk_write.pImageInfo = &image_infos[i];
                 break;
             case DescriptorType::Sampler:
-                image_infos[i] = vk::DescriptorImageInfo{ToVulkanSampler(write.sampler), nullptr, vk::ImageLayout::eUndefined};
+                image_infos[i] =
+                    vk::DescriptorImageInfo{ToVulkanSampler(write.sampler), nullptr, vk::ImageLayout::eUndefined};
                 vk_write.pImageInfo = &image_infos[i];
                 break;
             case DescriptorType::StorageImage:
-                image_infos[i] = vk::DescriptorImageInfo{
-                    nullptr, ToVulkanImageView(write.image_view), vk::ImageLayout::eGeneral
-                };
+                image_infos[i] =
+                    vk::DescriptorImageInfo{nullptr, ToVulkanImageView(write.image_view), vk::ImageLayout::eGeneral};
                 vk_write.pImageInfo = &image_infos[i];
                 break;
             }
@@ -251,8 +254,8 @@ namespace Engine::Rhi {
         ToVulkanDevice(pimpl->device_interface->GetDevice()).updateDescriptorSets(vk_writes, {});
     }
     bool DeviceContext::WaitForFence(FenceHandle fence, uint64_t timeout_ns) {
-        const vk::Result result =
-            ToVulkanDevice(pimpl->device_interface->GetDevice()).waitForFences({ToVulkanFence(fence)}, vk::True, timeout_ns);
+        const vk::Result result = ToVulkanDevice(pimpl->device_interface->GetDevice())
+                                      .waitForFences({ToVulkanFence(fence)}, vk::True, timeout_ns);
         if (result != vk::Result::eSuccess) {
             return false;
         }
@@ -273,23 +276,21 @@ namespace Engine::Rhi {
         std::vector<vk::SemaphoreSubmitInfo> waits;
         waits.reserve(submission.waits.size());
         for (const SubmissionDependency &dependency : submission.waits) {
-            waits.push_back(vk::SemaphoreSubmitInfo{
-                ToVulkanSemaphore(dependency.semaphore),
-                dependency.value,
-                ToVkStage(dependency.stage),
-                1
-            });
+            waits.push_back(
+                vk::SemaphoreSubmitInfo{
+                    ToVulkanSemaphore(dependency.semaphore), dependency.value, ToVkStage(dependency.stage), 1
+                }
+            );
         }
 
         std::vector<vk::SemaphoreSubmitInfo> signals;
         signals.reserve(submission.signals.size());
         for (const SubmissionDependency &dependency : submission.signals) {
-            signals.push_back(vk::SemaphoreSubmitInfo{
-                ToVulkanSemaphore(dependency.semaphore),
-                dependency.value,
-                ToVkStage(dependency.stage),
-                1
-            });
+            signals.push_back(
+                vk::SemaphoreSubmitInfo{
+                    ToVulkanSemaphore(dependency.semaphore), dependency.value, ToVkStage(dependency.stage), 1
+                }
+            );
         }
 
         std::vector<vk::CommandBufferSubmitInfo> command_buffers;
@@ -307,28 +308,9 @@ namespace Engine::Rhi {
         // passes a callback gets no callback, and anything the callback was to do (reporting an
         // epoch, releasing a parked resource) never happens.
         if (submission.on_complete && submit_fence != nullptr) {
-            pimpl->pending_completions.push_back(DeviceContext::impl::PendingCompletion{submit_fence, submission.on_complete});
+            pimpl->pending_completions.push_back(
+                DeviceContext::impl::PendingCompletion{submit_fence, submission.on_complete}
+            );
         }
     }
 } // namespace Engine::Rhi
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

@@ -83,11 +83,7 @@ namespace Engine {
             if (stride == 0) continue;
 
             // alignment is required only if VK_KHR_portability_subset is enabled.
-            ret.push_back(
-                Rhi::VertexBinding{
-                    stride, false
-                }
-            );
+            ret.push_back(Rhi::VertexBinding{stride, false});
         }
 
         ret.shrink_to_fit();
@@ -154,7 +150,3 @@ namespace Engine {
         return ret;
     }
 } // namespace Engine
-
-
-
-

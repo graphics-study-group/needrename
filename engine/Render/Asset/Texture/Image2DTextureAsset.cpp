@@ -102,7 +102,6 @@ namespace Engine {
         // handle is a question about the enum, not about Vulkan.
         if (format == Rhi::ImageFormat::UNDEFINED) {
             throw std::runtime_error("Unsupported image format for texture.");
-
         }
         ktxTexture2 *texture = Create2DTextureFromData(width, height, format, data.data(), data.size());
         if (texture == nullptr) {
@@ -221,7 +220,3 @@ namespace Engine {
 } // namespace Engine
 
 #include "__generated__/Image2DTextureAsset.h.inc"
-
-
-
-

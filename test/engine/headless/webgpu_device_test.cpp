@@ -1,14 +1,14 @@
+#include "Rhi/Buffer/DeviceBuffer.h"
 #include "Rhi/Device/DeviceContext.h"
 #include "Rhi/Device/DeviceInterface.h"
 #include "Rhi/Pipeline/ComputeKernel.h"
 #include "Rhi/Resource/DescriptorArena.h"
 #include "Rhi/Resource/ImmutableResourceCache.h"
-#include "Rhi/Buffer/DeviceBuffer.h"
 #include "Rhi/Texture/ImageTexture.h"
 
+#include <SDL3/SDL.h>
 #include <cstdio>
 #include <cstdlib>
-#include <SDL3/SDL.h>
 #include <webgpu/webgpu.h>
 
 /**
@@ -130,9 +130,3 @@ int main() {
         return 1;
     }
 }
-
-
-
-
-
-

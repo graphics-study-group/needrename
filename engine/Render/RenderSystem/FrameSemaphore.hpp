@@ -5,9 +5,9 @@
 #include <optional>
 #include <utility>
 
+#include "Render/render_export.h"
 #include "Rhi/Device/Semaphore.h"
 #include "Rhi/RhiTypes.h"
-#include "Render/render_export.h"
 
 namespace Engine::RenderSystemState {
     /**
@@ -79,10 +79,11 @@ namespace Engine::RenderSystemState {
          * @brief A submission dependency waiting for this frame's timepoint.
          */
         Rhi::SubmissionDependency GetDependency(uint32_t timepoint) const noexcept {
-            return Rhi::SubmissionDependency{GetSemaphore(), GetTimepointValue(timepoint), Rhi::PipelineScope::Unspecified};
+            return Rhi::SubmissionDependency{
+                GetSemaphore(), GetTimepointValue(timepoint), Rhi::PipelineScope::Unspecified
+            };
         }
     };
 } // namespace Engine::RenderSystemState
 
 #endif // RENDER_RENDERSYSTEM_FRAMESEMAPHORE_INCLUDED
-
