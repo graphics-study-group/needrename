@@ -2,50 +2,61 @@
     "version": 3,
     "configurePresets": [
         {
+            "name": "base",
+            "hidden": true,
+            "displayName": "Base configuration (hidden)",
+            "description": "Everything shared by all platforms.",
+            "binaryDir": "${sourceDir}/build/${presetName}",
+            "installDir": "${sourceDir}/dist/${presetName}"
+        },
+        {
             "name": "linux-debug",
+            "inherits": "base",
             "displayName": "Linux Debug (clang)",
             "generator": "Ninja",
-            "binaryDir": "${sourceDir}/build/debug",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Debug",
                 "CMAKE_C_COMPILER": "clang",
                 "CMAKE_CXX_COMPILER": "clang++",
-                "CMAKE_INSTALL_PREFIX": "${sourceDir}/install",
                 "Python3_EXECUTABLE": "${sourceDir}/.venv/bin/python"
             }
         },
         {
             "name": "linux-release",
+            "inherits": "base",
             "displayName": "Linux Release (clang)",
             "generator": "Ninja",
-            "binaryDir": "${sourceDir}/build/release",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release",
                 "CMAKE_C_COMPILER": "clang",
                 "CMAKE_CXX_COMPILER": "clang++",
-                "CMAKE_INSTALL_PREFIX": "${sourceDir}/install",
                 "Python3_EXECUTABLE": "${sourceDir}/.venv/bin/python"
             }
         },
         {
             "name": "msvc",
+            "inherits": "base",
             "displayName": "Windows MSVC (Visual Studio 2026)",
             "generator": "Visual Studio 18 2026",
             "binaryDir": "${sourceDir}/build/msvc",
+            "environment": {
+                "CFLAGS": "/MP",
+                "CXXFLAGS": "/MP"
+            },
             "cacheVariables": {
-                "CMAKE_INSTALL_PREFIX": "${sourceDir}/install",
+                "ENGINE_RHI_BACKEND": "vulkan",
                 "Python3_EXECUTABLE": "${sourceDir}/.venv/Scripts/python.exe"
             }
         },
         {
             "name": "emscripten",
+            "inherits": "base",
             "displayName": "Emscripten browser build (WebGPU)",
             "generator": "Ninja",
             "binaryDir": "${sourceDir}/build/emscripten",
             "toolchainFile": "${sourceDir}/cmake/toolchains/emscripten.cmake",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Debug",
-                "CMAKE_INSTALL_PREFIX": "${sourceDir}/install-emscripten",
                 "ENGINE_RHI_BACKEND": "webgpu",
                 "ENGINE_BUILD_APPS": "ON",
                 "ENGINE_BUILD_DOCS": "OFF",
@@ -55,12 +66,11 @@
             }
         },
         {
-            "name": "webgpu-desktop",
+            "name": "msvc-webgpu-desktop",
+            "inherits": "base",
             "displayName": "Desktop WebGPU validation build (Dawn)",
             "generator": "Visual Studio 18 2026",
-            "binaryDir": "${sourceDir}/build/webgpu",
             "cacheVariables": {
-                "CMAKE_INSTALL_PREFIX": "${sourceDir}/install-webgpu",
                 "ENGINE_RHI_BACKEND": "webgpu",
                 "ENGINE_BUILD_APPS": "ON",
                 "ENGINE_BUILD_PYTHON_BINDINGS": "ON",
@@ -71,9 +81,9 @@
         },
         {
             "name": "host-tools",
+            "inherits": "base",
             "displayName": "Native host shader tools (browser prerequisite)",
             "generator": "Visual Studio 18 2026",
-            "binaryDir": "${sourceDir}/build/host-tools",
             "cacheVariables": {
                 "ENGINE_HOST_TOOLS_ONLY": "ON"
             }
@@ -104,12 +114,12 @@
         },
         {
             "name": "webgpu-desktop-debug",
-            "configurePreset": "webgpu-desktop",
+            "configurePreset": "msvc-webgpu-desktop",
             "configuration": "Debug"
         },
         {
             "name": "webgpu-desktop-release",
-            "configurePreset": "webgpu-desktop",
+            "configurePreset": "msvc-webgpu-desktop",
             "configuration": "Release"
         },
         {
@@ -139,5 +149,3 @@
         }
     ]
 }
-
-
