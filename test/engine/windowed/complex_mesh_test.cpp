@@ -119,7 +119,7 @@ void PrepareGui() {
     ImGui::End();
 }
 
-void SubmitSceneData(std::shared_ptr<RenderSystem> rsys, uint32_t id) {
+void SubmitSceneData(std::shared_ptr<RenderSystem> rsys, uint32_t) {
     rsys->GetSceneDataManager().SetLightDirectionalNonShadowCasting(
         0, GetCartesian(g_SceneData.zenith, g_SceneData.azimuth), glm::vec3{1.0, 1.0, 1.0}
     );
@@ -247,7 +247,7 @@ int main(int argc, char **argv) {
     transform.SetPosition({0.0f, 3.0f, 0.0f});
     transform.SetRotationEuler(glm::vec3{0.0, 0.0, 3.1415926});
     auto camera = std::make_shared<Camera>();
-    camera->set_aspect_ratio(1920.0 / 1080.0);
+    camera->set_aspect_ratio(1920.0f / 1080.0f);
     camera->UpdateViewMatrix(transform);
     rsys->GetCameraManager().RegisterCamera(camera);
     rsys->GetCameraManager().SetActiveCameraIndex(camera->m_display_id);

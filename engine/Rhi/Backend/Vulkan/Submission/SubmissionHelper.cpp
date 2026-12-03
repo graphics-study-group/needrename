@@ -11,6 +11,9 @@
 #include "Rhi/Backend/Vulkan/VulkanImageUtils.h"
 #include "Rhi/Texture/Texture.h"
 #include <SDL3/SDL.h>
+#include <stdexcept>
+#include <string>
+#include <system_error>
 
 namespace {
     enum class TextureTransferType {
@@ -151,6 +154,26 @@ namespace {
     }
 
     /**
+     * @brief Wait for a fence to signal, reporting any failure as a thrown exception.
+     *
+     * vulkan-hpp checks the result inside `waitForFences` and throws for everything
+     * except eSuccess and eTimeout, so comparing the returned result only ever observes
+     * eTimeout - a lost device arrives as an exception instead. Both routes end up as
+     * one message carrying `what`, so no failure is lost behind a dead comparison.
+     */
+    void WaitForFence(vk::Device device, vk::Fence fence, const char *what) {
+        vk::Result wait_result{};
+        try {
+            wait_result = device.waitForFences({fence}, true, std::numeric_limits<uint64_t>::max());
+        } catch (const std::system_error &error) {
+            throw std::runtime_error(std::string(what) + ": " + error.what());
+        }
+        if (wait_result != vk::Result::eSuccess) {
+            throw std::runtime_error(std::string(what) + ": " + vk::to_string(wait_result));
+        }
+    }
+
+    /**
      * @brief Release a batch's staging through the retirement facility.
      *
      * Exact mode: the named epoch is the submission that carried this staging
@@ -210,16 +233,32 @@ namespace Engine::Rhi {
     SubmissionHelper::~SubmissionHelper() {
         // A pending deferred batch must finish executing before its command
         // buffer and staging allocations are destroyed.
-        if (pimpl->m_state == BatchState::Submitted) {
-            ToVulkanDevice(m_device_interface.GetDevice()).waitForFences(
+        if (pimpl->m_state != BatchState::Submitted) {
+            return;
+        }
+        try {
+            const vk::Result wait_result = ToVulkanDevice(m_device_interface.GetDevice()).waitForFences(
                 {pimpl->m_completion_fence.get()}, true, std::numeric_limits<uint64_t>::max()
             );
-            // The fence was observed, so this helper can report the epoch it
-            // opened. Not reporting would strand the prefix behind it.
-            if (pimpl->m_active_epoch != INVALID_EPOCH_WATERMARK) {
-                m_epoch_tracker.ReportComplete(pimpl->m_active_epoch);
-                pimpl->m_active_epoch = INVALID_EPOCH_WATERMARK;
+            if (wait_result != vk::Result::eSuccess) {
+                SDL_LogWarn(
+                    SDL_LOG_CATEGORY_RENDER,
+                    "Pending submission had not signalled before teardown (%s); its staging stays parked.",
+                    vk::to_string(wait_result).c_str()
+                );
+                return;
             }
+        } catch (const std::exception &error) {
+            SDL_LogError(
+                SDL_LOG_CATEGORY_RENDER,
+                "Waiting for the pending submission failed: %s. Its staging stays parked.",
+                error.what()
+            );
+            return;
+        }
+        if (pimpl->m_active_epoch != INVALID_EPOCH_WATERMARK) {
+            m_epoch_tracker.ReportComplete(pimpl->m_active_epoch);
+            pimpl->m_active_epoch = INVALID_EPOCH_WATERMARK;
         }
     }
 
@@ -505,10 +544,7 @@ namespace Engine::Rhi {
         vk::CommandBufferSubmitInfo cbsinfo{cb.get()};
         vk::SubmitInfo2 sinfo{vk::SubmitFlags{}, {}, {cbsinfo}, {}};
         queue_info.graphicsQueue.submit2(sinfo, fence.get());
-        auto ret = device.waitForFences({fence.get()}, true, std::numeric_limits<uint64_t>::max());
-        if (ret != vk::Result::eSuccess) {
-            throw std::runtime_error(vk::to_string(ret) + " happened when waiting for immediate submission fences.");
-        }
+        WaitForFence(device, fence.get(), "Waiting for the immediate submission fence failed");
 
         // The submission is proven complete, so its epoch can be reported.
         // Reporting first is what lets the exact-mode release below free the
@@ -520,11 +556,7 @@ namespace Engine::Rhi {
     void SubmissionHelper::OnBatchComplete() {
         if (pimpl->m_state == BatchState::Submitted) {
             auto device = ToVulkanDevice(m_device_interface.GetDevice());
-            auto wfresult =
-                device.waitForFences({pimpl->m_completion_fence.get()}, true, std::numeric_limits<uint64_t>::max());
-            if (wfresult != vk::Result::eSuccess) {
-                throw std::runtime_error(vk::to_string(wfresult) + " happened when waiting for submission fences.");
-            }
+            WaitForFence(device, pimpl->m_completion_fence.get(), "Waiting for the submission fence failed");
 
             device.resetFences({pimpl->m_completion_fence.get()});
             pimpl->m_one_time_cb.reset();

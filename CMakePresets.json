@@ -70,6 +70,10 @@
             "inherits": "base",
             "displayName": "Desktop WebGPU validation build (Dawn)",
             "generator": "Visual Studio 18 2026",
+            "environment": {
+                "CFLAGS": "/MP",
+                "CXXFLAGS": "/MP"
+            },
             "cacheVariables": {
                 "ENGINE_RHI_BACKEND": "webgpu",
                 "ENGINE_BUILD_APPS": "ON",

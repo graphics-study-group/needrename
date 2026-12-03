@@ -37,35 +37,35 @@ inline std::vector<uint32_t> GetSpirvBinaryFromGLSL(std::filesystem::path p, ESh
 inline void PrintLayout(const Engine::Rhi::SPLayout &layout) {
     std::cout << "Interfaces: " << std::endl;
     for (const auto &i : layout.interfaces) {
-        if (auto ptr = dynamic_cast<const Engine::Rhi::SPInterfaceOpaqueImage *>(i.get())) {
+        if (auto image = dynamic_cast<const Engine::Rhi::SPInterfaceOpaqueImage *>(i.get())) {
             std::cout << "\t"
                       << std::format(
                              "{}: Set: {}, Binding: {}, Type: Image (size {}, flags {})",
                              i->name,
                              i->layout_set,
                              i->layout_binding,
-                             ptr->array_size,
-                             static_cast<uint32_t>(ptr->flags)
+                             image->array_size,
+                             static_cast<uint32_t>(image->flags)
                          )
                       << std::endl;
-        } else if (auto ptr = dynamic_cast<const Engine::Rhi::SPInterfaceOpaqueStorageImage *>(i.get())) {
+        } else if (auto storage_image = dynamic_cast<const Engine::Rhi::SPInterfaceOpaqueStorageImage *>(i.get())) {
             std::cout << "\t"
                       << std::format(
                              "{}: Set: {}, Binding: {}, Type: Storage Image (size {})",
                              i->name,
                              i->layout_set,
                              i->layout_binding,
-                             ptr->array_size
+                             storage_image->array_size
                          )
                       << std::endl;
-        } else if (auto ptr = dynamic_cast<const Engine::Rhi::SPInterfaceBuffer *>(i.get())) {
+        } else if (auto buffer = dynamic_cast<const Engine::Rhi::SPInterfaceBuffer *>(i.get())) {
             std::cout << "\t"
                       << std::format(
                              "{}: Set: {}, Binding: {}, Type: {}",
                              i->name,
                              i->layout_set,
                              i->layout_binding,
-                             ptr->type == Engine::Rhi::SPInterfaceBuffer::Type::StorageBuffer ? "SSBO" : "UBO"
+                             buffer->type == Engine::Rhi::SPInterfaceBuffer::Type::StorageBuffer ? "SSBO" : "UBO"
                          )
                       << std::endl;
         } else {

@@ -91,9 +91,7 @@ namespace Engine {
             /// @brief Skip the compute passes only.
             ComputePasses = 1u << 4,
             /// @brief Skip the draws inside the shadow map passes, keeping their clears.
-            ShadowDraws = 1u << 5,
-            /// @brief Skip the main lit pass.
-            LitPass = 1u << 6
+            ShadowDraws = 1u << 5
         };
 
         /**

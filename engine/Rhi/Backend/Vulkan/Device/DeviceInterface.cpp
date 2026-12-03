@@ -11,6 +11,19 @@
 
 VULKAN_HPP_DEFAULT_DISPATCH_LOADER_DYNAMIC_STORAGE
 
+namespace {
+    /// State that control cannot pass this point. Written once because each compiler
+    /// spells it differently, and because the trailing `return` that used to follow the
+    /// intrinsic reads as dead code (C4702) to the compiler that owns it.
+    [[noreturn]] void Unreachable() noexcept {
+#if defined(_MSC_VER)
+        __assume(false);
+#else
+        __builtin_unreachable();
+#endif
+    }
+} // namespace
+
 namespace Engine::Rhi {
     struct DeviceInterface::impl {
 
@@ -184,8 +197,8 @@ namespace Engine::Rhi {
         void CreateSurface(const DeviceConfiguration &cfg) {
             assert(this->instance);
 
-            vk::SurfaceKHR surface;
-            int ret = SDL_Vulkan_CreateSurface(cfg.window, instance.get(), nullptr, (VkSurfaceKHR *)&surface);
+            vk::SurfaceKHR raw_surface;
+            int ret = SDL_Vulkan_CreateSurface(cfg.window, instance.get(), nullptr, (VkSurfaceKHR *)&raw_surface);
 
             if (ret < 0) {
                 const std::string sdl_error{SDL_GetError()};
@@ -201,7 +214,7 @@ namespace Engine::Rhi {
             }
 
             // Pass the instance to it to assure successful deletion
-            this->surface = vk::UniqueSurfaceKHR(surface, instance.get());
+            this->surface = vk::UniqueSurfaceKHR(raw_surface, instance.get());
         }
 
         /**
@@ -213,7 +226,7 @@ namespace Engine::Rhi {
             auto queueFamilyProps = pd.getQueueFamilyProperties();
             SDL_LogDebug(SDL_LOG_CATEGORY_RENDER, "\tInspecting queue families");
 
-            for (size_t i = 0; i < queueFamilyProps.size(); i++) {
+            for (uint32_t i = 0; i < queueFamilyProps.size(); i++) {
                 const auto &prop = queueFamilyProps[i];
 
                 bool supportPresenting = false;
@@ -375,11 +388,11 @@ namespace Engine::Rhi {
             // discrete GPU by luck of the loader's sorting.
             vk::PhysicalDevice selected_device;
             int best_score = 0;
-            for (const auto &device : devices) {
-                const int score = GetPhysicalDeviceSuitabilityScore(device);
+            for (const auto &pd : devices) {
+                const int score = GetPhysicalDeviceSuitabilityScore(pd);
                 if (score > best_score) {
                     best_score = score;
-                    selected_device = device;
+                    selected_device = pd;
                 }
             }
 
@@ -419,7 +432,7 @@ namespace Engine::Rhi {
         /**
          * @brief Create the Vulkan device, and retrieve queues to submit command buffers to.
          */
-        void CreateDevice(const DeviceConfiguration &cfg) {
+        void CreateDevice() {
             assert(physical_device);
 
             SDL_LogInfo(SDL_LOG_CATEGORY_RENDER, "Creating logical device.");
@@ -467,7 +480,7 @@ namespace Engine::Rhi {
             dci.pNext = &pdf;
 
             // Fill up extensions
-            dci.enabledExtensionCount = DEVICE_EXTENSION_NAMES.size();
+            dci.enabledExtensionCount = static_cast<uint32_t>(DEVICE_EXTENSION_NAMES.size());
             std::vector<const char *> extensions;
             for (const auto &extension : DEVICE_EXTENSION_NAMES) {
                 extensions.push_back(extension);
@@ -482,7 +495,7 @@ namespace Engine::Rhi {
          * @brief Retrieve queues and create command pools to create
          * command buffers from.
          */
-        void CreateCommandPool(const DeviceConfiguration &cfg) {
+        void CreateCommandPool() {
             SDL_LogInfo(SDL_LOG_CATEGORY_RENDER, "Retreiving queues.");
             queues.graphicsQueue = device->getQueue(queue_families.graphics.value(), 0);
 
@@ -508,8 +521,8 @@ namespace Engine::Rhi {
             pimpl->CreateSurface(cfg);
         }
         pimpl->GetPhysicalDevice(cfg);
-        pimpl->CreateDevice(cfg);
-        pimpl->CreateCommandPool(cfg);
+        pimpl->CreateDevice();
+        pimpl->CreateCommandPool();
     }
     DeviceInterface::~DeviceInterface() = default;
 
@@ -551,12 +564,7 @@ namespace Engine::Rhi {
         case AsynchronousTransfer:
             return pimpl->queue_families.async_transfer;
         }
-#if defined(_MSC_VER)
-        __assume(false);
-#else
-        __builtin_unreachable();
-#endif
-        return std::nullopt;
+        Unreachable();
     }
     uint32_t DeviceInterface::QueryLimit(PhysicalDeviceLimitInteger limit) const {
         switch (limit) {
@@ -566,9 +574,12 @@ namespace Engine::Rhi {
         case MaxStorageBufferSize:
             return pimpl->physical_device_properties.limits.maxStorageBufferRange;
         case UniformBufferOffsetAlignment:
-            return pimpl->physical_device_properties.limits.minUniformBufferOffsetAlignment;
+            // VkDeviceSize is 64-bit; every alignment the spec allows fits in 32 bits.
+            assert(pimpl->physical_device_properties.limits.minUniformBufferOffsetAlignment <= UINT32_MAX);
+            return static_cast<uint32_t>(pimpl->physical_device_properties.limits.minUniformBufferOffsetAlignment);
         case StorageBufferOffsetAlignment:
-            return pimpl->physical_device_properties.limits.minStorageBufferOffsetAlignment;
+            assert(pimpl->physical_device_properties.limits.minStorageBufferOffsetAlignment <= UINT32_MAX);
+            return static_cast<uint32_t>(pimpl->physical_device_properties.limits.minStorageBufferOffsetAlignment);
         case AsyncTransferImageGranularityWidth:
             return std::get<0>(pimpl->queue_families.async_transfer_granularity);
         case AsyncTransferImageGranularityHeight:
@@ -576,14 +587,9 @@ namespace Engine::Rhi {
         case AsyncTransferImageGranularityDepth:
             return std::get<2>(pimpl->queue_families.async_transfer_granularity);
         }
-#if defined(_MSC_VER)
-        __assume(false);
-#else
-        __builtin_unreachable();
-#endif
-        return 0;
+        Unreachable();
     }
-    float DeviceInterface::QueryLimit(PhysicalDeviceLimitFloat limit) const {
+    float DeviceInterface::QueryLimit(PhysicalDeviceLimitFloat) const {
         assert(!"Unimplemented.");
         return 0.0f;
     }

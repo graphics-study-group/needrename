@@ -78,8 +78,6 @@ int RunExample(int argc, char **argv) {
             diagnostic_skip |= static_cast<uint32_t>(MainClass::DiagnosticSkip::ComputePasses);
         } else if (argument == "--skip-shadow-draws") {
             diagnostic_skip |= static_cast<uint32_t>(MainClass::DiagnosticSkip::ShadowDraws);
-        } else if (argument == "--skip-lit-pass") {
-            diagnostic_skip |= static_cast<uint32_t>(MainClass::DiagnosticSkip::LitPass);
         }
     }
     if (diagnostic_skip != 0) {
@@ -144,7 +142,7 @@ int RunExample(int argc, char **argv) {
     transform.SetRotationEuler(glm::vec3{glm::radians(-30.0f), 0.0f, 0.0f});
     camera_go.SetTransform(transform);
     auto &camera_comp = camera_go.AddComponent<CameraComponent>();
-    camera_comp.m_camera->set_aspect_ratio(1.0 * opt.resol_x / opt.resol_y);
+    camera_comp.m_camera->set_aspect_ratio(1.0f * opt.resol_x / opt.resol_y);
     cmc->GetWorldSystem()->SetActiveCamera(camera_comp.GetHandle(), &cmc->GetRenderSystem()->GetCameraManager());
 
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Entering main loop");

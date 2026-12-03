@@ -42,7 +42,7 @@ static bool ExpectRuntimeError(std::function<void()> fn) {
 /// @brief Number of live VMA allocations, used to observe that staging was
 /// actually freed rather than parked in the retirement facility.
 static uint32_t LiveAllocationCount(Rhi::AllocatorState &allocator) {
-    return allocator.GetLiveAllocationCount();
+    return static_cast<uint32_t>(allocator.GetLiveAllocationCount());
 }
 
 int main() {

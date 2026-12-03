@@ -871,7 +871,7 @@ fn read(@builtin(global_invocation_id) id: vec3<u32>) {
         WGPUInstanceDescriptor instance_desc{};
 #if !defined(__EMSCRIPTEN__) && defined(_WIN32)
         std::array<char, MAX_PATH> system_directory{};
-        const UINT length = GetSystemDirectoryA(system_directory.data(), system_directory.size());
+        const UINT length = GetSystemDirectoryA(system_directory.data(), static_cast<UINT>(system_directory.size()));
         if (length == 0 || length >= system_directory.size()) {
             std::printf("instance: cannot locate the Windows system directory\n");
             return nullptr;

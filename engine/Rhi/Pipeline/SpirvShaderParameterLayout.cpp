@@ -5,10 +5,14 @@
 #include "Rhi/Buffer/StructuredBufferPlacer.h"
 
 // CMake is messing with the SPIRV-Cross in Vulkan SDK
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Weffc++"
+#endif
 #include "../../../third_party/SPIRV-Cross/spirv_cross.hpp"
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic pop
+#endif
 #include <SDL3/SDL.h>
 
 #include <algorithm>
@@ -26,7 +30,6 @@ namespace Engine::Rhi {
 
 namespace {
     void ReflectSimpleStruct(
-        Engine::Rhi::SPLayout &layout,
         Engine::Rhi::SPInterfaceStructuredBuffer &root,
         const spirv_cross::Resource &buffer,
         const spirv_cross::Compiler &compiler
@@ -37,7 +40,7 @@ namespace {
         auto placer = std::unique_ptr<StructuredBufferPlacer>(new StructuredBufferPlacer{});
         auto &type = compiler.get_type(buffer.base_type_id);
 
-        unsigned member_count = type.member_types.size();
+        unsigned member_count = static_cast<unsigned>(type.member_types.size());
 
         // std140 gives vec4/matrix members a 16-byte base alignment, so a block
         // containing any of them is padded up to a 16-byte boundary.
@@ -287,7 +290,7 @@ namespace Engine::Rhi {
             buffer_interface_ptr->type = SPInterfaceBuffer::Type::UniformBuffer;
             buffer_interface_ptr->name = ubo.name;
 
-            ReflectSimpleStruct(layout, *buffer_interface_ptr, ubo, compiler);
+            ReflectSimpleStruct(*buffer_interface_ptr, ubo, compiler);
 
             buffer_interface_ptr->layout_set = desc_set;
             buffer_interface_ptr->layout_binding = compiler.get_decoration(ubo.id, spv::DecorationBinding);

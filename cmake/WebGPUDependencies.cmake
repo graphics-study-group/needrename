@@ -26,6 +26,12 @@ else()
     message(STATUS "Dawn Debug library: ${DAWN_HAS_DEBUG}")
     # Dawn's exported target names Threads::Threads without finding it.
     target_link_libraries(EngineDepWebgpu INTERFACE dawn::webgpu_dawn Threads::Threads)
+    # The prebuilt Dawn archives are compiled with /Zi but ship without the PDBs their
+    # objects name, so every link that pulls one of those objects reports LNK4099 - about
+    # 830 of them per executable, and none of them actionable: there is no PDB to find.
+    # The suppression rides along with the dependency instead of going on every link line,
+    # so a link that does not reach Dawn still reports a missing PDB of its own.
+    target_link_options(EngineDepWebgpu INTERFACE $<$<CXX_COMPILER_ID:MSVC>:/IGNORE:4099>)
 endif()
 
 if (NOT SHADER_WGSL_CONVERTER)

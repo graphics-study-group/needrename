@@ -244,7 +244,6 @@ namespace {
         return audit;
 #else
         audit.applicable = true;
-#endif
 
         std::error_code error;
         const std::filesystem::path root = Engine::PhysicsSpirvDir();
@@ -303,6 +302,7 @@ namespace {
             audit.ok = false;
         }
         return audit;
+#endif
     }
 
     /// Measure the joint fixture's constraint error and report a verdict.

@@ -72,8 +72,9 @@ namespace AnnoRefl {
         }
         if constexpr (std::is_const_v<std::remove_reference_t<T>>) {
             return std::shared_ptr<const Type>(new ConstType(Type::s_index_type_map[type_index]));
+        } else {
+            return Type::s_index_type_map[type_index];
         }
-        return Type::s_index_type_map[type_index];
     }
 
     template <typename T>
@@ -90,8 +91,9 @@ namespace AnnoRefl {
         }
         if constexpr (std::is_const_v<std::remove_reference_t<T>>) {
             return std::shared_ptr<const Type>(new ConstType(ret));
+        } else {
+            return ret;
         }
-        return ret;
     }
 
     template <typename T>
@@ -163,8 +165,7 @@ namespace AnnoRefl {
                 PointerType::PointerTypeKind::Unique,
                 DefaultDeleter<T>
             ));
-        }
-        if constexpr (std::is_void_v<T>) {
+        } else if constexpr (std::is_void_v<T>) {
             throw std::runtime_error("The void type should be created in initialization");
         } else {
             return std::shared_ptr<const Type>(

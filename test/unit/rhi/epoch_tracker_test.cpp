@@ -51,7 +51,7 @@ static bool g_pass = true;
 /// @brief Number of live VMA allocations, used to observe that device memory was
 /// actually freed (or deliberately not freed).
 static uint32_t LiveAllocationCount(AllocatorState &allocator) {
-    return allocator.GetLiveAllocationCount();
+    return static_cast<uint32_t>(allocator.GetLiveAllocationCount());
 }
 
 // ── Assertion (death) scenarios, run in a child process ─────────────────────

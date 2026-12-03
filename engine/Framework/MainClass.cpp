@@ -240,9 +240,9 @@ namespace Engine {
     }
 
     void MainClass::SetRenderGraph(
-        std::unique_ptr<RenderGraph> render_graph, RGTextureHandle final_color_attachment_id
+        std::unique_ptr<RenderGraph> graph, RGTextureHandle final_color_attachment_id
     ) {
-        this->render_graph = std::move(render_graph);
+        this->render_graph = std::move(graph);
         this->m_final_color_attachment_id = final_color_attachment_id;
     }
 
@@ -274,7 +274,7 @@ namespace Engine {
             if (this->input) input->ProcessEvent(&event);
         }
 
-        if (this->input) this->input->Update(time->GetDeltaTime());
+        if (this->input) this->input->Update(time->GetDeltaTimeInSeconds());
         this->world->GetMainSceneRef().FlushCmdQueue();
         // TODO: add input event
         this->world->GetMainSceneRef().AddTickEvent();

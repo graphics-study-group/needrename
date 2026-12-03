@@ -187,7 +187,7 @@ namespace Engine::Rhi {
             vk::PhysicalDevice dev,
             vk::Format format,
             vk::ImageType dimension,
-            vk::ImageTiling tiling,
+            vk::ImageTiling,
             vk::ImageUsageFlags iusage
         ) {
             auto pdifi = vk::PhysicalDeviceImageFormatInfo2{format, dimension, vk::ImageTiling::eOptimal, iusage, {}};

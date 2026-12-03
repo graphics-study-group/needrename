@@ -321,7 +321,7 @@ int RunExample(int argc, char **argv) {
             if (game_widget->m_accept_input) cmc->GetInputSystem()->ProcessEvent(&event);
         }
 
-        if (game_widget->m_accept_input) cmc->GetInputSystem()->Update(cmc->GetTimeSystem()->GetDeltaTime());
+        if (game_widget->m_accept_input) cmc->GetInputSystem()->Update(cmc->GetTimeSystem()->GetDeltaTimeInSeconds());
         else cmc->GetInputSystem()->ResetAxes();
         world->GetMainSceneRef().FlushCmdQueue();
 

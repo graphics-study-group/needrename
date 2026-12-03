@@ -9,7 +9,7 @@ using namespace Engine;
 std::mt19937 gen{};
 std::uniform_real_distribution<float> translation_dist{-100.0, 100.0};
 std::uniform_real_distribution<float> rotation_dist{-360.0, 360.0};
-std::uniform_real_distribution<float> scale_dist{0.1, 10.0};
+std::uniform_real_distribution<float> scale_dist{0.1f, 10.0f};
 
 float QuaternionDistance(glm::quat q1, glm::quat q2) {
     return 1 - glm::dot(q1, q2) * glm::dot(q1, q2);
@@ -84,7 +84,7 @@ void test_rotation() {
     puts("Rotation test passed.");
 }
 
-int main(int argc, char *argv[]) {
+int main(int, char *[]) {
     test_composition();
     test_decompose();
     test_rotation();

@@ -225,10 +225,10 @@ namespace Engine {
             for (size_t i = 0; i < passes.size(); i++) {
                 const auto &p = passes[i];
                 for (const auto &[r, a] : p.image_access) {
-                    uc.image_usages[r].push_back(std::make_pair(i, a));
+                    uc.image_usages[r].push_back(std::make_pair(static_cast<uint32_t>(i), a));
                 }
                 for (const auto &[r, a] : p.buffer_access) {
-                    uc.buffer_usages[r].push_back(std::make_pair(i, a));
+                    uc.buffer_usages[r].push_back(std::make_pair(static_cast<uint32_t>(i), a));
                 }
             }
             return uc;

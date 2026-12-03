@@ -258,19 +258,19 @@ int main(int argc, char **argv) {
     std::shared_ptr red_texture = Rhi::ImageTexture::CreateUnique(
         rsys->GetDeviceContext(), empty_desc, Rhi::Texture::SamplerDesc{}, "Sampled Albedo"
     );
-    rsys->GetFrameManager().GetSubmissionHelper().EnqueueTextureClear(*red_texture, {1.0, 0.0, 0.0, 1.0});
+    rsys->GetFrameManager().GetSubmissionHelper().EnqueueTextureClear(*red_texture, {1.0f, 0.0f, 0.0f, 1.0f});
     std::shared_ptr MRAO_texture = Rhi::ImageTexture::CreateUnique(
         rsys->GetDeviceContext(), empty_desc, Rhi::Texture::SamplerDesc{}, "Sampled MRAO"
     );
-    rsys->GetFrameManager().GetSubmissionHelper().EnqueueTextureClear(*MRAO_texture, {1.0, 1.0, 1.0, 1.0});
+    rsys->GetFrameManager().GetSubmissionHelper().EnqueueTextureClear(*MRAO_texture, {1.0f, 1.0f, 1.0f, 1.0f});
     std::shared_ptr normal_texture = Rhi::ImageTexture::CreateUnique(
         rsys->GetDeviceContext(), empty_desc, Rhi::Texture::SamplerDesc{}, "Sampled Normal"
     );
-    rsys->GetFrameManager().GetSubmissionHelper().EnqueueTextureClear(*normal_texture, {0.5, 0.5, 1.0, 1.0});
+    rsys->GetFrameManager().GetSubmissionHelper().EnqueueTextureClear(*normal_texture, {0.5f, 0.5f, 1.0f, 1.0f});
     std::shared_ptr emissive_texture = Rhi::ImageTexture::CreateUnique(
         rsys->GetDeviceContext(), empty_desc, Rhi::Texture::SamplerDesc{}, "Sampled Emissive"
     );
-    rsys->GetFrameManager().GetSubmissionHelper().EnqueueTextureClear(*emissive_texture, {1.0, 1.0, 1.0, 1.0});
+    rsys->GetFrameManager().GetSubmissionHelper().EnqueueTextureClear(*emissive_texture, {1.0f, 1.0f, 1.0f, 1.0f});
 
     auto &scene = cmc->GetWorldSystem()->GetMainSceneRef();
     // Setup mesh
@@ -285,7 +285,7 @@ int main(int argc, char **argv) {
     transform.SetPosition({0.0f, 5.0f, 0.0f});
     transform.SetRotationEuler(glm::vec3{0.0, 0.0, 3.1415926});
     auto camera = std::make_shared<Camera>();
-    camera->set_aspect_ratio((double)screenWidth / screenHeight);
+    camera->set_aspect_ratio((float)screenWidth / screenHeight);
     camera->UpdateViewMatrix(transform);
     rsys->GetCameraManager().RegisterCamera(camera);
     rsys->GetCameraManager().SetActiveCameraIndex(camera->m_display_id);
@@ -439,8 +439,8 @@ int main(int argc, char **argv) {
 
         rsys->GetFrameManager().BeginMainCommandBuffer();
         rg->RecordIntoMainCommandBuffer(*rsys);
-        auto color = rg->GetInternalTextureResource(c);
-        rsys->CompleteFrame(*color, Rhi::MemoryAccessTypeImageBits::ColorAttachmentWrite);
+        auto color_resource = rg->GetInternalTextureResource(c);
+        rsys->CompleteFrame(*color_resource, Rhi::MemoryAccessTypeImageBits::ColorAttachmentWrite);
 
         // SDL_Delay(5);
 

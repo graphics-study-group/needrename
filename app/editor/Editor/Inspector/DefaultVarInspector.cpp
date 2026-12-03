@@ -72,15 +72,15 @@ namespace Editor {
         } else if (var.GetType()->IsReflectable()) {
             if (ImGui::TreeNodeEx("", ImGuiTreeNodeFlags_None, "%s", name.c_str())) {
                 unsigned int field_idx = 0;
-                for (auto &[name, field] : var.GetType()->GetAllFields()) {
+                for (auto &[field_name, field] : var.GetType()->GetAllFields()) {
                     ImGui::PushID(static_cast<int>(field_idx++));
-                    InspectVar(name, field->GetVar(var.GetDataPtr()));
+                    InspectVar(field_name, field->GetVar(var.GetDataPtr()));
                     ImGui::PopID();
                 }
-                for (auto &[name, array_field] : var.GetType()->GetAllArrayFields()) {
+                for (auto &[field_name, array_field] : var.GetType()->GetAllArrayFields()) {
                     ImGui::PushID(static_cast<int>(field_idx++));
-                    auto array_var = var.GetArrayMember(name);
-                    if (ImGui::TreeNodeEx(name.c_str(), ImGuiTreeNodeFlags_None)) {
+                    auto array_var = var.GetArrayMember(field_name);
+                    if (ImGui::TreeNodeEx(field_name.c_str(), ImGuiTreeNodeFlags_None)) {
                         size_t array_size = array_var.GetSize();
                         for (unsigned int i = 0; i < array_size; ++i) {
                             ImGui::PushID(static_cast<int>(i));

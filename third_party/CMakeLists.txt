@@ -1,7 +1,10 @@
 add_subdirectory(AnnoRefl)
 
-# disable warning for third party
-add_compile_options($<$<CXX_COMPILER_ID:GNU,Clang>:-w>$<$<CXX_COMPILER_ID:MSVC>:/w>)
+# Disable warnings for third party. GCC and Clang take a bare `-w` here; MSVC cannot,
+# because CMake leaves `/w` in AdditionalOptions beside MSBuild's default `/W1`, and every
+# vendored compile then reports D9025 ("overriding '/W1' (with '/w')"). The MSVC side is
+# the `/W0` pass at the end of this file, which CMake turns into the WarningLevel instead.
+add_compile_options($<$<CXX_COMPILER_ID:GNU,Clang>:-w>)
 
 # Host-tools builds need only what the native shader tools link: JSON, glslang
 # and SPIRV-Cross. Everything else (rendering, UI, asset formats) is engine
@@ -191,6 +194,32 @@ if (ENGINE_RHI_BACKEND_WEBGPU AND NOT EMSCRIPTEN)
     _engine_mark_default_runtime(${CMAKE_CURRENT_SOURCE_DIR}/glslang)
     _engine_mark_default_runtime(${CMAKE_CURRENT_SOURCE_DIR}/SPIRV-Cross)
     _engine_mark_default_runtime(${CMAKE_CURRENT_SOURCE_DIR}/libktx)
+endif()
+
+# Silence vendored warnings on MSVC by warning level, not by a bare `/w` (see the note at
+# the top of this file). Several vendored projects raise the level inside their own
+# CMakeLists - libktx's encoder and astc-encoder both ask for `/W4` - so the level has to
+# be restated once those projects have defined their targets. AnnoRefl is excluded: it is
+# this project's own reflection library and stays at the project warning level.
+if (MSVC)
+    function(_engine_silence_vendored_warnings dir)
+        get_filename_component(_silence_name "${dir}" NAME)
+        if (_silence_name STREQUAL "AnnoRefl")
+            return()
+        endif()
+        get_property(_silence_targets DIRECTORY "${dir}" PROPERTY BUILDSYSTEM_TARGETS)
+        foreach(_silence_target IN LISTS _silence_targets)
+            get_target_property(_silence_type ${_silence_target} TYPE)
+            if (NOT _silence_type MATCHES "^(INTERFACE_LIBRARY|UTILITY|CUSTOM)$")
+                target_compile_options(${_silence_target} PRIVATE /W0)
+            endif()
+        endforeach()
+        get_property(_silence_subdirs DIRECTORY "${dir}" PROPERTY SUBDIRECTORIES)
+        foreach(_silence_subdir IN LISTS _silence_subdirs)
+            _engine_silence_vendored_warnings("${_silence_subdir}")
+        endforeach()
+    endfunction()
+    _engine_silence_vendored_warnings("${CMAKE_CURRENT_SOURCE_DIR}")
 endif()
 
 

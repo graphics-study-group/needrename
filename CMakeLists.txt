@@ -139,7 +139,15 @@ add_compile_options($<$<AND:$<CONFIG:Debug>,$<CXX_COMPILER_ID:GNU,Clang>>:-Wextr
 add_compile_options($<$<AND:$<CONFIG:Debug>,$<CXX_COMPILER_ID:GNU,Clang>>:-Wpedantic>)
 add_compile_options($<$<AND:$<CONFIG:Debug>,$<CXX_COMPILER_ID:GNU,Clang>>:-Weffc++>)
 add_compile_options($<$<AND:$<CONFIG:Debug>,$<CXX_COMPILER_ID:MSVC>>:/W4>)
+# MSVC decodes sources with the system code page unless told otherwise. Every file in
+# this tree that holds a non-ASCII character is valid UTF-8, so without this each of
+# them warns C4819 and its string literals are decoded as GBK.
+add_compile_options($<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 add_compile_options($<$<CXX_COMPILER_ID:MSVC>:/Zc:__cplusplus>)
+# sscanf, strncpy and std::getenv are the portable spellings; the `_s` replacements
+# MSVC points at are MSVC-only and would break the Clang build, so the deprecation is
+# silenced rather than followed.
+add_compile_definitions($<$<CXX_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)
 
 # Shader tooling must exist before the engine declares its shader pipelines.
 if (NOT EMSCRIPTEN)

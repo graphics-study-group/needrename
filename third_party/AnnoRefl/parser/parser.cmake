@@ -290,7 +290,10 @@ function(add_reflection_parser)
     string(REPLACE ";" " -I" REFLECTION_SEARCH_INCLUDE_DIRS_ARGS "${reflection_search_include_dirs}")
     set(REFLECTION_SEARCH_INCLUDE_DIRS_ARGS "-I${REFLECTION_SEARCH_INCLUDE_DIRS_ARGS}")
     # set up parser args
-    set(REFLECTION_PARSER_ARGS "-xc++ -MG -M -ferror-limit=0 -std=c++20 ${ANROREFL_EXTRA_ARGS} -o ${CMAKE_BINARY_DIR}/parser_log.txt ${REFLECTION_SEARCH_INCLUDE_DIRS_ARGS}")
+    # libclang adds `-fsyntax-only` to a parse that already asks for dependency output
+    # (-M -MG), and the driver then reports the flag as unused. It is not ours to remove,
+    # so mute just that diagnostic instead of printing it for every parsed file.
+    set(REFLECTION_PARSER_ARGS "-xc++ -MG -M -ferror-limit=0 -Wno-unused-command-line-argument -std=c++20 ${ANROREFL_EXTRA_ARGS} -o ${CMAKE_BINARY_DIR}/parser_log.txt ${REFLECTION_SEARCH_INCLUDE_DIRS_ARGS}")
     message(DEBUG "Reflection parser args: ${REFLECTION_PARSER_ARGS}")
 
     # set up the generated filenames of the file to be parsed

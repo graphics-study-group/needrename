@@ -28,6 +28,12 @@ nanobind_add_module(_physicsapp NB_STATIC
     value_types.cpp
     physics_app_bindings.cpp
 )
+# nanobind is vendored: the translation units it compiles are not ours to fix, and at
+# /W4 they report shadowing inside code this project does not own. `_physicsapp`
+# itself stays at the project warning level.
+if (TARGET nanobind-static)
+    target_compile_options(nanobind-static PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/W0>)
+endif()
 target_link_libraries(_physicsapp PRIVATE PhysicsApp)
 set_target_properties(_physicsapp PROPERTIES FOLDER engine_apps/python)
 

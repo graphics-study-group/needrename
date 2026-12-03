@@ -183,8 +183,6 @@ namespace Engine::Rhi {
         desc.layout = ToWgpuBindGroupLayout(layout.handle);
         desc.entryCount = entries.size();
         desc.entries = entries.data();
-        for (const WGPUBindGroupEntry &entry : entries) {
-        }
 
         WGPUBindGroup group = wgpuDeviceCreateBindGroup(pimpl->device, &desc);
         if (group == nullptr) {

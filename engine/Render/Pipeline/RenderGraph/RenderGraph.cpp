@@ -121,11 +121,10 @@ namespace Engine {
             }
             bmb.clear();
             bmb.reserve(subpass.buffer_barriers.size());
-            for (const auto &[r, b] : subpass.buffer_barriers) {
+            // TODO: Use BufferMemoryBarrier2. For now a single MemoryBarrier2 covers the pass.
+            if (!subpass.buffer_barriers.empty()) {
+                const auto &b = subpass.buffer_barriers.front().second;
                 bmb.push_back(vk::MemoryBarrier2{b.srcStageMask, b.srcAccessMask, b.dstStageMask, b.dstAccessMask});
-                // TODO: Use BufferMemoryBarrier2.
-                // for now, we only need one MemoryBarrier2
-                break;
             }
 
             cb.pipelineBarrier2(vk::DependencyInfo{vk::DependencyFlags{}, bmb, {}, imb});

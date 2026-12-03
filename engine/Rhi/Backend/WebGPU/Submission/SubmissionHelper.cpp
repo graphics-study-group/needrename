@@ -179,7 +179,6 @@ namespace Engine::Rhi {
         // a pass would require the texture to be a render target, which an imported image or a
         // material placeholder is not. The value is written from the host instead.
         const Texture::TextureDesc &desc = texture.GetTextureDescription();
-        const uint32_t layer_count = desc.array_layers == 0 ? 1 : desc.array_layers;
 
         std::array<std::byte, 4> texel{};
         texel[0] = static_cast<std::byte>(std::clamp(std::get<0>(color), 0.0f, 1.0f) * 255.0f + 0.5f);

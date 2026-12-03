@@ -72,22 +72,22 @@ namespace Engine::Rhi {
         std::unordered_map<uint32_t, DescriptorSetLayout> sets;
 
         for (const auto &interface : this->interfaces) {
-            if (auto ptr = dynamic_cast<const SPInterfaceBuffer *>(interface.get())) {
-                if (ptr->type == SPInterfaceBuffer::Type::UniformBuffer) {
-                    sets[ptr->layout_set].push_back(
-                        DescriptorBinding{ptr->layout_binding, DescriptorType::UniformBuffer, 1}
+            if (auto buffer = dynamic_cast<const SPInterfaceBuffer *>(interface.get())) {
+                if (buffer->type == SPInterfaceBuffer::Type::UniformBuffer) {
+                    sets[buffer->layout_set].push_back(
+                        DescriptorBinding{buffer->layout_binding, DescriptorType::UniformBuffer, 1}
                     );
-                } else if (ptr->type == SPInterfaceBuffer::Type::StorageBuffer) {
-                    DescriptorBinding entry{ptr->layout_binding, DescriptorType::StorageBuffer, 1};
-                    entry.storage_read_only = ptr->read_only;
-                    sets[ptr->layout_set].push_back(entry);
+                } else if (buffer->type == SPInterfaceBuffer::Type::StorageBuffer) {
+                    DescriptorBinding entry{buffer->layout_binding, DescriptorType::StorageBuffer, 1};
+                    entry.storage_read_only = buffer->read_only;
+                    sets[buffer->layout_set].push_back(entry);
                 } else {
                     SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Ignoring buffer with unknown type.");
                 }
-            } else if (auto ptr = dynamic_cast<const SPInterfaceOpaqueImage *>(interface.get())) {
-                sets[ptr->layout_set].push_back(MakeImageBinding(*ptr, DescriptorType::CombinedImageSampler));
-            } else if (auto ptr = dynamic_cast<const SPInterfaceOpaqueStorageImage *>(interface.get())) {
-                sets[ptr->layout_set].push_back(MakeStorageImageBinding(*ptr));
+            } else if (auto image = dynamic_cast<const SPInterfaceOpaqueImage *>(interface.get())) {
+                sets[image->layout_set].push_back(MakeImageBinding(*image, DescriptorType::CombinedImageSampler));
+            } else if (auto storage_image = dynamic_cast<const SPInterfaceOpaqueStorageImage *>(interface.get())) {
+                sets[storage_image->layout_set].push_back(MakeStorageImageBinding(*storage_image));
             } else {
                 SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Ignoring interface with unknown type.");
             }
@@ -101,34 +101,34 @@ namespace Engine::Rhi {
     ) const {
         DescriptorSetLayout bindings;
         for (const auto &interface : this->interfaces) {
-            if (auto ptr = dynamic_cast<const SPInterfaceBuffer *>(interface.get())) {
-                if (ptr->layout_set != set) continue;
+            if (auto buffer = dynamic_cast<const SPInterfaceBuffer *>(interface.get())) {
+                if (buffer->layout_set != set) continue;
 
-                if (ptr->type == SPInterfaceBuffer::Type::UniformBuffer) {
+                if (buffer->type == SPInterfaceBuffer::Type::UniformBuffer) {
                     bindings.push_back(
                         DescriptorBinding{
-                            ptr->layout_binding,
+                            buffer->layout_binding,
                             enforce_dynamic_uniform_buffer ? DescriptorType::UniformBufferDynamic
                                                            : DescriptorType::UniformBuffer,
                             1
                         }
                     );
-                } else if (ptr->type == SPInterfaceBuffer::Type::StorageBuffer) {
+                } else if (buffer->type == SPInterfaceBuffer::Type::StorageBuffer) {
                     DescriptorBinding entry{
-                        ptr->layout_binding,
+                        buffer->layout_binding,
                         enforce_dynamic_storage_buffer ? DescriptorType::StorageBufferDynamic
                                                        : DescriptorType::StorageBuffer,
                         1
                     };
-                    entry.storage_read_only = ptr->read_only;
+                    entry.storage_read_only = buffer->read_only;
                     bindings.push_back(entry);
                 } else {
                     SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Ignoring buffer with unknown type.");
                 }
-            } else if (auto ptr = dynamic_cast<const SPInterfaceOpaqueImage *>(interface.get())) {
-                bindings.push_back(MakeImageBinding(*ptr, DescriptorType::CombinedImageSampler));
-            } else if (auto ptr = dynamic_cast<const SPInterfaceOpaqueStorageImage *>(interface.get())) {
-                bindings.push_back(MakeStorageImageBinding(*ptr));
+            } else if (auto image = dynamic_cast<const SPInterfaceOpaqueImage *>(interface.get())) {
+                bindings.push_back(MakeImageBinding(*image, DescriptorType::CombinedImageSampler));
+            } else if (auto storage_image = dynamic_cast<const SPInterfaceOpaqueStorageImage *>(interface.get())) {
+                bindings.push_back(MakeStorageImageBinding(*storage_image));
             } else {
                 SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Ignoring interface with unknown type.");
             }
