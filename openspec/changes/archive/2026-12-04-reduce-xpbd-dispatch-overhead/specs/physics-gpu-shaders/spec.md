@@ -78,10 +78,6 @@ The per-joint hinge and fixed constraint evaluation SHALL live in a shared GLSL 
 #### Scenario: Counted clear shader is loaded alongside the flat clear shader
 
 - **WHEN** the solver initializes its pipelines and a WebGPU physics shader build completes
-- **THEN** `clear_entry_values.comp.spv`, its push variant, its WGSL, and its interface description are absent, and only `clear_int_buffer.comp.spv` remains loaded among flat clears
-- **AND** both contact accumulate shaders have pipelines that initialize their own entry slots
-
-- **WHEN** the solver initializes its pipelines and a WebGPU physics shader build completes
 - **THEN** `clear_entry_values.comp.spv`, its push variant, its WGSL, and its interface description are absent
 - **AND** both contact accumulate shaders have pipelines that initialize their own entry slots
 - **AND** `clear_int_buffer.comp.spv` remains loaded separately for flat clears
