@@ -131,6 +131,24 @@ measurement meaningful. The second walks the baked interface descriptions in `sp
 physics shader against the browser's 16-storage-buffer budget, and that both per-color joint kernels
 were found. The last line is the verdict, and the page exits non-zero on a failure.
 
+## Page layout
+
+Every page built through `engine_configure_browser_example` is wrapped in `tools/web/shell.html`
+instead of Emscripten's default shell. The canvas is fixed to the viewport and sized by CSS, so the
+picture fills the browser and a resize of the browser is a resize of the picture, with no page chrome
+around it. The shell shows the module's download/run status until it starts, and shows uncaught
+failures over the picture where Escape dismisses them; the engine's own log - SDL_Log writes every
+level to stderr on this target - stays in the developer console, where the capture harness reads it
+and where a line per frame cannot cover the picture.
+
+The canvas is not a window that a window manager resizes. SDL keeps the drawing buffer in step with
+the CSS box - on a viewport resize and on a device-pixel-ratio change, which is what browser zoom is -
+and the WebGPU present provider reports the surface out of date when the canvas no longer matches the
+extent it was configured for. The render system then recreates the present target and the resizable
+render targets at the new size, which is the path a desktop window resize takes. `webgpu_clear_example`
+keeps the default Emscripten page: it configures one fixed-size surface itself and has no window to
+resize.
+
 ## Capture and verify
 
 A page with a frame loop never "finishes", so `--screenshot` decides badly when to capture. Drive
@@ -166,6 +184,9 @@ either is writable**; the WebGPU backend rejects that on the desktop validation 
   page's console.
 - The editor's project is a memory filesystem (`/temp_project`): edits and imports do not survive a
   refresh until the project tree is mounted on IDBFS.
+- The editor page builds its render graph once, at the size the page opened with, so a browser resize
+  stretches its picture the way a desktop window resize does. `physics_rigid_body_example` and
+  `external_resource_loading_example` follow the new size: their render targets are resizable.
 - `emscripten_sleep` needs Asyncify, which every browser example links; a page whose loop never
   yields never receives the WebGPU callbacks it polls for.
 - The bundle is assembled from the pages the tree built; `cmake --install` fails with a diagnostic

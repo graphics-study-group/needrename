@@ -30,6 +30,12 @@ Pages
     external_resource_loading_example.html   resource loading from the data root
     webgpu_clear_example.html                minimal WebGPU clear
 
+The first three fill the browser window with the engine's picture and follow the
+window when it is resized. Their log goes to the developer console, and a failure
+the page cannot report otherwise is shown over the picture (Escape dismisses it).
+webgpu_clear_example keeps the default Emscripten page: it configures a
+fixed-size surface and has no window to resize.
+
 URL switches (physics and editor examples)
 ------------------------------------------
 

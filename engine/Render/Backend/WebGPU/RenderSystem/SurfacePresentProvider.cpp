@@ -3,6 +3,7 @@
 #include <SDL3/SDL.h>
 #if defined(__EMSCRIPTEN__)
 #include <emscripten.h>
+#include <emscripten/html5.h>
 #endif
 #include <webgpu/webgpu.h>
 
@@ -317,6 +318,33 @@ fn fs_linear(input: VertexOutput) -> @location(0) vec4f {
             return wgpuInstanceCreateSurface(instance, &descriptor);
 #endif
         }
+
+#if defined(__EMSCRIPTEN__)
+        /**
+         * @brief Whether the page's canvas has stopped matching the extent the surface is configured
+         * for.
+         *
+         * A desktop window reports a resize through its surface: the acquire comes back out of date
+         * and the caller recreates the present target. A canvas has no such report. The page sizes
+         * it with CSS and SDL keeps its drawing buffer in step with that box, so the canvas's own
+         * size is what says the configuration is stale - including a browser zoom, which changes
+         * the device pixel ratio the buffer is sized by.
+         */
+        bool CanvasSizeDiffers(Rhi::Extent2D extent) {
+            int width = 0;
+            int height = 0;
+            const EMSCRIPTEN_RESULT result = emscripten_get_canvas_element_size("#canvas", &width, &height);
+            if (result != EMSCRIPTEN_RESULT_SUCCESS) {
+                return false;
+            }
+            if (width <= 0 || height <= 0) {
+                // A collapsed canvas is not a size to follow: there is no frame to draw either way,
+                // and the acquire below reports what the surface makes of it.
+                return false;
+            }
+            return static_cast<uint32_t>(width) != extent.width || static_cast<uint32_t>(height) != extent.height;
+        }
+#endif
     } // namespace
 
     SurfacePresentProvider::SurfacePresentProvider(
@@ -595,6 +623,15 @@ fn fs_linear(input: VertexOutput) -> @location(0) vec4f {
             pimpl->current = nullptr;
         }
 
+#if defined(__EMSCRIPTEN__)
+        if (CanvasSizeDiffers(pimpl->extent)) {
+            // The same answer a native surface gives a resized window. The caller recreates the
+            // present target, which reconfigures this surface at the new extent - and so at the
+            // canvas's size - and retries the frame.
+            return ~0u;
+        }
+#endif
+
         WGPUSurfaceTexture acquired{};
         wgpuSurfaceGetCurrentTexture(pimpl->surface, &acquired);
         if (acquired.status == WGPUSurfaceGetCurrentTextureStatus_Outdated
@@ -803,5 +840,11 @@ fn fs_linear(input: VertexOutput) -> @location(0) vec4f {
         configuration.alphaMode = pimpl->alpha_mode;
 
         wgpuSurfaceConfigure(pimpl->surface, &configuration);
+        SDL_LogInfo(
+            SDL_LOG_CATEGORY_RENDER,
+            "WebGPU surface: reconfigured to %ux%u",
+            pimpl->extent.width,
+            pimpl->extent.height
+        );
     }
 } // namespace Engine::RenderSystemState
