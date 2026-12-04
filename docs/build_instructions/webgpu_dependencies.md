@@ -1,9 +1,9 @@
 # WebGPU Native Dependencies (Dawn, Tint, and DXC)
 
-Desktop Windows WebGPU can provision Dawn automatically. DXC remains a small manual dependency;
-browser builds need a manual Dawn prefix only for the native Tint executable. CMake never searches
-`PATH` or arbitrary SDK directories. For the complete environment matrix, see
-[environment_variables.md](environment_variables.md).
+Desktop Windows WebGPU can provision Dawn automatically. DXC remains a small manual dependency.
+Browser builds need native Tint for the shader bake, and CMake provisions it automatically from the
+same pinned Dawn release. CMake never searches `PATH` or arbitrary SDK directories. For the complete
+environment matrix, see [environment_variables.md](environment_variables.md).
 
 ## Known-good versions
 
@@ -35,7 +35,8 @@ The official Debug archive contains a Debug library but no PDB files, so MSVC ca
 for Dawn's own missing symbols; engine targets still use the normal Debug runtime and debug info.
 
 Automatic provisioning currently covers only native Windows MSVC. Other platforms must provide a
-matching package through `DAWN_ROOT` or `Dawn_DIR`. Emscripten never downloads or links desktop Dawn.
+matching package through `DAWN_ROOT` or `Dawn_DIR`. Emscripten never downloads or links desktop Dawn:
+it provisions only the converter, as described under [Tint for browser builds](#tint-for-browser-builds).
 
 ## Optional manual Dawn layouts
 
@@ -74,15 +75,28 @@ It takes precedence over `DAWN_ROOT`. `SHADER_WGSL_CONVERTER` can independently 
 ## Tint for browser builds
 
 The browser target uses Emscripten's `emdawnwebgpu` port, but shader baking still needs native host
-Tint. Set `DAWN_ROOT` to either manual layout above; the `release` prefix is selected automatically
-in a dual layout. Alternatively set `SHADER_WGSL_CONVERTER` directly to `tint.exe`.
+Tint. No manual setup is required; a browser configure resolves the converter in this order:
+
+1. `SHADER_WGSL_CONVERTER`, the explicit override;
+2. a prefix named by `DAWN_ROOT` or `Dawn_DIR`, either manual layout above (a dual layout uses its
+   `release/bin/tint`);
+3. the pinned Dawn Release package a desktop WebGPU configure already downloaded into
+   `build/_deps/dawn/<version>/release` — no download at all;
+4. otherwise the same pinned Release archive the desktop flow uses is downloaded once into
+   `build/_deps/dawn/<version>/downloads`, and only `bin/tint` is extracted into
+   `build/_deps/tint/<version>/bin`.
+
+The browser configure still never resolves or links the desktop Dawn library: step 4 unpacks the
+converter alone. An explicitly configured `DAWN_ROOT` that has no `bin/tint` is an error rather than
+a request to substitute another Dawn revision.
 
 ```powershell
-setx DAWN_ROOT "C:\build_tools\dawn"
+# Optional: use a specific Tint instead of the automatic one
+cmake --preset emscripten -DSHADER_WGSL_CONVERTER="C:/build_tools/dawn/release/bin/tint.exe"
 ```
 
-Open a new terminal after using `setx`. Desktop automatic provisioning does not supply Tint to the
-browser configure because that configure intentionally has no desktop-Dawn dependency.
+The explicit override above persists in the build tree's cache: later `cmake --build` commands reuse
+it without repeating the argument.
 
 ## Install DXC for desktop WebGPU
 
@@ -112,6 +126,10 @@ directory. Do not copy them into the Dawn directory. `d3dcompiler_47.dll` remain
 
 For automatic desktop provisioning, a successful configure prints the package directory beneath
 `build/_deps/dawn`, `Dawn Debug library: ON`, the Release Tint path, and the DXC runtime path.
+
+A browser configure prints where its converter came from, for example
+`WGSL converter: .../build/_deps/dawn/<version>/release/bin/tint.exe (pinned Dawn Release package)`
+or `... (fetched from the pinned Dawn release)`.
 
 For a manual single package, check:
 

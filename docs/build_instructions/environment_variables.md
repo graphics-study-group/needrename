@@ -15,7 +15,7 @@ examples, not values hard-coded in the project.
 | `msvc` (Vulkan) | `VULKAN_SDK`, `SDL3_ROOT` | — | The Vulkan SDK installer normally sets `VULKAN_SDK` |
 | `host-tools` | `SDL3_ROOT` | — | Native shader tools use SDL logging |
 | `webgpu-desktop` | `SDL3_ROOT`, `DXC_ROOT` | `DAWN_ROOT` | Without a Dawn path, Windows MSVC downloads pinned Debug/Release packages |
-| `emscripten` | `DAWN_ROOT`, `EMSDK` or `EMSDK_ROOT`; Ninja on `PATH` | — | Build `host-tools` first; desktop Dawn and DXC are not used |
+| `emscripten` | `EMSDK` or `EMSDK_ROOT`; Ninja on `PATH` | `DAWN_ROOT`, `SHADER_WGSL_CONVERTER` | Build `host-tools` first, or run `tools/web/build_web.ps1`; Tint is provisioned automatically |
 
 ## Required variables
 
@@ -58,7 +58,7 @@ the toolchain also accepts `EMSDK_ROOT`. The root must contain
 Ninja must additionally be available on `PATH`, unless `CMAKE_MAKE_PROGRAM` is set explicitly as a
 CMake cache variable.
 
-## Dawn path: optional on desktop, required for browser Tint
+## Dawn path: optional everywhere
 
 ### `DAWN_ROOT`
 
@@ -67,10 +67,12 @@ For desktop Windows MSVC, leave this unset to download pinned Dawn Debug and Rel
 and a dual layout with matching `debug/` and `release/` prefixes are supported. An invalid explicit
 path is an error rather than a request to download another version.
 
-Browser WebGPU links Emscripten's `emdawnwebgpu` port instead of desktop Dawn, but still requires
-native Tint for shader baking. Set `DAWN_ROOT` to either manual layout; a dual layout uses its
-`release/bin/tint.exe`. Alternatively use the `SHADER_WGSL_CONVERTER` CMake cache override. The
-browser configure never triggers the desktop download.
+Browser WebGPU links Emscripten's `emdawnwebgpu` port instead of desktop Dawn, but still needs
+native Tint for shader baking. The browser configure resolves Tint by itself: an explicit
+`SHADER_WGSL_CONVERTER` or `DAWN_ROOT` wins, otherwise it reuses the pinned Release package in
+`build/_deps/dawn`, and only when neither exists does it fetch that archive once and extract the
+converter alone into `build/_deps/tint`. Setting `DAWN_ROOT` is therefore optional for the browser
+build and never required for a fresh checkout.
 
 `Dawn_DIR` is the CMake cache override for a directory containing `DawnConfig.cmake` and takes
 precedence over `DAWN_ROOT` for native builds.
@@ -96,7 +98,7 @@ setx VULKAN_SDK "C:\VulkanSDK\1.4.313.2"  # normally already set by its installe
 setx SDL3_ROOT "C:\build_tools\SDL3"
 setx DXC_ROOT "C:\build_tools\dxc"          # desktop WebGPU only
 setx EMSDK "C:\build_tools\emsdk"           # browser builds only
-setx DAWN_ROOT "C:\build_tools\dawn"        # optional on desktop; browser Tint
+setx DAWN_ROOT "C:\build_tools\dawn"        # optional everywhere; browser Tint is automatic
 ```
 
 Open a new terminal after using `setx`. Verify only the layouts relevant to the selected build:

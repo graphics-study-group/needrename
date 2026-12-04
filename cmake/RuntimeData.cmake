@@ -165,8 +165,10 @@ endif()
 
 # The data components are installed from the staging tree, never from the
 # checkout: install copies what the build produced, including the baked shaders.
-install(
-    DIRECTORY "${ENGINE_STAGE_DIR}/builtin_assets/"
-    DESTINATION share/needrename/builtin_assets
-    COMPONENT runtime
-)
+if (NOT EMSCRIPTEN)
+    install(
+        DIRECTORY "${ENGINE_STAGE_DIR}/builtin_assets/"
+        DESTINATION share/needrename/builtin_assets
+        COMPONENT runtime
+    )
+endif()

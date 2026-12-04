@@ -2,7 +2,8 @@
 
 `cmake --install` produces a self-contained prefix whose executables run without
 environment variables, working-directory assumptions, or developer-machine paths.
-The same prefix is a CMake SDK other projects can build against.
+The same prefix is a CMake SDK other projects can build against. A browser build
+installs a page bundle instead; see [Browser bundle](#browser-bundle).
 
 ## Install
 
@@ -133,6 +134,40 @@ cpack -C Release           # -> needrename-<version>-windows.zip
 ```
 
 Unpacking the archive yields the same layout as `cmake --install`.
+
+## Browser bundle
+
+The browser build is installed the same way, but produces a different thing: a flat, relocatable
+directory of runnable pages instead of a native prefix.
+
+```powershell
+pwsh tools/web/build_web.ps1      # builds host tools, pages, and installs
+# or, after a manual build:
+cmake --install build/emscripten  # -> dist/emscripten
+```
+
+The bundle contains every built page with its `.js`, `.wasm` and `.data` siblings, plus
+`serve.cmd`, `serve.sh`, `serve.py` and `README.txt`:
+
+```text
+<prefix>/
+    physics_rigid_body_example.html/.js/.wasm/.data
+    editor_run_game_example.html/.js/.wasm/.data
+    external_resource_loading_example.html/.js/.wasm/.data
+    webgpu_clear_example.html/.js/.wasm
+    serve.cmd  serve.sh  serve.py  README.txt
+```
+
+There is no `bin/`, `share/`, `include/` or `lib/`: the data root is preloaded inside each page's
+`.data` file, and no consumer links the wasm archives. The whole component is `runtime`, and the
+directory can be copied anywhere before serving:
+
+```powershell
+dist\emscripten\serve.cmd
+```
+
+The browser install deliberately skips the native data components and the CMake SDK package. See
+[browser_webgpu.md](browser_webgpu.md) for the build and run flow.
 
 ## Consuming the SDK
 

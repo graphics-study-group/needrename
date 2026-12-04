@@ -7,17 +7,12 @@ set(SHADER_WGSL_CONVERTER "" CACHE FILEPATH "SPIR-V to WGSL converter (Tint)")
 add_library(EngineDepWebgpu INTERFACE)
 
 if (EMSCRIPTEN)
-    # Browser builds need only native Tint from a manual Dawn prefix. They never
-    # download or link the desktop Dawn library.
-    set(_dawn_prefix "${DAWN_ROOT}")
-    if (NOT _dawn_prefix)
-        set(_dawn_prefix "$ENV{DAWN_ROOT}")
-    endif()
-    if (IS_DIRECTORY "${_dawn_prefix}/release")
-        set(_dawn_prefix "${_dawn_prefix}/release")
-    elseif (NOT _dawn_prefix AND Dawn_DIR)
-        get_filename_component(_dawn_prefix "${Dawn_DIR}/../../.." ABSOLUTE)
-    endif()
+    # Browser builds need only native Tint from a Dawn prefix. They never download
+    # or link the desktop Dawn library. Tint resolution also reuses a pinned Dawn
+    # Release package a desktop WebGPU configure already provisioned, and falls
+    # back to extracting Tint alone from the same pinned archive.
+    include(cmake/BrowserTint.cmake)
+    engine_browser_resolve_tint()
 else()
     find_package(Threads REQUIRED)
     include(cmake/DawnPrebuilt.cmake)

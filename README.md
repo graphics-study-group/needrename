@@ -14,8 +14,9 @@ The engine supports these build targets:
 - **Browser WebGPU** — Emscripten with the `emdawnwebgpu` port. See [`docs/build_instructions/browser_webgpu.md`](./docs/build_instructions/browser_webgpu.md).
 
 Shared CMake presets are defined in `CMakePresets.json`. Platform-specific configuration
-(environment variables, toolchains, interpreters) lives in the per-platform docs above. Manual
-Dawn, Tint, and DXC installation is covered by
+(environment variables, toolchains, interpreters) lives in the per-platform docs above. Dawn and
+Tint provisioning (automatic, including browser Tint, plus manual layouts) and DXC installation are
+covered by
 [`docs/build_instructions/webgpu_dependencies.md`](./docs/build_instructions/webgpu_dependencies.md).
 For a per-preset environment-variable matrix, see
 [`docs/build_instructions/environment_variables.md`](./docs/build_instructions/environment_variables.md).
