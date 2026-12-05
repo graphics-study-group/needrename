@@ -15,7 +15,9 @@
 #include "Render/RenderSystem/FrameSemaphore.hpp"
 
 #include <SDL3/SDL.h>
+#include <atomic>
 #include <bitset>
+#include <format>
 #include <unordered_map>
 
 namespace {

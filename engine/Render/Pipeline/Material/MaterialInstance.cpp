@@ -21,6 +21,7 @@
 #include <Rhi/Buffer/IndexedBuffer.h>
 #include <SDL3/SDL.h>
 #include <bitset>
+#include <format>
 #include <gtc/type_ptr.hpp>
 
 namespace Engine {

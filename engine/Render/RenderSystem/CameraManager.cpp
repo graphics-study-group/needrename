@@ -8,6 +8,7 @@
 #include "Rhi/Resource/DescriptorArena.h"
 #include <Rhi/Buffer/IndexedBuffer.h>
 #include <SDL3/SDL.h>
+#include <format>
 #include <glm.hpp>
 
 namespace Engine::RenderSystemState {

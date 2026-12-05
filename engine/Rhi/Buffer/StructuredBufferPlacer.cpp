@@ -7,6 +7,7 @@
 #include <any>
 #include <cassert>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <unordered_map>
 
@@ -23,8 +24,10 @@ namespace {
 namespace {
     std::string DemangleTypeName(const char *p) {
         char *demangled_name_buf = abi::__cxa_demangle(p, nullptr, nullptr, nullptr);
-        std::string name{demangled_name_buf};
-        free(demangled_name_buf);
+        // Demangling can fail; the mangled spelling is still a usable description then, and
+        // constructing from a null pointer would not be.
+        std::string name{demangled_name_buf != nullptr ? demangled_name_buf : p};
+        std::free(demangled_name_buf);
         return name;
     }
 } // namespace

@@ -10,6 +10,8 @@
 #include "Rhi/Backend/Vulkan/VulkanImageUtils.h"
 #endif
 
+#include <format>
+
 namespace Engine {
     RenderGraphPassBuilder &RenderGraphPassBuilder::SetPassFunction(
         std::function<void(CommandBuffer &, const RenderGraph &)> fn
