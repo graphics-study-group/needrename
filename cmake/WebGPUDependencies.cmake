@@ -58,30 +58,16 @@ if (EMSCRIPTEN)
 endif()
 
 if (WIN32)
-    # Dawn's D3D12 backend loads DXC dynamically. FXC remains in System32 and is
-    # located by the runtime code.
-    set(DXC_ROOT "" CACHE PATH "Extracted DirectXShaderCompiler release (contains bin/x64)")
-    if (NOT DXC_ROOT AND DEFINED ENV{DXC_ROOT})
-        set(DXC_ROOT "$ENV{DXC_ROOT}" CACHE PATH
-            "Extracted DirectXShaderCompiler release (contains bin/x64)" FORCE)
-    endif()
-    set(_dxc_runtime_dir "${DXC_ROOT}/bin/x64")
+    # Dawn's D3D12 backend loads DXC dynamically. An unset DXC_ROOT provisions the
+    # pinned official release; FXC remains in System32 and is located by the
+    # runtime code.
+    include(cmake/DxcPrebuilt.cmake)
+    engine_dxc_resolve(_dxc_root)
+    engine_dxc_pin_runtime_files(_dxc_runtime_names)
     set(DXC_RUNTIME_FILES)
-    set(_dxc_runtime_missing)
-    foreach(_name dxcompiler.dll dxil.dll)
-        if (EXISTS "${_dxc_runtime_dir}/${_name}")
-            list(APPEND DXC_RUNTIME_FILES "${_dxc_runtime_dir}/${_name}")
-        else()
-            list(APPEND _dxc_runtime_missing "${_name}")
-        endif()
+    foreach(_name IN LISTS _dxc_runtime_names)
+        list(APPEND DXC_RUNTIME_FILES "${_dxc_root}/bin/x64/${_name}")
     endforeach()
-    if (_dxc_runtime_missing)
-        list(JOIN _dxc_runtime_missing ", " _dxc_runtime_missing_text)
-        message(FATAL_ERROR
-            "DXC_ROOT '${DXC_ROOT}' is missing bin/x64 files: ${_dxc_runtime_missing_text}. "
-            "Extract an official DirectXShaderCompiler release and set DXC_ROOT to its root directory.")
-    endif()
-    message(STATUS "DXC runtime: ${_dxc_runtime_dir}")
 
     add_custom_target(dawn_dxc_stage
         COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}"

@@ -1,20 +1,20 @@
 # WebGPU Native Dependencies (Dawn, Tint, and DXC)
 
-Desktop Windows WebGPU can provision Dawn automatically. DXC remains a small manual dependency.
-Browser builds need native Tint for the shader bake, and CMake provisions it automatically from the
-same pinned Dawn release. CMake never searches `PATH` or arbitrary SDK directories. For the complete
-environment matrix, see [environment_variables.md](environment_variables.md).
+Desktop Windows WebGPU provisions Dawn and DXC automatically. Browser builds need native Tint for
+the shader bake, and CMake provisions it automatically from the same pinned Dawn release. CMake
+never searches `PATH` or arbitrary SDK directories. For the complete environment matrix, see
+[environment_variables.md](environment_variables.md).
 
 ## Known-good versions
 
 | Dependency | Version | Purpose |
 | --- | --- | --- |
 | [Dawn / Tint](https://github.com/google/dawn/releases/tag/v20261105.214757) | `v20261105.214757`, revision `dfc836b2dea35488fd0488302b27cd47f0ffcec1` | Desktop WebGPU implementation and build-time SPIR-V to WGSL conversion |
-| [DirectX Shader Compiler](https://github.com/microsoft/DirectXShaderCompiler/releases) | Current signed Windows release | Runtime HLSL-to-DXIL compilation for Dawn's D3D12 backend |
+| [DirectX Shader Compiler](https://github.com/microsoft/DirectXShaderCompiler/releases/tag/v1.10.2611) | `v1.10.2611`, archive `dxc_2026_11_26.zip` | Runtime HLSL-to-DXIL compilation for Dawn's D3D12 backend |
 
-Dawn upgrades are separate, testable changes: the tag, revisioned archive names, and SHA-256 hashes
-are pinned in `cmake/DawnPrebuilt.cmake`. The official nightly archives are best-effort binaries, so
-CMake verifies every downloaded archive before extraction.
+Dawn and DXC upgrades are separate, testable changes: the tags, archive names, and SHA-256 hashes
+are pinned in `cmake/DawnPin.cmake` and `cmake/DxcPin.cmake`. The official release archives are
+best-effort binaries, so CMake verifies every downloaded archive before extraction.
 
 ## Automatic desktop Dawn setup (Windows MSVC)
 
@@ -98,9 +98,33 @@ cmake --preset emscripten -DSHADER_WGSL_CONVERTER="C:/build_tools/dawn/release/b
 The explicit override above persists in the build tree's cache: later `cmake --build` commands reuse
 it without repeating the argument.
 
-## Install DXC for desktop WebGPU
+## Automatic DXC setup (Windows desktop WebGPU)
 
-Download a prebuilt archive from
+Leave `DXC_ROOT` unset. The configure downloads the pinned DirectXShaderCompiler release once,
+verifies its SHA-256, and unpacks only the `bin/x64` runtime into:
+
+```text
+build\_deps\dxc\v1.10.2611\
+    downloads\          (transient; the verified archive is removed after unpacking)
+    release\
+        bin\x64\dxcompiler.dll
+        bin\x64\dxil.dll
+        bin\x64\dxc.exe
+        bin\x64\dxv.exe
+```
+
+The first download is approximately 33 MB and leaves about 26 MB on disk. The ARM64 and x86 trees,
+headers, and import libraries the archive also contains are not unpacked. A completed prefix is
+reused by later configures and build trees, and a build that finds an incomplete prefix rebuilds it
+instead of using it. `DXC_ROOT` then resolves to the provisioned `release` prefix, and a successful
+configure prints the runtime directory with the pinned version.
+
+Unlike the Dawn archives, the DXC release is not compiler-specific: it ships runtime DLLs that Dawn
+loads dynamically, so automatic provisioning is not limited to the MSVC toolchain.
+
+## Optional manual DXC layout
+
+To use a different DirectXShaderCompiler release, download a prebuilt archive from
 [DirectXShaderCompiler Releases](https://github.com/microsoft/DirectXShaderCompiler/releases) and
 extract it without changing its layout:
 
@@ -120,12 +144,19 @@ setx DXC_ROOT "C:\build_tools\dxc"
 
 CMake reads exactly `DXC_ROOT/bin/x64/dxcompiler.dll` and `DXC_ROOT/bin/x64/dxil.dll`, copies both
 beside desktop WebGPU executables with `copy_if_different`, and includes them in the installed `bin`
-directory. Do not copy them into the Dawn directory. `d3dcompiler_47.dll` remains in System32.
+directory. Do not copy them into the Dawn directory. `d3dcompiler_47.dll` remains in System32. An
+explicit `DXC_ROOT` that lacks either DLL is an error; CMake does not silently replace it with the
+pinned release.
 
 ## Verify
 
 For automatic desktop provisioning, a successful configure prints the package directory beneath
-`build/_deps/dawn`, `Dawn Debug library: ON`, the Release Tint path, and the DXC runtime path.
+`build/_deps/dawn`, `Dawn Debug library: ON`, the Release Tint path, and the DXC runtime path, for
+example:
+
+```text
+DXC runtime: .../build/_deps/dxc/v1.10.2611/release/bin/x64 (pinned v1.10.2611)
+```
 
 A browser configure prints where its converter came from, for example
 `WGSL converter: .../build/_deps/dawn/<version>/release/bin/tint.exe (pinned Dawn Release package)`
@@ -137,6 +168,11 @@ For a manual single package, check:
 Test-Path "$env:DAWN_ROOT\lib\cmake\Dawn\DawnConfig.cmake"
 Test-Path "$env:DAWN_ROOT\lib\webgpu_dawn.lib"
 Test-Path "$env:DAWN_ROOT\bin\tint.exe"
+```
+
+For a manual DXC release, check:
+
+```powershell
 Test-Path "$env:DXC_ROOT\bin\x64\dxcompiler.dll"
 Test-Path "$env:DXC_ROOT\bin\x64\dxil.dll"
 ```
