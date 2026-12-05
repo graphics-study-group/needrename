@@ -88,6 +88,10 @@
             "inherits": "base",
             "displayName": "Native host shader tools (browser prerequisite)",
             "generator": "Visual Studio 18 2026",
+            "environment": {
+                "CFLAGS": "/MP",
+                "CXXFLAGS": "/MP"
+            },
             "cacheVariables": {
                 "ENGINE_HOST_TOOLS_ONLY": "ON"
             }
