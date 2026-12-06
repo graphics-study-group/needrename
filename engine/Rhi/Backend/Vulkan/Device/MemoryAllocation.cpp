@@ -157,6 +157,9 @@ namespace Engine::Rhi {
         // The mapping here is synchronous and permanent: the address is established on first
         // access and released only at destruction, so there is nothing to prepare.
     }
+    void BufferAllocation::BeginReadback() {
+        // Nothing to begin: the mapping is synchronous, so the wait phase has no wait in it.
+    }
     void BufferAllocation::ReleaseReadback() {
         // Synonymous with PrepareReadback here: the window stays open, and a device write to a
         // buffer this side can read is perfectly legal.

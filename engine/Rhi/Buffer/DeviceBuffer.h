@@ -95,6 +95,10 @@ namespace Engine::Rhi {
         /// readback callback.
         void PrepareReadback();
 
+        /// @brief Issue the readback map without waiting for it (the batched-consumption
+        /// begin phase; see `BufferAllocation::BeginReadback`).
+        void BeginReadback();
+
         /// @brief Give a readback buffer back to the device once its contents have been read.
         ///
         /// A buffer that is still mapped cannot be written by the device, so a read-back buffer

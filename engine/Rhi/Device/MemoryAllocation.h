@@ -235,6 +235,20 @@ namespace Engine::Rhi {
         void PrepareReadback();
 
         /**
+         * @brief Issue the readback map without waiting for it.
+         *
+         * The first half of the batched-consumption form: a caller that will read several
+         * readback buffers in one round issues every map first and then waits for the
+         * batch, so the per-buffer event rounds overlap instead of stacking. Calling
+         * `PrepareReadback` afterwards completes what this started; calling
+         * `PrepareReadback` alone is also valid, since it begins the map itself when
+         * none is pending.
+         *
+         * A backend whose mapping is synchronous has nothing to do here.
+         */
+        void BeginReadback();
+
+        /**
          * @brief Give a readback buffer back to the device, after its contents were read.
          *
          * A buffer that is still mapped cannot be the destination of a copy: an implementation

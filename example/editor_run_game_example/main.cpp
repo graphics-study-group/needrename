@@ -44,19 +44,12 @@
 #include "CustomComponent.h"
 #include "meta_editor_run_game_example/reflection_init.inc"
 
+#include "../common/ExampleSupport.h"
+
 using namespace Engine;
 
 #if defined(__EMSCRIPTEN__)
 namespace {
-    /// The engine resolves its data root by looking next to the executable. A page has no such
-    /// place, so the tree is preloaded at `/` and the root is pointed there.
-    struct DataRootForBrowser {
-        DataRootForBrowser() {
-            setenv("NEEDRENAME_DATA_ROOT", "/", 0);
-        }
-    };
-    const DataRootForBrowser g_data_root_for_browser{};
-
     /// A frame bound from the page URL, used by a headless capture: `?frames=N`.
     int64_t BrowserFrameLimit() {
         const char *search = emscripten_run_script_string("window.location.search");
@@ -159,6 +152,10 @@ int main(int argc, char **argv) {
 }
 
 int RunExample(int argc, char **argv) {
+    // The engine resolves its data root by looking next to the executable; a browser page
+    // has no such place, so the shared utility points the root at the preloaded tree.
+    ExampleSupport::PointDataRootAtPreload();
+
     const ExampleOptions options = ParseArguments(argc, argv);
 
     std::filesystem::path project_template_path(ProjectsDir());
@@ -277,13 +274,16 @@ int RunExample(int argc, char **argv) {
         }
     }
 #endif
-    while (!onQuit && frame_count < max_frames) {
-        ++frame_count;
-#if defined(__EMSCRIPTEN__)
-        // This loop is what turns the page: the frame's waits poll the WebGPU instance, and a
-        // browser only delivers those callbacks once control returns to it.
-        emscripten_sleep(1);
-#endif
+    // One loop for both targets via the shared helper: the desktop runs a plain `while`,
+    // and the browser hands each frame to the page's own animation loop - a loop that
+    // sleeps inside `main` was what held the turns the device callbacks need. The
+    // post-loop work rides in the finish callback so a browser page runs it too.
+    ExampleSupport::RunExampleLoop(
+        [&]() {
+            if (onQuit || frame_count >= max_frames) {
+                return false;
+            }
+            ++frame_count;
         cmc->GetTimeSystem()->NextFrame();
 
         asys->LoadAssetsInQueue();
@@ -344,7 +344,7 @@ int RunExample(int argc, char **argv) {
         if (rsys->StartFrame() == std::numeric_limits<uint32_t>::max()) {
             // Swapchain out of date after the recreation retry: skip this
             // frame (frame state untouched, next frame resumes cleanly).
-            continue;
+            return true;
         }
 
         auto cb = rsys->GetFrameManager().BeginMainCommandBuffer();
@@ -366,10 +366,14 @@ int RunExample(int argc, char **argv) {
         rsys->CompleteFrame(
             *rg->GetInternalTextureResource(final_color_id), Rhi::MemoryAccessTypeImageBits::ColorAttachmentWrite
         );
-    }
-    rsys->WaitForIdle();
+            return true;
+        },
+        [&]() {
+            rsys->WaitForIdle();
 
-    SDL_LogVerbose(SDL_LOG_CATEGORY_APPLICATION, "Unloading Main-class");
-    CleanupProject(project_path, options.keep_project);
+            SDL_LogVerbose(SDL_LOG_CATEGORY_APPLICATION, "Unloading Main-class");
+            CleanupProject(project_path, options.keep_project);
+        }
+    );
     return 0;
 }

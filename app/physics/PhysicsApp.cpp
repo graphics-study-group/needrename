@@ -295,8 +295,9 @@ namespace AppPhysics {
         /// the next `Step` - so a page, which cannot block on the device, pays the wait
         /// at the point it actually needs the data instead of inside `Step`.
         ///
-        /// Asking a read-back buffer for its address is what waits for the copy that
-        /// filled it, which is the only synchronization this path needs.
+        /// The six field maps are all issued before any of them is waited on: each
+        /// map's delivery otherwise costs its own event round, and six sequential
+        /// rounds are six times the latency of one shared round.
         void ConsumeReadback() const {
             if (!readback_pending) {
                 return;
@@ -306,6 +307,15 @@ namespace AppPhysics {
             if (bytes == 0u) {
                 return;
             }
+            // Begin phase: issue every field's map without waiting.
+            for (size_t i = 0; i < readback_staging.size(); ++i) {
+                Rhi::DeviceBuffer *source = readback_staging[i].get();
+                if (source == nullptr || field_staging[i] == nullptr) {
+                    continue;
+                }
+                source->BeginReadback();
+            }
+            // Wait phase: one pass over the batch, then fold each mapped field in.
             for (size_t i = 0; i < readback_staging.size(); ++i) {
                 Rhi::DeviceBuffer *source = readback_staging[i].get();
                 Rhi::DeviceBuffer *destination = field_staging[i];
@@ -1150,31 +1160,23 @@ namespace AppPhysics {
         Rhi::Submission submission{};
         submission.command_buffers.push_back(cb.GetHandle());
         dc.Submit(submission, fence.GetHandle());
-#if defined(__EMSCRIPTEN__)
-        // A page cannot block on the device: a work-done callback only arrives when the browser
-        // turns its event loop, and this thread is holding it. The submission is queued and the next
-        // readback waits for it through the map instead - which is what the browser build of
-        // `WaitForFence` does when it is handed a zero budget.
-        dc.WaitForFence(fence.GetHandle(), 0);
-#else
+        // The synchronous host contract holds on both platforms: on the browser the wait
+        // suspends cooperatively through the event pump, and on desktop it blocks, but
+        // when `Step` returns the step's submission is complete either way.
         if (!dc.WaitForFence(fence.GetHandle(), std::numeric_limits<uint64_t>::max())) {
             throw std::runtime_error("PhysicsApp: physics submission wait failed");
         }
-#endif
-        // The completion signal of this step's own submission has been observed
+        // The completion signal of this step's own submission has been observed: the
+        // report follows the wait that proved it, never a wait that gave up.
         epoch_tracker.ReportComplete(step_epoch);
 
         // The recorded uploads have been submitted and executed; clear the dirty
         // flags so unset fields are not re-uploaded next step.
         impl.any_dirty.fill(false);
 
-        // The readback copy was device work: on a backend that was waited on it is
-        // already complete, so the baseline can be refreshed here. A page never waited,
-        // so it leaves the refresh to the first state query - the map there is what
-        // waits, and it happens outside this recording thread's event-loop ownership.
-#if !defined(__EMSCRIPTEN__)
+        // The readback copy was device work and the wait above proved it complete, so
+        // the baseline can be refreshed here on both platforms.
         impl.ConsumeReadback();
-#endif
 
         // No wait after the fence: it already proves this step's work has run, and the next render
         // frame's submission waits on the step's own work through the queue's ordering. A second

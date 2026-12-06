@@ -4,12 +4,25 @@
 #include "Rhi/RhiTypes.h"
 #include "Rhi/rhi_export.h"
 
+#include <cstdint>
 #include <memory>
 #include <string_view>
 
 namespace Engine::Rhi {
 
     class DeviceInterface;
+
+    /// @brief Per-backend bookkeeping hooks on the flattened fence handle.
+    ///
+    /// A backend that flattens its fence state into the handle defines these for its
+    /// own state so its device context can stamp the fence on submit and answer polls
+    /// from the stamp; the seam itself never calls them. Declared at namespace scope
+    /// so callers can find them; the `friend` declarations on `Fence` are what grant
+    /// access to its state.
+    std::uint64_t FenceSubmissionStampOf(FenceHandle handle) noexcept;
+    void FenceStampWithSubmission(FenceHandle handle, std::uint64_t submission_id) noexcept;
+    bool FenceIsStampedForSubmission(FenceHandle handle) noexcept;
+    bool FenceStampIsCompleteAgainst(FenceHandle handle, std::uint64_t last_completed_id) noexcept;
 
     /**
      * @brief A device-side flag the host can wait on.
@@ -28,6 +41,16 @@ namespace Engine::Rhi {
         std::unique_ptr<impl> pimpl;
 
         Fence(std::unique_ptr<impl> p) noexcept;
+
+        /// @brief The submission stamp the handle wraps, as the owning backend books it.
+        ///
+        /// A backend that flattens its fence state into the handle defines these for
+        /// its own state so its device context can stamp the fence on submit and answer
+        /// polls from the stamp; the seam itself never calls them.
+        friend std::uint64_t FenceSubmissionStampOf(FenceHandle handle) noexcept;
+        friend void FenceStampWithSubmission(FenceHandle handle, std::uint64_t submission_id) noexcept;
+        friend bool FenceIsStampedForSubmission(FenceHandle handle) noexcept;
+        friend bool FenceStampIsCompleteAgainst(FenceHandle handle, std::uint64_t last_completed_id) noexcept;
 
     public:
         /**

@@ -45,6 +45,10 @@ namespace Engine::Rhi {
         bool readable{false};
         /// Whether the host has written through the window since the last flush.
         bool host_write_pending{false};
+        /// A map issued by `BeginReadback` that no `PrepareReadback` has waited on yet.
+        bool map_pending{false};
+        /// The pending map's callback result, owned here until the wait consumes it.
+        std::unique_ptr<std::pair<bool, bool>> map_state{};
     };
 
     BufferAllocation::BufferAllocation(
@@ -139,22 +143,21 @@ namespace Engine::Rhi {
         }
     }
 
-    void BufferAllocation::PrepareReadback() {
-        if (!pimpl->readable || pimpl->mapped != nullptr) {
+    void BufferAllocation::BeginReadback() {
+        if (!pimpl->readable || pimpl->mapped != nullptr || pimpl->map_pending) {
             return;
         }
-        // Mapping is asynchronous here, and this is the one place it can be awaited: the frame
+        // Mapping is asynchronous here, and this is the one place it can be issued: the frame
         // pump calls it before it invokes a readback callback, which is outside the device's own
-        // event dispatch - a map requested from inside that dispatch is rejected.
-        bool done = false;
-        bool mapped_ok = false;
-        std::pair<bool *, bool *> state{&done, &mapped_ok};
+        // event dispatch - a map requested from inside that dispatch is rejected. The callback
+        // state is on the heap because the caller may not wait within this call's frame.
+        auto *state = new std::pair<bool, bool>{false, false};
         WGPUBufferMapCallbackInfo info{};
         info.mode = WGPUCallbackMode_AllowProcessEvents;
         info.callback = [](WGPUMapAsyncStatus status, WGPUStringView message, void *userdata1, void *) {
-            auto *result = static_cast<std::pair<bool *, bool *> *>(userdata1);
-            *result->first = true;
-            *result->second = status == WGPUMapAsyncStatus_Success;
+            auto *result = static_cast<std::pair<bool, bool> *>(userdata1);
+            result->first = true;
+            result->second = status == WGPUMapAsyncStatus_Success;
             if (status != WGPUMapAsyncStatus_Success) {
                 SDL_LogError(
                     SDL_LOG_CATEGORY_RENDER,
@@ -165,15 +168,27 @@ namespace Engine::Rhi {
                 );
             }
         };
-        info.userdata1 = &state;
+        info.userdata1 = state;
         // `WGPU_WHOLE_MAP_SIZE` is not a size the validation accepts: a map range must be a
         // multiple of four, and the sentinel is `SIZE_MAX`. The buffer's own size, rounded down
         // to a whole number of words, is what "all of it" means here.
         const uint64_t mapped_size = wgpuBufferGetSize(pimpl->buffer) & ~uint64_t{0x3};
         wgpuBufferMapAsync(pimpl->buffer, WGPUMapMode_Read, 0, mapped_size, info);
+        pimpl->map_state.reset(state);
+        pimpl->map_pending = true;
+    }
 
+    void BufferAllocation::PrepareReadback() {
+        if (!pimpl->readable || pimpl->mapped != nullptr) {
+            return;
+        }
+        // The wait phase of the batched form: begin the map if the caller has not, then
+        // pump the instance's events until the map is delivered. A caller that began
+        // several maps before this wait gets all their event rounds for the price of one.
+        BeginReadback();
+        const uint64_t mapped_size = wgpuBufferGetSize(pimpl->buffer) & ~uint64_t{0x3};
         const WGPUInstance instance = RegisteredWgpuInstance();
-        while (!done) {
+        while (!pimpl->map_state->first) {
             if (instance != nullptr) {
                 wgpuInstanceProcessEvents(instance);
             }
@@ -181,13 +196,15 @@ namespace Engine::Rhi {
             emscripten_sleep(0);
 #endif
         }
-        if (mapped_ok) {
+        pimpl->map_pending = false;
+        if (pimpl->map_state->second) {
             // A read-mode mapping is a *const* range on this port: GetMappedRange rejects it with
             // "Mapping is read-only. Use GetConstMappedRange instead." and returns null, and leaving
             // `mapped` null makes the next GetVMAddress request a second map while one is pending,
             // which aborts the page. The caller only reads through this pointer.
             pimpl->mapped = const_cast<void *>(wgpuBufferGetConstMappedRange(pimpl->buffer, 0, mapped_size));
         }
+        pimpl->map_state.reset();
     }
 
     void BufferAllocation::ReleaseReadback() {

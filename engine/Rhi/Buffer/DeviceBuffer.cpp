@@ -44,6 +44,10 @@ namespace Engine::Rhi {
         allocation.PrepareReadback();
     }
 
+    void DeviceBuffer::BeginReadback() {
+        allocation.BeginReadback();
+    }
+
     void DeviceBuffer::ReleaseReadback() {
         allocation.ReleaseReadback();
     }
