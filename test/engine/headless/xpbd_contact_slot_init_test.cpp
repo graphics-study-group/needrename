@@ -336,13 +336,15 @@ namespace {
         const Rhi::Fence fence = Rhi::Fence::Create(device.GetDeviceInterface(), false);
         Rhi::Submission submission{};
         submission.command_buffers.push_back(command_buffer.GetHandle());
+        // The copy's destination is declared on the submission: the window opens with
+        // the submission's completion, which the wait observes.
+        submission.readbacks.push_back(b.readback->GetAllocation());
         device.Submit(submission, fence.GetHandle());
         if (!device.WaitForFence(fence.GetHandle(), std::numeric_limits<uint64_t>::max())) {
             return false;
         }
 
-        b.readback->PrepareReadback();
-        const auto *got = reinterpret_cast<const float *>(b.readback->GetVMAddress());
+        const auto *got = reinterpret_cast<const float *>(b.readback->GetReadbackAddress());
         if (got == nullptr) return false;
         out.assign(got, got + kValueChannels * kEntryCapacity);
         b.readback->ReleaseReadback();

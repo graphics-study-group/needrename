@@ -222,31 +222,31 @@ namespace Engine::Rhi {
         void SetTrackSlot(std::shared_ptr<BufferAllocation *> slot) noexcept;
 
         /**
-         * @brief Make a readback buffer's contents addressable, before a caller reads them.
+         * @brief Arm the delivery of this buffer's readback window, at submit time.
          *
-         * On a backend whose mapping is asynchronous, the map has to be requested and waited
-         * for somewhere that is not already dispatching the device's events. The frame pump
-         * calls this for every buffer it is about to hand to a readback callback, which is the
-         * one place that is true.
+         * Called by the backend when a submission listing this buffer is handed to
+         * the queue, immediately after the queue submit: the map's resolve condition
+         * (all submitted uses of the buffer complete) then covers the submission's
+         * own copy, so the window opens with the submission's completion. The map
+         * callback is bookkeeping only - it fills the window's pointer and never
+         * runs caller code.
          *
-         * A backend whose mapping is synchronous - or which keeps the window open - has nothing
-         * to do here.
+         * A backend whose window is open from the moment of allocation has nothing
+         * to arm. The arming also does nothing when the window is already open or a
+         * map is already in flight; the buffer must be released before it is rearmed.
          */
-        void PrepareReadback();
+        void ArmReadback();
 
         /**
-         * @brief Issue the readback map without waiting for it.
+         * @brief Read the delivered readback window, or null while it is undelivered.
          *
-         * The first half of the batched-consumption form: a caller that will read several
-         * readback buffers in one round issues every map first and then waits for the
-         * batch, so the per-buffer event rounds overlap instead of stacking. Calling
-         * `PrepareReadback` afterwards completes what this started; calling
-         * `PrepareReadback` alone is also valid, since it begins the map itself when
-         * none is pending.
-         *
-         * A backend whose mapping is synchronous has nothing to do here.
+         * The poll-shaped read of the window - the window analog of a zero-timeout
+         * fence poll: it answers the current state and has no side effects on any
+         * backend. A null answer means the window has not been delivered yet (or was
+         * released); the caller observes the submission's completion and polls again.
+         * Reading is the caller's own act, outside the device's event dispatch.
          */
-        void BeginReadback();
+        std::byte *GetReadbackAddress() const;
 
         /**
          * @brief Give a readback buffer back to the device, after its contents were read.

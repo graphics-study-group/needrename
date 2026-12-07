@@ -12,15 +12,11 @@
 #include "Rhi/Submission/EpochTracker.h"
 
 #include <SDL3/SDL.h>
-#include <chrono>
+#include <exception>
 #include <limits>
 #include <map>
 #include <memory>
 #include <string>
-#include <thread>
-#if defined(__EMSCRIPTEN__)
-#include <emscripten.h>
-#endif
 #include <webgpu/webgpu.h>
 
 namespace Engine::Rhi {
@@ -91,7 +87,10 @@ namespace Engine::Rhi {
         /// submit registers. On an ordered queue, a fence stamped with id N is complete
         /// exactly when `last_completed_id >= N`, and the device is idle exactly when
         /// `last_completed_id == next_submission_id - 1`.
-        std::uint64_t next_submission_id{0};
+        /// Identifiers start at one, not zero: the ledger's zero is the "nothing has
+        /// completed yet" state, and a submission stamped zero would read as complete
+        /// against it before its own work-done callback was ever observed.
+        std::uint64_t next_submission_id{1};
         std::uint64_t last_completed_id{0};
         /// Compute kernels by module identity, owned here so a caller gets the same one back.
         std::map<std::string, std::unique_ptr<ComputeKernel>> compute_kernels{};
@@ -243,23 +242,46 @@ namespace Engine::Rhi {
     void DeviceContext::WaitForIdle() {
         // The ledger answers whether the queue has drained: everything handed to it has
         // been observed complete exactly when the callback of the last registered
-        // submission has run. A device with nothing outstanding skips the pump entirely,
+        // submission has run. A device with nothing outstanding skips the wait entirely,
         // and registration always follows a real submit, so the callback will in fact
         // fire - the idle-queue case where one was seen not to cannot arise.
         const std::uint64_t last_id = pimpl->next_submission_id - 1;
         if (pimpl->next_submission_id > 0 && pimpl->last_completed_id < last_id) {
             WGPUInstance instance = ToWgpuInstance(pimpl->device_interface->GetInstance());
-            while (pimpl->last_completed_id < last_id) {
-                if (instance != nullptr) {
-                    wgpuInstanceProcessEvents(instance);
-                }
-#if defined(__EMSCRIPTEN__)
-                // The browser delivers the callbacks on the event loop this call
-                // occupies, so each round yields to it.
-                emscripten_sleep(0);
-#else
-                std::this_thread::yield();
-#endif
+            WGPUQueue queue = wgpuDeviceGetQueue(ToWgpuDevice(GetDevice()));
+            // The drain rides the same wait the fence wait uses: arm a wait-only work-done
+            // future covering the outstanding work, hand the wait to `wgpuInstanceWaitAny`
+            // - one blocking wait on the desktop, one asyncify suspension of this stack on
+            // the browser - and pump once for the ledger callback the wait itself cannot
+            // deliver. The loop stays as the safety net: a round re-arms rather than
+            // sleeps, and a fully-observed queue costs no round at all. The null guards
+            // are unreachable after device creation, which registers both before any
+            // submit can exist.
+            while (pimpl->last_completed_id < last_id && instance != nullptr && queue != nullptr) {
+                bool done = false;
+                WGPUQueueWorkDoneCallbackInfo info{};
+                info.mode = WGPUCallbackMode_WaitAnyOnly;
+                info.callback = [](WGPUQueueWorkDoneStatus status, WGPUStringView, void *userdata1, void *) {
+                    if (status != WGPUQueueWorkDoneStatus_Success) {
+                        SDL_LogError(
+                            SDL_LOG_CATEGORY_RENDER,
+                            "WebGPU: a waited-for submission completed with status %d.",
+                            static_cast<int>(status)
+                        );
+                    }
+                    *static_cast<bool *>(userdata1) = true;
+                };
+                info.userdata1 = &done;
+                WGPUFutureWaitInfo wait_info{};
+                wait_info.future = wgpuQueueOnSubmittedWorkDone(queue, info);
+                // The drain has no give-up budget: `UINT64_MAX` waits until the work the
+                // future covers resolves (the browser port clamps it to exactly that), and
+                // a round only re-arms while the ledger still trails the newest submission.
+                static_cast<void>(wgpuInstanceWaitAny(instance, 1, &wait_info, UINT64_MAX));
+                // The wait delivers only the future it was handed; the ledger callback
+                // rides AllowProcessEvents, so this pump is the observation round the
+                // drain condition reads.
+                wgpuInstanceProcessEvents(instance);
             }
         }
         pimpl->epoch_tracker->ReleaseAllParked();
@@ -349,6 +371,35 @@ namespace Engine::Rhi {
             begin = end + 1;
         }
 
+        // Arm the submission's readback windows here, after the queue submit, and
+        // nowhere else. The order is load-bearing: an idle buffer's map resolves
+        // immediately (there is no submitted use for it to wait for), so arming
+        // before the submit would open the window before the copy is guaranteed;
+        // armed after the submit, the map's resolve condition ("all submitted uses
+        // of the buffer complete") covers the submission's own copy, and on the one
+        // ordered queue that is exactly the submission's completion. This also runs
+        // in caller code, outside the device's event dispatch - the one context this
+        // port accepts map requests from. An empty submit returned above, so the
+        // list is ignored exactly when no work exists to observe.
+        for (BufferAllocation *allocation : submission.readbacks) {
+            if (allocation == nullptr) {
+                continue;
+            }
+            if (!allocation->GetMemoryType().Test(BufferTypeBits::ReadbackFromDevice)) {
+                // A declaration the trust of `waits` and `signals` cannot honor here:
+                // the map would resolve against bytes no submission wrote. Reported,
+                // and the buffer is left unarmed.
+                SDL_LogError(
+                    SDL_LOG_CATEGORY_RENDER,
+                    "WebGPU: a submission declared readback on buffer (identity %llu) that is "
+                    "not a readback target; it was not armed.",
+                    static_cast<unsigned long long>(allocation->GetIdentity().GetValue())
+                );
+                continue;
+            }
+            allocation->ArmReadback();
+        }
+
         // The work-done callback is the completion observation, so it registers here at
         // submit time rather than lazily at wait time: on the ordered queue, "all work up
         // to submission N is done" is exactly the per-submission semantics a Vulkan fence
@@ -392,9 +443,9 @@ namespace Engine::Rhi {
     bool DeviceContext::WaitForFence(FenceHandle fence, uint64_t timeout) {
         // The fence carries the identifier of the submission that stamped it, and the
         // ledger holds the highest submission observed complete. A poll is therefore two
-        // integer reads - the browser's `vkGetFenceStatus` - and a wait only has to pump
-        // the event loop the callback rides on until the ledger catches up; registration
-        // happened at submit time, so the wait itself registers nothing.
+        // integer reads, and a wait hands the caller's budget to the platform's future
+        // wait on a wait-only future of its own; the submit-time registration already
+        // observes completion for the ledger, so the wait arms nothing but that future.
         if (FenceStampIsCompleteAgainst(fence, pimpl->last_completed_id)) {
             return true;
         }
@@ -408,25 +459,12 @@ namespace Engine::Rhi {
             return false;
         }
         WGPUInstance instance = ToWgpuInstance(pimpl->device_interface->GetInstance());
-#if defined(__EMSCRIPTEN__)
-        // The browser answers on the event loop the caller is occupying, so the wait
-        // yields to it each round; there is no blocking wait to hand the timeout to, and
-        // asyncify suspends the stack across `emscripten_sleep`. The wait has no
-        // give-up budget: the submission was registered, so the callback will fire, and
-        // reporting failure because a clock ran out would hand the caller a
-        // completion report that was never observed.
-        while (!FenceStampIsCompleteAgainst(fence, pimpl->last_completed_id)) {
-            if (instance != nullptr) {
-                wgpuInstanceProcessEvents(instance);
-            }
-            emscripten_sleep(0);
-        }
-        return true;
-#else
         // A wait-only callback is one the platform delivers by blocking the waiter, which is what
-        // `wgpuInstanceWaitAny` does: the caller's timeout is handed to the platform instead of
-        // being spent in a loop that sleeps and re-asks. Windows quantises `sleep_for` to the
-        // timer resolution, which is what made the polling wait cost milliseconds.
+        // `wgpuInstanceWaitAny` does on both targets: the caller's budget is handed to the platform
+        // instead of being spent in a loop that sleeps and re-asks. On the desktop the call blocks
+        // in the kernel; on the browser it is one asyncify suspension of this stack, woken by the
+        // future's own promise - and a `UINT64_MAX` budget reaches the port's wait-until-completion
+        // clamp, so a registered submission cannot be failed by a clock.
         WGPUQueue queue = wgpuDeviceGetQueue(ToWgpuDevice(pimpl->device_interface->GetDevice()));
         if (queue == nullptr) {
             return false;
@@ -454,6 +492,13 @@ namespace Engine::Rhi {
             if (status == WGPUWaitStatus_TimedOut) {
                 return false;
             }
+            // The wait delivers only the future it was handed: the ledger callback registered
+            // at submit time and the submission's readback windows ride AllowProcessEvents
+            // callbacks, which this platform delivers on the next process-events round, not
+            // inside the wait. One round here is the delivery round that belongs to the
+            // caller's completion wait - so a caller that observes completion reads an open
+            // window.
+            wgpuInstanceProcessEvents(instance);
         }
         if (!done) {
             // No instance to wait on: answer from the callback if it already ran, otherwise say
@@ -462,7 +507,6 @@ namespace Engine::Rhi {
             return false;
         }
         return true;
-#endif
     }
 
     void DeviceContext::SignalSemaphore(const TimelineSignal &) {

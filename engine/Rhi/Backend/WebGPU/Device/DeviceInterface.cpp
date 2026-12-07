@@ -93,12 +93,11 @@ namespace Engine::Rhi {
             WGPUInstanceDescriptor instance_desc{};
             // A finite timeout on `wgpuInstanceWaitAny` is an instance feature, and the backend's
             // fence wait is exactly that call with the caller's budget. Asking for it here is what
-            // makes a poll ("is this slot free?") a poll instead of an indefinite block; the
-            // browser port offers neither the feature nor the blocking wait, and its wait path
-            // stays on the event pump.
+            // makes a poll ("is this slot free?") a poll instead of an indefinite block. The
+            // browser port ships the feature as well: it needs Asyncify in the build, and accepts
+            // the port's default `requiredLimits` (maxWaitAnyResultCount 64) when none are given.
             WGPUInstanceFeatureName required_features[1]{};
             size_t required_feature_count = 0;
-#if !defined(__EMSCRIPTEN__)
             if (wgpuHasInstanceFeature(WGPUInstanceFeatureName_TimedWaitAny)) {
                 required_features[required_feature_count++] = WGPUInstanceFeatureName_TimedWaitAny;
             } else {
@@ -108,7 +107,6 @@ namespace Engine::Rhi {
                     "an immediate poll."
                 );
             }
-#endif
             instance_desc.requiredFeatureCount = required_feature_count;
             instance_desc.requiredFeatures = required_feature_count == 0 ? nullptr : required_features;
 #if !defined(__EMSCRIPTEN__) && defined(_WIN32)

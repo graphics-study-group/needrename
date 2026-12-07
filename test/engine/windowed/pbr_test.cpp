@@ -439,6 +439,15 @@ int main(int argc, char **argv) {
         rsys->GetFrameManager().BeginMainCommandBuffer();
         rg->RecordIntoMainCommandBuffer(*rsys);
         auto color_resource = rg->GetInternalTextureResource(c);
+        // The readback pass records a copy into this buffer every frame, but the capture
+        // is a one-time read, so it is declared only on the run's final frame-completion
+        // submission. A buffer whose window is open or still pending must not appear in
+        // another submission, and a skip-not-wait loop cannot release a per-frame window
+        // between frames - one declared copy, read once, is the shape that respects the
+        // map law.
+        if ((int64_t)frame_count >= max_frame_count) {
+            rsys->GetFrameManager().DeclareFrameReadback(*readback_buffer);
+        }
         rsys->CompleteFrame(*color_resource, Rhi::MemoryAccessTypeImageBits::ColorAttachmentWrite);
 
         // SDL_Delay(5);
@@ -458,9 +467,10 @@ int main(int argc, char **argv) {
     rsys->WaitForIdle();
 
     // The frame was composed; if nothing was drawn the readback is uniformly
-    // black and the test says so instead of reporting a pass.
+    // black and the test says so instead of reporting a pass. The window opened
+    // with the last frame-completion submission, which the idle drain observed.
     {
-        const auto *pixels = reinterpret_cast<const uint8_t *>(readback_buffer->GetVMAddress());
+        const auto *pixels = reinterpret_cast<const uint8_t *>(readback_buffer->GetReadbackAddress());
         size_t non_black = 0;
         const size_t pixel_count = static_cast<size_t>(screenWidth) * static_cast<size_t>(screenHeight);
         for (size_t i = 0; i < pixel_count; i++) {
@@ -478,6 +488,9 @@ int main(int argc, char **argv) {
             return 1;
         }
         SDL_LogInfo(0, "PBR test: %zu of %zu pixels are not black.", non_black, pixel_count);
+        // Read, so the window closes: the read is the consumer-side act, and the release
+        // is what lets the buffer leave mapped state before it is destroyed.
+        readback_buffer->ReleaseReadback();
     }
 
     SDL_LogVerbose(SDL_LOG_CATEGORY_APPLICATION, "Unloading Main-class");

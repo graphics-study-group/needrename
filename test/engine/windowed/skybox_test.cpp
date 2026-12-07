@@ -283,6 +283,15 @@ int main(int argc, char **argv) {
         camera->UpdateViewMatrix(t);
         rsys->GetFrameManager().BeginMainCommandBuffer();
         rg->RecordIntoMainCommandBuffer(*rsys);
+        // The readback pass records a copy into this buffer every frame, but the capture
+        // is a one-time read, so it is declared only on the run's final frame-completion
+        // submission. A buffer whose window is open or still pending must not appear in
+        // another submission, and a skip-not-wait loop cannot release a per-frame window
+        // between frames - one declared copy, read once, is the shape that respects the
+        // map law. The quit path declares too, so its read is still the last frame's.
+        if (quited || current_frame >= max_frame_count) {
+            rsys->GetFrameManager().DeclareFrameReadback(*readback_buffer);
+        }
         rsys->CompleteFrame(*rg->GetInternalTextureResource(crt), Rhi::MemoryAccessTypeImageBits::ColorAttachmentWrite);
 
         SDL_Delay(10);
@@ -295,7 +304,7 @@ int main(int argc, char **argv) {
     // The skybox is an environment, so a frame that rendered it is never
     // uniformly black. A zero colour write mask produces exactly that, and every
     // other windowed test would still pass.
-    const auto *pixels = reinterpret_cast<const uint8_t *>(readback_buffer->GetVMAddress());
+    const auto *pixels = reinterpret_cast<const uint8_t *>(readback_buffer->GetReadbackAddress());
     size_t non_black = 0;
     for (size_t i = 0; i < 800u * 800u; i++) {
         const uint8_t r = pixels[i * 4 + 0];
@@ -440,5 +449,8 @@ int main(int argc, char **argv) {
     }
 
     std::cout << "Skybox test PASSED: " << non_black << " of 640000 pixels are not black." << std::endl;
+    // Read, so the window closes: the read is the consumer-side act, and the release
+    // is what lets the buffer leave mapped state before it is destroyed.
+    readback_buffer->ReleaseReadback();
     return 0;
 }

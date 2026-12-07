@@ -235,24 +235,20 @@ namespace {
         }
 
         /// Hand the readback buffers back to the device before the next copy targets
-        /// them, and map them again once that copy has completed.
+        /// them: a mapped buffer cannot be a copy destination. The next copy's
+        /// submission declares them again, so the windows reopen with its completion.
         void BeforeStep() {
             pos_staging->ReleaseReadback();
             rot_staging->ReleaseReadback();
         }
 
-        void AfterStep() {
-            pos_staging->PrepareReadback();
-            rot_staging->PrepareReadback();
-        }
-
         glm::quat Rotation(uint32_t body) const {
-            const auto *r = reinterpret_cast<const glm::vec4 *>(rot_staging->GetVMAddress());
+            const auto *r = reinterpret_cast<const glm::vec4 *>(rot_staging->GetReadbackAddress());
             return glm::quat(r[body].w, r[body].x, r[body].y, r[body].z);
         }
 
         glm::vec4 Position(uint32_t body) const {
-            const auto *p = reinterpret_cast<const glm::vec4 *>(pos_staging->GetVMAddress());
+            const auto *p = reinterpret_cast<const glm::vec4 *>(pos_staging->GetReadbackAddress());
             return p[body];
         }
     };
@@ -376,13 +372,17 @@ namespace {
             const Rhi::Fence fence = Rhi::Fence::Create(rsys.GetDeviceContext().GetDeviceInterface(), false);
             Rhi::Submission submission{};
             submission.command_buffers.push_back(command_buffer.GetHandle());
+            if (fixture.slot_count > 0u) {
+                // The copies the step recorded are declared here: the windows open with
+                // this submission's completion, which the wait observes.
+                submission.readbacks.push_back(fixture.pos_staging->GetAllocation());
+                submission.readbacks.push_back(fixture.rot_staging->GetAllocation());
+            }
             rsys.GetDeviceContext().Submit(submission, fence.GetHandle());
             if (!rsys.GetDeviceContext().WaitForFence(fence.GetHandle(), std::numeric_limits<uint64_t>::max())) {
                 Check(false, label + ": the step did not complete");
                 break;
             }
-
-            fixture.AfterStep();
 
             for (uint32_t body : watched) {
                 const glm::vec4 p = fixture.Position(body);
