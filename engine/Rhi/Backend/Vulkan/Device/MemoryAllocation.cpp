@@ -153,13 +153,24 @@ namespace Engine::Rhi {
         return false;
     }
 
-    void BufferAllocation::PrepareReadback() {
-        // The mapping here is synchronous and permanent: the address is established on first
-        // access and released only at destruction, so there is nothing to prepare.
+    void BufferAllocation::ArmReadback() {
+        // Nothing to arm: the mapping is synchronous and permanent, so the window is
+        // open from the moment the allocation exists. The delivery half of the window
+        // is the completion rider (the invalidate at the completion observation
+        // point), not an arm.
     }
+
+    std::byte *BufferAllocation::GetReadbackAddress() const {
+        // The poll-shaped read: the mapped address once the mapping exists, null
+        // before it. No side effects - establishing the mapping is the delivery
+        // rider's job, not the poll's.
+        assert(pimpl);
+        return pimpl->mapped_ptr;
+    }
+
     void BufferAllocation::ReleaseReadback() {
-        // Synonymous with PrepareReadback here: the window stays open, and a device write to a
-        // buffer this side can read is perfectly legal.
+        // The window stays open on this backend, and a device write to a buffer this
+        // side can read is perfectly legal: a release here is nothing to do.
     }
     void BufferAllocation::FlushMemory(size_t offset, size_t size) const {
         // The write is published here, so nothing is pending any more.

@@ -5,9 +5,6 @@
 
 #include <SDL3/SDL.h>
 
-#if defined(__EMSCRIPTEN__)
-#include <emscripten.h>
-#endif
 #include <webgpu/webgpu.h>
 
 namespace Engine::Rhi {
@@ -45,6 +42,9 @@ namespace Engine::Rhi {
         bool readable{false};
         /// Whether the host has written through the window since the last flush.
         bool host_write_pending{false};
+        /// Whether a readback map this allocation armed is in flight: it must not
+        /// be rearmed until it is delivered (or the buffer released).
+        bool readback_map_armed{false};
     };
 
     BufferAllocation::BufferAllocation(
@@ -139,23 +139,32 @@ namespace Engine::Rhi {
         }
     }
 
-    void BufferAllocation::PrepareReadback() {
-        if (!pimpl->readable || pimpl->mapped != nullptr) {
+    void BufferAllocation::ArmReadback() {
+        if (!pimpl->readable || pimpl->mapped != nullptr || pimpl->readback_map_armed) {
+            SDL_LogError(
+                SDL_LOG_CATEGORY_RENDER,
+                "DIAG: ArmReadback skipped (readable %d, mapped %d, armed %d)",
+                pimpl->readable ? 1 : 0,
+                pimpl->mapped != nullptr ? 1 : 0,
+                pimpl->readback_map_armed ? 1 : 0
+            );
             return;
         }
-        // Mapping is asynchronous here, and this is the one place it can be awaited: the frame
-        // pump calls it before it invokes a readback callback, which is outside the device's own
-        // event dispatch - a map requested from inside that dispatch is rejected.
-        bool done = false;
-        bool mapped_ok = false;
-        std::pair<bool *, bool *> state{&done, &mapped_ok};
+        // Arming issues the map here rather than at the reader's side: this is the
+        // submit-time call, which is outside the device's own event dispatch - a map
+        // requested from inside that dispatch is rejected. The callback is
+        // bookkeeping only: it fills the window's pointer and clears the armed flag,
+        // and caller code runs at the consumer's observation point.
         WGPUBufferMapCallbackInfo info{};
         info.mode = WGPUCallbackMode_AllowProcessEvents;
         info.callback = [](WGPUMapAsyncStatus status, WGPUStringView message, void *userdata1, void *) {
-            auto *result = static_cast<std::pair<bool *, bool *> *>(userdata1);
-            *result->first = true;
-            *result->second = status == WGPUMapAsyncStatus_Success;
-            if (status != WGPUMapAsyncStatus_Success) {
+            auto *allocation = static_cast<BufferAllocation *>(userdata1);
+            allocation->pimpl->readback_map_armed = false;
+            if (status == WGPUMapAsyncStatus_Success) {
+                const uint64_t mapped_size = wgpuBufferGetSize(allocation->pimpl->buffer) & ~uint64_t{0x3};
+                allocation->pimpl->mapped =
+                    const_cast<void *>(wgpuBufferGetConstMappedRange(allocation->pimpl->buffer, 0, mapped_size));
+            } else {
                 SDL_LogError(
                     SDL_LOG_CATEGORY_RENDER,
                     "WebGPU: a readback buffer failed to map (status %d): %.*s",
@@ -165,29 +174,17 @@ namespace Engine::Rhi {
                 );
             }
         };
-        info.userdata1 = &state;
-        // `WGPU_WHOLE_MAP_SIZE` is not a size the validation accepts: a map range must be a
-        // multiple of four, and the sentinel is `SIZE_MAX`. The buffer's own size, rounded down
-        // to a whole number of words, is what "all of it" means here.
+        info.userdata1 = this;
         const uint64_t mapped_size = wgpuBufferGetSize(pimpl->buffer) & ~uint64_t{0x3};
         wgpuBufferMapAsync(pimpl->buffer, WGPUMapMode_Read, 0, mapped_size, info);
+        pimpl->readback_map_armed = true;
+    }
 
-        const WGPUInstance instance = RegisteredWgpuInstance();
-        while (!done) {
-            if (instance != nullptr) {
-                wgpuInstanceProcessEvents(instance);
-            }
-#if defined(__EMSCRIPTEN__)
-            emscripten_sleep(0);
-#endif
+    std::byte *BufferAllocation::GetReadbackAddress() const {
+        if (pimpl == nullptr || !pimpl->readable) {
+            return nullptr;
         }
-        if (mapped_ok) {
-            // A read-mode mapping is a *const* range on this port: GetMappedRange rejects it with
-            // "Mapping is read-only. Use GetConstMappedRange instead." and returns null, and leaving
-            // `mapped` null makes the next GetVMAddress request a second map while one is pending,
-            // which aborts the page. The caller only reads through this pointer.
-            pimpl->mapped = const_cast<void *>(wgpuBufferGetConstMappedRange(pimpl->buffer, 0, mapped_size));
-        }
+        return static_cast<std::byte *>(pimpl->mapped);
     }
 
     void BufferAllocation::ReleaseReadback() {
@@ -211,6 +208,8 @@ namespace Engine::Rhi {
 
     std::byte *BufferAllocation::GetVMAddress() {
         if (pimpl->mapped != nullptr) {
+            // A delivered readback window lands here too: the map callback filled the
+            // pointer, and a delivered window's address is a plain host address.
             return static_cast<std::byte *>(pimpl->mapped);
         }
         if (!pimpl->shadow.empty()) {
@@ -221,48 +220,16 @@ namespace Engine::Rhi {
             return pimpl->shadow.data();
         }
         if (pimpl->readable) {
-            // A readback target: map now, which dispatches the device's events until the map
-            // completes. The caller reaches this after the copy by way of the completion
-            // callback, so the wait is short.
-            bool done = false;
-            bool mapped_ok = false;
-            std::pair<bool *, bool *> state{&done, &mapped_ok};
-            WGPUBufferMapCallbackInfo info{};
-            info.mode = WGPUCallbackMode_AllowProcessEvents;
-            info.callback = [](WGPUMapAsyncStatus status, WGPUStringView message, void *userdata1, void *) {
-                auto *result = static_cast<std::pair<bool *, bool *> *>(userdata1);
-                *result->first = true;
-                *result->second = status == WGPUMapAsyncStatus_Success;
-                if (status != WGPUMapAsyncStatus_Success) {
-                    SDL_LogError(
-                        SDL_LOG_CATEGORY_RENDER,
-                        "WebGPU: a readback buffer failed to map (status %d): %.*s",
-                        static_cast<int>(status),
-                        static_cast<int>(message.length),
-                        message.data != nullptr ? message.data : ""
-                    );
-                }
-            };
-            info.userdata1 = &state;
-            const uint64_t mapped_size = wgpuBufferGetSize(pimpl->buffer) & ~uint64_t{0x3};
-            wgpuBufferMapAsync(pimpl->buffer, WGPUMapMode_Read, 0, mapped_size, info);
-
-            const WGPUInstance instance = RegisteredWgpuInstance();
-            while (!done) {
-                if (instance != nullptr) {
-                    wgpuInstanceProcessEvents(instance);
-                }
-#if defined(__EMSCRIPTEN__)
-                emscripten_sleep(0);
-#endif
-            }
-            if (!mapped_ok) {
-                SDL_LogError(SDL_LOG_CATEGORY_RENDER, "WebGPU: mapping a readback buffer failed.");
-                return nullptr;
-            }
-            // Read-mode mapping: the const range is the one this port accepts; see PrepareReadback.
-            pimpl->mapped = const_cast<void *>(wgpuBufferGetConstMappedRange(pimpl->buffer, 0, mapped_size));
-            return static_cast<std::byte *>(pimpl->mapped);
+            // A readback target whose window is not delivered. There is no map to issue
+            // here: arming belongs to the submission that filled the buffer, and waiting
+            // belongs to the caller's completion wait. The poll-shaped read of the window
+            // is `GetReadbackAddress`.
+            SDL_LogError(
+                SDL_LOG_CATEGORY_RENDER,
+                "WebGPU: GetVMAddress on a readback buffer whose window is not delivered; "
+                "read it through GetReadbackAddress after the submission's completion."
+            );
+            return nullptr;
         }
         SDL_LogError(SDL_LOG_CATEGORY_RENDER, "WebGPU: GetVMAddress on a buffer that has no host mapping.");
         return nullptr;

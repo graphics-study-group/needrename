@@ -40,8 +40,12 @@ namespace Engine::Rhi {
         return allocation.GetVMAddress();
     }
 
-    void DeviceBuffer::PrepareReadback() {
-        allocation.PrepareReadback();
+    void DeviceBuffer::ArmReadback() {
+        allocation.ArmReadback();
+    }
+
+    std::byte *DeviceBuffer::GetReadbackAddress() const {
+        return allocation.GetReadbackAddress();
     }
 
     void DeviceBuffer::ReleaseReadback() {

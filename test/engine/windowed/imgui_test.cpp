@@ -117,6 +117,15 @@ int main(int argc, char **argv) {
         rsys->GetFrameManager().BeginMainCommandBuffer();
         rg->RecordIntoMainCommandBuffer(*rsys);
         auto color = rg->GetInternalTextureResource(c);
+        // The readback pass records a copy into this buffer every frame, but the capture
+        // is a one-time read, so it is declared only on the run's final frame-completion
+        // submission. A buffer whose window is open or still pending must not appear in
+        // another submission, and a skip-not-wait loop cannot release a per-frame window
+        // between frames - one declared copy, read once, is the shape that respects the
+        // map law. The quit path declares too, so its read is still the last frame's.
+        if (quited || max_frame_count == 0) {
+            rsys->GetFrameManager().DeclareFrameReadback(*readback_buffer);
+        }
         rsys->CompleteFrame(*color, Rhi::MemoryAccessTypeImageBits::ColorAttachmentWrite);
 
         SDL_Delay(10);
@@ -128,7 +137,7 @@ int main(int argc, char **argv) {
 
     // If the UI pipeline drew nothing the frame is uniformly black.
     {
-        const auto *pixels = reinterpret_cast<const uint8_t *>(readback_buffer->GetVMAddress());
+        const auto *pixels = reinterpret_cast<const uint8_t *>(readback_buffer->GetReadbackAddress());
         constexpr size_t PIXEL_COUNT = 1920u * 1080u;
         size_t non_black = 0;
         for (size_t i = 0; i < PIXEL_COUNT; i++) {
@@ -141,6 +150,9 @@ int main(int argc, char **argv) {
             return 1;
         }
         SDL_LogInfo(0, "ImGui test: %zu of %zu pixels are not black.", non_black, PIXEL_COUNT);
+        // Read, so the window closes: the read is the consumer-side act, and the release
+        // is what lets the buffer leave mapped state before it is destroyed.
+        readback_buffer->ReleaseReadback();
     }
 
     return 0;

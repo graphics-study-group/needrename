@@ -15,7 +15,9 @@
 #include "Render/RenderSystem/FrameSemaphore.hpp"
 
 #include <SDL3/SDL.h>
+#include <atomic>
 #include <bitset>
+#include <format>
 #include <unordered_map>
 
 namespace {
@@ -143,6 +145,10 @@ namespace Engine::RenderSystemState {
         IPresentProvider *m_present_provider = nullptr;
 
         std::unique_ptr<Rhi::SubmissionHelper> m_submission_helper{};
+
+        /// Readback buffers the current frame's caller declared: consumed by the next
+        /// `SubmitFrame`, which lists them on the frame-completion submission.
+        std::vector<Rhi::BufferAllocation *> m_declared_frame_readbacks{};
 
         void assert_in_frame() const {
             if (current_framebuffer == std::numeric_limits<uint32_t>::max()) {
@@ -399,6 +405,12 @@ namespace Engine::RenderSystemState {
         if (copy_cb.IsValid()) {
             submission.command_buffers.push_back(copy_cb);
         }
+        // The frame's declared readbacks ride the frame-completion batch: a caller that
+        // recorded a copy into the main command buffer names the destination here, and
+        // the buffer's window opens with the completion `WaitForFrameCompletion`
+        // observes. The list is consumed once per submitted frame.
+        submission.readbacks = std::move(pimpl->m_declared_frame_readbacks);
+        pimpl->m_declared_frame_readbacks.clear();
 
         // Wait for staged upload before any command starts.
         submission.waits.push_back(
@@ -517,6 +529,12 @@ namespace Engine::RenderSystemState {
                     Rhi::PipelineScope::Unspecified
                 }
             );
+            // The registry's staging buffers are declared on the submission: the caller
+            // recorded the copies into it, so the windows open with its completion.
+            readback_submission.readbacks.reserve(readback.current_registry.callbacks.size());
+            for (const auto &entry : readback.current_registry.callbacks) {
+                readback_submission.readbacks.push_back(entry.second->GetAllocation());
+            }
             m_system.GetDeviceContext().Submit(readback_submission, readback.current_registry.fence->GetHandle());
 
             readback.AddRegistery();
@@ -529,11 +547,22 @@ namespace Engine::RenderSystemState {
             const bool signaled = device_context.WaitForFence(fnt.fence->GetHandle(), 0);
             if (!signaled) break;
 
+            // The signaled fence is the completion half of readiness; the open windows are the
+            // other half, delivered by the same event rounds as the completion itself. An
+            // undelivered window leaves the registry queued for the next frame rather than being
+            // waited on: this call stays skip-not-wait, and the callbacks stay out of the pump.
+            bool windows_open = true;
+            for (const auto &entry : fnt.callbacks) {
+                if (entry.second->GetReadbackAddress() == nullptr) {
+                    windows_open = false;
+                    break;
+                }
+            }
+            if (!windows_open) break;
+
             for (auto &itr : fnt.callbacks) {
-                // The buffer has to be addressable before its callback reads it, and this is the
-                // one point where that can be waited for: the pump is not inside the device's
-                // own event dispatch here.
-                itr.second->PrepareReadback();
+                // The window is open at the callback's invocation point: the poll above
+                // proved it, and the read the callback performs is the consumer-side act.
                 std::invoke(itr.first, *itr.second);
                 // Read, so the device may write it again: the buffer goes back to the pool in a
                 // state the next frame's copy can target.
@@ -598,5 +627,9 @@ namespace Engine::RenderSystemState {
         ReadbackCommand(pimpl->readback.current_registry.combuf->GetHandle(), buffer, *staging_buffer);
         pimpl->readback.current_registry.callbacks.push_back(std::make_pair(cb, std::move(staging_buffer)));
         return true;
+    }
+
+    void FrameManager::DeclareFrameReadback(Rhi::DeviceBuffer &buffer) {
+        pimpl->m_declared_frame_readbacks.push_back(buffer.GetAllocation());
     }
 } // namespace Engine::RenderSystemState

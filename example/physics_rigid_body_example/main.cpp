@@ -32,6 +32,8 @@
 #include <emscripten.h>
 #endif
 
+#include "../common/ExampleSupport.h"
+
 using namespace AppPhysics;
 
 namespace {
@@ -60,6 +62,9 @@ namespace {
     bool g_unlimited_frames{false};
     BodyId g_probe_body{INVALID_BODY_ID};
     glm::vec3 g_probe_start{};
+    /// The joint smoke's verdict, kept by the loop's finish callback for the desktop
+    /// run's exit status.
+    int g_joint_smoke_exit{0};
 
     // ── Joint smoke (`?joints=1`) ─────────────────────────────────────────
     //
@@ -390,20 +395,6 @@ namespace {
     }
 } // namespace
 
-#if defined(__EMSCRIPTEN__)
-namespace {
-    /// The engine resolves its data root by looking next to the executable. A page has no such
-    /// place, so the tree is preloaded at `/` and the root is pointed there.
-    struct DataRootForBrowser {
-        DataRootForBrowser() {
-            setenv("NEEDRENAME_DATA_ROOT", "/", 0);
-        }
-    };
-    const DataRootForBrowser g_data_root_for_browser{};
-
-} // namespace
-#endif
-
 int main(int argc, char **argv) {
     // A leading number bounds the run; any other argument selects a mode below.
     if (argc > 1 && argv[1][0] >= '0' && argv[1][0] <= '9') {
@@ -447,6 +438,10 @@ int main(int argc, char **argv) {
     info.resol_y = kScreenHeight;
     info.window_title = "Physics rigid body example";
 
+    // The engine resolves its data root by looking next to the executable; a browser page
+    // has no such place, so the shared utility points the root at the preloaded tree.
+    ExampleSupport::PointDataRootAtPreload();
+
     g_app = PhysicsApp::Create(info);
     if (g_app == nullptr) {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "physics example: the app could not be created");
@@ -484,25 +479,31 @@ int main(int argc, char **argv) {
         SDL_Log("physics example: scene committed, %u frames planned", g_frame_limit);
     }
 
-    // One loop for both targets, which is the shape the engine's own `MainClass::LoopFinite` uses in
-    // a browser: a plain `while`, with a sleep on the web so each iteration hands control back to
-    // the page. `emscripten_set_main_loop` is not needed for that and was the reason none of the
-    // first attempts rendered a frame - the page returned to the browser and never called back in.
-    while (!ShouldStop()) {
-        Frame();
+    // One loop for both targets via the shared helper: the desktop runs a plain `while`,
+    // and the browser hands each frame to the page's own animation loop - a loop that
+    // sleeps inside `main` was what held the turns the device callbacks need.
+    ExampleSupport::RunExampleLoop(
+        []() {
+            if (ShouldStop()) {
+                return false;
+            }
+            Frame();
+            return true;
+        },
+        []() {
+            SDL_Log("physics example: %u frames, done", g_frames);
+            // The joint smoke's verdict is a logged number, so a capture harness can read
+            // it from the console without interpreting the image. The desktop run keeps
+            // it as the exit status; a browser page has no exit status to keep.
+            if (g_joint_smoke) {
+                g_joint_smoke_exit = ReportJointSmoke();
+            }
+        }
+    );
 #if defined(__EMSCRIPTEN__)
-        // The waits inside a frame are polls on wgpuInstanceProcessEvents, and this loop is what
-        // lets the browser run the callbacks those polls deliver; without the yield they never
-        // arrive and the first Step() spins for ever.
-        emscripten_sleep(1);
-#endif
-    }
-    SDL_Log("physics example: %u frames, done", g_frames);
-
-    // The joint smoke's verdict is the run's exit status and a logged number, so a
-    // capture harness can read it from the console without interpreting the image.
-    if (g_joint_smoke) {
-        return ReportJointSmoke();
-    }
+    // The browser loop owns the rest of the program; this line is never reached.
     return 0;
+#else
+    return g_joint_smoke ? g_joint_smoke_exit : 0;
+#endif
 }

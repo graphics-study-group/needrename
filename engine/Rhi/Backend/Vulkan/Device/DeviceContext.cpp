@@ -8,6 +8,8 @@
 #include "Rhi/Backend/Vulkan/VulkanHandles.h"
 #include "Rhi/Backend/Vulkan/VulkanStructs.h"
 
+#include <SDL3/SDL.h>
+
 namespace {
     /// @brief The stage a dependency is observed at.
     vk::PipelineStageFlags2 ToVkStage(Engine::Rhi::PipelineScope scope) {
@@ -48,10 +50,13 @@ namespace Engine::Rhi {
         /// Declared last so that it is destroyed first: releasing the resources still
         /// parked in it needs the allocator and the device to be alive.
         std::unique_ptr<EpochTracker> epoch_tracker{};
-        /// Completion callbacks waiting on the fence that will signal them.
+        /// Completion observations waiting on the fence that will signal them: the
+        /// submission's `on_complete` when one rode it, and the readback buffers whose
+        /// windows open with the completion (delivered by the invalidate below).
         struct PendingCompletion {
             vk::Fence fence{nullptr};
             std::function<void()> callback{};
+            std::vector<BufferAllocation *> readbacks{};
         };
         std::vector<PendingCompletion> pending_completions{};
     };
@@ -174,9 +179,22 @@ namespace Engine::Rhi {
             if (itr->fence != nullptr
                 && ToVulkanDevice(pimpl->device_interface->GetDevice()).getFenceStatus(itr->fence)
                        == vk::Result::eSuccess) {
+                // The completion observation point, and the readback rider's delivery:
+                // the listed buffers' mapping is established and the ranges invalidated
+                // here, before the callback runs and before any host read that follows
+                // this pump. That absorbs the cache-coherence ceremony callers used to
+                // perform manually after their own fence wait.
+                for (BufferAllocation *allocation : itr->readbacks) {
+                    if (allocation != nullptr) {
+                        allocation->GetVMAddress();
+                        allocation->InvalidateMemory(0, 0);
+                    }
+                }
                 std::function<void()> callback = std::move(itr->callback);
                 itr = pimpl->pending_completions.erase(itr);
-                callback();
+                if (callback) {
+                    callback();
+                }
             } else {
                 ++itr;
             }
@@ -186,6 +204,13 @@ namespace Engine::Rhi {
     void DeviceContext::WaitForIdle() {
         PumpCompletions();
         ToVulkanDevice(pimpl->device_interface->GetDevice()).waitIdle();
+        // The idle wait is itself a completion observation: fences signal while it
+        // blocks, so the pending completions - the readback rider with them - deliver
+        // here, between the completion and the host reads a caller performs after
+        // the idle. Without this second pump a window whose fence signaled during
+        // the wait would stay undelivered until some later pump, which is behind
+        // the read.
+        PumpCompletions();
         // What was already parked can go: a device-idle wait proves that every
         // submission finished, not that a live resource has no owner.
         pimpl->epoch_tracker->ReleaseAllParked();
@@ -307,9 +332,31 @@ namespace Engine::Rhi {
         // only place the seam's `on_complete` becomes something that runs: without it a caller that
         // passes a callback gets no callback, and anything the callback was to do (reporting an
         // epoch, releasing a parked resource) never happens.
-        if (submission.on_complete && submit_fence != nullptr) {
+        //
+        // The readback rider rides the same fence: this backend has nothing to arm at submit
+        // time (the mapping is permanent), so the list is stored here as the completion
+        // observation's invalidate payload, and the observation delivers it. Consistent with the
+        // empty-submit rule, a submit with no command buffers ignores the list: no work exists
+        // to observe, so there is no rider. A declaration without a fence has nothing to ride;
+        // reported rather than silently dropped, because the caller would wait for a window
+        // that never opens.
+        std::vector<BufferAllocation *> readback_rider;
+        if (!submission.readbacks.empty()) {
+            if (command_buffers.empty()) {
+                // Empty submit: nothing to observe, nothing to arm, no rider.
+            } else if (submit_fence == nullptr) {
+                SDL_LogError(
+                    SDL_LOG_CATEGORY_RENDER,
+                    "Vulkan: a submission declared readbacks but carries no fence for them to "
+                    "ride; the windows will not be invalidated."
+                );
+            } else {
+                readback_rider = submission.readbacks;
+            }
+        }
+        if ((submission.on_complete || !readback_rider.empty()) && submit_fence != nullptr) {
             pimpl->pending_completions.push_back(
-                DeviceContext::impl::PendingCompletion{submit_fence, submission.on_complete}
+                DeviceContext::impl::PendingCompletion{submit_fence, submission.on_complete, std::move(readback_rider)}
             );
         }
     }

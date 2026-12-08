@@ -118,7 +118,9 @@ The static friction coefficient SHALL be the pair average `0.5 * (static_frictio
 
 **The accumulated tangential multipliers SHALL be vectors, not sums of magnitudes.** The friction cone bounds a contact's accumulated tangential *impulse*, whose direction is the drift direction `t`. `t` is recomputed from the surviving drift every iteration and rotates whenever the other constraints move either material point, so the accumulated impulse vector and the sum of the per-iteration magnitudes are different quantities: `length(lambda_t)` is at most `sum |dlambda_t|`, by the triangle inequality. Accumulating magnitudes would enforce the strictly stronger condition `sum |dlambda_t| <= mu_s * lambda_n`. It could therefore never leave the cone — the direction of that error is safe — but corrections that cancel each other would still consume the budget, and once the budget were spent the gate would reject every later iteration (`dlambda_t > 0` whenever the contact still drifts), silently dropping a sticking contact's static friction for the rest of the substep while its net tangential impulse was still far inside the cone. Both tangential accumulators SHALL therefore hold one `vec4` per contact point with `.xyz` carrying the vector and `.w` reserved: `ContactTangentLagrange` for the position phase's `lambda_t` and `ContactTangentImpulse` for the velocity phase's `p_friction`. When a contact's drift or sliding direction is constant across its phase's iterations the vector test is identical to the magnitude test, so this is a strict improvement in tightness and not a behaviour change for straight-line sliding. In the velocity phase the vector is additionally the *total* the contact has been given this substep, and the Coulomb bound is applied to that total by projection rather than to the iteration's increment — see the velocity requirement below for why the increment form is strictly stronger than the cone.
 
-A contact (or contact side) that does not contribute this iteration SHALL write nothing at all; its entry slots carry the zeros left by the per-iteration scratch clear. The per-constraint pass SHALL NOT construct entry keys, SHALL NOT look up a permutation map, SHALL NOT read any mode/phase selector, and SHALL NOT clear accumulators.
+Before evaluating a contact, each accumulate invocation SHALL initialize all channels of both entry slots owned by that contact to zero. This initialization SHALL occur before any contact-specific guard can return, so a contact or contact side that does not contribute leaves zero deltas and a zero contribution flag. A contributing side SHALL overwrite its initialized slot through the existing scatter operation. Initialization SHALL NOT clear the per-contact lagrange or friction multipliers.
+
+The per-constraint pass SHALL NOT construct entry keys, SHALL NOT look up a permutation map, SHALL NOT read any mode/phase selector, and SHALL NOT depend on a separate scratch-clear dispatch. Slots at or beyond the published entry count need no initialization because the reduction does not read them.
 
 The per-body application pass SHALL merge the contact partial sums, average them by the contact contribution count (the flag channel), apply them, zero the contact partial cells it consumed, and leave kinematic bodies without delta updates. It SHALL NOT merge or average any hinge or fixed partial sum, because joints no longer produce per-body partials.
 
@@ -179,7 +181,8 @@ The per-body application pass SHALL merge the contact partial sums, average them
 
 - **WHEN** a body is touched by three contacts in one iteration
 - **AND** one of the three has `C <= 0` and contributes nothing
-- **THEN** the body's contact contribution count for that iteration is 2
+- **THEN** the skipped contact's initialized flag remains zero
+- **AND** the body's contact contribution count for that iteration is 2
 - **AND** the applied contact delta equals the sum of the two real contributions divided by 2
 
 ### Requirement: Velocity update from pose delta
@@ -358,7 +361,7 @@ Contact entry-list construction and per-iteration delta accumulation SHALL be se
 
 The contact entry pass SHALL be dispatched over the contact entry **capacity** — one invocation per contact point, writing 2 slots — and SHALL write every slot in `[0, capacity)` on every dispatch. It SHALL NOT return before writing a slot it owns; because the workgroup count rounds up, an invocation whose last slot index is `>= capacity` owns no slots and MAY return immediately (the bound travels in the push-constant block). A slot whose contact does not exist this substep, or whose owning body index is out of range, SHALL be written with the `INVALID` key (`0xFFFFF`).
 
-The contact entry pass SHALL derive keys from slot **ownership** only and SHALL NOT read body state: it SHALL NOT read rigid body alive flags, kinematic flags or masses. Every decision about whether a contact contributes SHALL live in the contact accumulate shader, which SHALL retain its pre-change guard structure (alive-body checks, kinematic checks, inverse-mass checks, `C > 0` and `denom > ε` gates).
+The contact entry pass SHALL derive keys from slot **ownership** only and SHALL NOT read body state: it SHALL NOT read rigid body alive flags, kinematic flags or masses. Every decision about whether a contact contributes SHALL live in the contact accumulate shader, which SHALL retain its guard structure (alive-body checks, kinematic checks, inverse-mass checks, `C > 0` and `denom > ε` gates) after slot initialization.
 
 Hinge and fixed joints SHALL have no entry list, no entry pass and no published entry count: they are solved by the joint color passes, which read the joint descriptors through their color bucket list.
 
@@ -370,7 +373,7 @@ The contact count SHALL be derived on the GPU from the collision count (2 slots 
 
 A slot's key choice is what makes "treated as absent" sound. The pair array's keys are sorted, so the reduction can only recognise a data extent that is also a prefix of the key order: everything at or beyond the count must sort **after** every entry that can contribute, which is what makes "ignore everything from the count on" the same statement as "ignore every entry whose key is at or above `max_key_value`". Contacts get that for free, because the entry pass writes `INVALID` (`0xFFFFF`) for every slot whose contact does not exist.
 
-The values of slots at or beyond the count are **not** required to be cleared. The count is the reduction's only read bound, so a slot at or beyond it is never read, and the counted clear is bounded the same way.
+The values of slots at or beyond the count are **not** required to be initialized. The count is the reduction's only read bound, so a slot at or beyond it is never read. Each accumulate invocation initializes only slots belonging to a contact below the published collision count and contact-point capacity.
 
 Keeping the full-capacity write contract while publishing an exact count is deliberate: the count bounds how much data downstream stages read, while the full write keeps every slot's key well-defined for a reader that cannot know the count.
 
@@ -421,45 +424,41 @@ Keeping the full-capacity write contract while publishing an exact count is deli
 
 ### Requirement: Explicit accumulator clearing
 
-The solver SHALL clear accumulators with explicit `clear_int_buffer.comp` dispatches rather than relying on the accumulate passes to write zeroes. The correctness of an unwritten entry slot SHALL NOT depend on the entry pass having written a particular key for it. The correctness of an entry slot at or beyond the entry count SHALL NOT depend on its value having been cleared.
+The solver SHALL clear flat per-body and lagrange accumulators with explicit `clear_int_buffer.comp` or type-specific clear dispatches. The contact per-body partial-sum output buffer SHALL be zeroed once before the substep loop and by the apply pass as it consumes partials. Joint constraints SHALL NOT have a per-iteration scratch buffer or per-body partial buffer and SHALL record no scratch or partial-sum clear.
 
-The contact per-body partial-sum output buffer SHALL be zeroed once before the substep loop. The contact per-iteration scratch buffer SHALL be zeroed once per position iteration and once per velocity iteration, immediately before its accumulate pass.
+The contact per-iteration scratch buffer SHALL be initialized by the position and velocity accumulate passes rather than by a standalone clear shader. Every invocation that owns a contact below the published collision count and contact-point capacity SHALL zero all channels of that contact's two slots before any contact-specific early return. The existing scatter operation SHALL overwrite those zeros only for a side that receives a contribution.
 
-A per-iteration scratch clear SHALL be bounded by that substep's entry count rather than by the entry capacity: it SHALL clear the `num_channels` channel planes for slots below the published count, using the entry capacity as the channel stride. Slots at or above the count SHALL NOT need clearing, because the reduction reads values only for entries below the count.
-
-**The clear's count source and its dispatch geometry SHALL follow the contact group's GPU-produced count.** The contact count is produced on the GPU in the same substep, so the counted clear SHALL read it from a buffer inside the shader at execution time, exactly as the radix sort's count guard does. Its number of workgroups SHALL remain derived from the entry capacity — only the number of elements actually written follows the count. This mirrors the level-0 rule of the segmented reduction: the dispatch geometry follows the capacity, the data extent follows the count.
-
-Joint constraints SHALL NOT have a per-iteration scratch buffer or a per-body partial buffer, and therefore SHALL record no counted clear and no partial-sum clear.
-
-The contact position and velocity phases SHALL share a single scratch buffer. This is sound because the phases are strictly sequential — every position iteration completes, then velocities are refreshed from the pose, then the velocity iterations run — and each phase clears the buffer immediately before its accumulate pass, so no position-phase value can reach the velocity reduction.
-
-The clearing of the flat per-body and lagrange buffers SHALL keep using `clear_int_buffer.comp`, whose element count is already a push constant. The counted contact scratch clear SHALL use a separate shader from `clear_int_buffer.comp`, so that no shader declares a binding it does not bind and neither job needs a mode flag.
+The contact position and velocity phases SHALL share one scratch buffer. Their strict sequence and per-invocation initialization prevent position values from reaching the velocity reduction. The standalone counted entry-value clear shader and its dispatches SHALL be removed; no replacement multi-buffer clear or mode flag SHALL be introduced.
 
 #### Scenario: A body with no contributions keeps zeros
 
 - **WHEN** a body has no contributing contact in an iteration
-- **THEN** its contact partial cells are zero (cleared by the previous apply pass, or by the pre-loop clear on the first iteration)
+- **THEN** its contact partial cells are zero, cleared by the previous apply pass or by the pre-loop clear on the first iteration
 - **AND** its contribution count is zero and no delta is applied to it
 
 #### Scenario: A non-contributing constraint leaves no residue
 
 - **WHEN** a contact exists this iteration but its penetration is `C <= 0`
-- **THEN** the accumulate pass writes nothing for it
-- **AND** its entry slot carries zeros with flag 0 from that iteration's scratch clear
-- **AND** it contributes to no body's delta sum and to no body's count
+- **THEN** its accumulate invocation has already initialized both slots
+- **AND** its entry slots carry zeros with flag 0
+- **AND** it contributes to no body's delta sum or count
+
+#### Scenario: Every early-return path leaves initialized slots
+
+- **WHEN** an accumulate invocation exits because of an invalid shape or body, dead or kinematic bodies, zero inverse mass, an invalid normal, or a zero impulse
+- **THEN** both of its entry slots retain the zeros written before that guard
+- **AND** no stale value from an earlier iteration reaches the reduction
 
 #### Scenario: A scratch clear writes only the slots below the count
 
-- **WHEN** a substep's entry count is far below the entry capacity
-- **THEN** each scratch clear writes only the slots below that count
-- **AND** the number of cleared elements follows the count, not the capacity
-- **AND** the number of dispatched workgroups still follows the capacity, because the count is only known on the GPU
+- **WHEN** a substep's entry count is below the entry capacity
+- **THEN** accumulate invocations initialize slots belonging to their live contacts
+- **AND** slots beyond the published count remain unread and need no writes
 
 #### Scenario: Scratch is cleared per iteration, not per substep
 
-- **WHEN** a substep runs 20 position iterations and 20 velocity iterations
-- **THEN** the contact scratch is cleared before each accumulate pass
-- **AND** no scratch clear is recorded only once per substep
+- **WHEN** a substep runs multiple position and velocity iterations
+- **THEN** each accumulate pass initializes its own slots on every iteration and no `ClearEntryValues` dispatch is recorded between them
 
 #### Scenario: Joints record no scratch clear
 

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines how hinge and fixed joints are solved on the GPU: joint colors that guarantee a color's joints share no body, the color-bucketed index list the dispatches consume, the direct pose write that replaces the contact accumulation pipeline for joints, and the two dispatch modes that sweep the colors.
+Defines how hinge and fixed joints are solved on the GPU: joint colors that guarantee a color's joints share no body, the per-type color-bucketed index tables the dispatches consume, the direct pose write that replaces the contact accumulation pipeline for joints, and the single per-color dispatch mode that sweeps the colors.
 
 ## Requirements
 
@@ -73,11 +73,13 @@ The number of colors SHALL be published with the scene's GPU buffer set for each
 
 ### Requirement: Joint colors are published as a bucket index list
 
-For each joint type the scene SHALL publish an index array ordered by color, together with a per-color range of that array. A color's joints SHALL occupy a contiguous slice of the array, and each alive joint SHALL appear in the array exactly once.
+The scene SHALL keep independent fixed and hinge CPU color buckets and SHALL publish their GPU metadata as two per-type id tables: a `FixedJointColorIds` array and a `HingeJointColorIds` array. Each table SHALL contain only its own type's alive joint ids, and SHALL be rebuilt and fully re-uploaded from its CPU bucket whenever joint colors are rebuilt, and SHALL NOT be rebuilt on a frame in which no coloring input changed. Per-color ranges SHALL remain CPU-side data carried to the shaders through per-color dispatch constants; there SHALL be no GPU color-offsets table.
 
-The joint descriptor arrays SHALL NOT be reordered: the index array is the only indirection between a color's slice position and a joint's slot. Within a color the array SHALL preserve the joints' slot order, so that a color's slice keeps whatever locality the slot order already has.
+Within each joint type, a color's joints SHALL occupy a contiguous slice and each alive joint SHALL appear exactly once. Joint descriptor arrays SHALL NOT be reordered, and within a color the index array SHALL preserve joint slot order.
 
-The index array and range table SHALL be rebuilt when the alive joint set, a joint's body ownership, or a body's kinematic flag changes, and SHALL NOT be rebuilt on a frame in which none of those changed.
+There SHALL be no cross-type index derivation: fixed color ids SHALL be indexed from the start of the fixed table and hinge color ids from the start of the hinge table, each with its own type-local color offset. No shader or host code SHALL derive a base offset for one type from the other type's color ranges.
+
+The joint solve SHALL have exactly one dispatch mode: one dispatch per color per position iteration, in the established fixed-then-hinge color order. A single-workgroup sweep mode SHALL NOT exist.
 
 #### Scenario: A joint's slot id is stable across a rebuild
 
@@ -96,6 +98,18 @@ The index array and range table SHALL be rebuilt when the alive joint set, a joi
 - **WHEN** a joint is disabled and the index array is rebuilt
 - **THEN** the joint's slot id does not appear in the array
 - **AND** no color pass can reach it
+
+#### Scenario: Per-type indexing is local
+
+- **WHEN** the solver records a fixed or hinge per-color dispatch
+- **THEN** its color offset is that type's own range value for the color
+- **AND** no dispatch constant or shader computation references the other type's ranges
+
+#### Scenario: One dispatch per color per iteration
+
+- **WHEN** the solver records a position-iteration joint pass for a scene with `Cf` fixed colors and `Ch` hinge colors
+- **THEN** it records `Cf + Ch` joint dispatches for that iteration
+- **AND** no single-dispatch sweep path is loaded, selected, or recorded
 
 #### Scenario: Unchanged topology does not rebuild
 
@@ -128,35 +142,3 @@ The solver SHALL record one dispatch per non-empty color, with a workgroup count
 - **WHEN** a scene has no hinge joints
 - **THEN** no hinge color pass is recorded
 - **AND** the position iteration still records its contact and fixed-joint passes
-
-### Requirement: A single workgroup may sweep all colors in one dispatch
-
-When every color of a joint type fits in one workgroup, the solver MAY record the whole joint sweep as a single dispatch whose only workgroup walks the colors in order. Between two colors the shader SHALL make its body writes visible to the following pass with a buffer memory barrier followed by a workgroup execution barrier.
-
-The shader SHALL NOT return, discard or otherwise leave the workgroup before the final barrier: every invocation SHALL reach every barrier in the same order. A joint that cannot contribute SHALL skip its work without leaving the barrier sequence.
-
-The two modes SHALL produce the same result for the same scene: the mode is a dispatch-count decision, not a change in solve semantics.
-
-#### Scenario: A small joint set is solved in one dispatch
-
-- **WHEN** a scene's largest color holds no more joints than one workgroup covers
-- **THEN** the joint sweep is one dispatch
-- **AND** it writes the same body poses as one dispatch per color would
-
-#### Scenario: A color larger than one workgroup uses per-color dispatches
-
-- **WHEN** a scene's largest color holds more joints than one workgroup covers
-- **THEN** the joint sweep is recorded as one dispatch per color
-- **AND** the single-workgroup mode is not used
-
-#### Scenario: A buffer write is visible to the next color
-
-- **WHEN** a color writes a body pose that a later color reads
-- **THEN** the write is ordered before the read by the shader's buffer memory barrier and workgroup barrier
-- **AND** the later color observes the corrected pose, not the pose from the start of the dispatch
-
-#### Scenario: A barrier reached by some invocations only is a violation
-
-- **WHEN** a joint's work is skipped by an early return rather than by a guarded work block
-- **THEN** the workgroup can deadlock or read stale poses
-- **AND** the implementation is non-conforming

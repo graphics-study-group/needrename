@@ -26,11 +26,9 @@ No physics component (`XPBDGpuSolver`, `DummySolver`, `RadixSort`, `ParallelScan
 
 Each physics shader that consumes per-dispatch constants SHALL declare its own minimal `layout(push_constant)` block containing only the fields it uses, and the C++ side SHALL record the matching value immediately before each dispatch. The following parameter groups SHALL migrate from SSBOs to push constants: `XpbdUniforms` (gravity + substep dt), `DummySolverUniforms`, `DetectorConfig` (contact margin), `ShapeSlotCount`, `GridConfig`, the CPU-written count buffers (`body_count`, `contact_count`, `shape_slot_count`, hinge/fixed joint counts), `ScanParams`, `RadixSortParams`, and the constant `ElemCount` values (`256`, `1`, `grid_total_cells + 1`). GPU-written buffers (e.g. `TotalAssignments`, `PairCount`, `CollisionCount`, atomic counters) SHALL remain SSBOs. In particular, element counts that are produced by an earlier GPU pass and consumed later in the same command buffer (e.g. `PairCount` in `CompactUnique`) SHALL stay SSBO-bound, because their value is not known at record time; the push-constant `copy_uint_push.comp` SHALL be used only where the element count is a CPU-known value.
 
-**The joint color passes take their per-dispatch values from the push block.** Each per-color joint dispatch SHALL carry the number of joints entering that color, the color's start offset into the bucket index list, and the joint descriptor capacity as push-constant fields, so that one color's dispatch has no constant SSBO bound. The single-workgroup joint color sweep SHALL take the color count and the joint type's total joint count from its push block and SHALL read the per-color ranges from the color range buffer, because the number of colors is a property of the joint graph rather than a small fixed constant.
+**The joint color passes take their per-dispatch values from the push block.** Each per-color joint dispatch SHALL carry the number of joints entering that color, the color's start offset into its type's bucket index list, and the joint descriptor capacity as push-constant fields, so that one color's dispatch has no constant SSBO bound. The joint solve has exactly one dispatch mode (per-color), so no sweep constant block exists and no per-color ranges buffer is bound to the joint kernels: each dispatch knows its own color's range from the push block.
 
-**Only the contact group has a per-iteration entry count, and it is produced on the GPU.** The contact entry pass publishes `min(2 * collision_count, entry_capacity)` into a device-local count buffer within the same substep, so that group's counted clear and its reduction read it from that buffer. No other constraint type has an entry list, an entry count, an entry count buffer or a count source: joints are solved from their descriptors through the color bucket list, which carries no per-iteration count. No host-side write to GPU-visible memory occurs for any count.
-
-**A GPU-produced count and a CPU-known count SHALL be served by separate shaders rather than by a mode flag**, following the convention already established by `copy_uint.comp` (which keeps an SSBO `ElemCount` for GPU-written counts) and `copy_uint_push.comp` (which takes the count from the push block for CPU-known counts). Only the GPU-produced form of the counted entry-value clear exists, because the only per-iteration entry scratch left is the contact group's; the CPU-known form was removed together with the joint entry scratch. Every form SHALL declare only the descriptor bindings it actually binds, because a declared-but-unbound binding is an error under the compute dispatch contract.
+**Only the contact group had a per-iteration entry count, and the counted clear is removed.** The contact accumulate shaders now initialize the entry slots they own, so no per-iteration counted clear dispatch exists: neither a bound-buffer count form nor a push-count form is loaded, produced, or recorded. No other constraint type has an entry list, an entry count, an entry count buffer or a count source: joints are solved from their descriptors through the color bucket list, which carries no per-iteration count. No host-side write to GPU-visible memory occurs for any count.
 
 **The live body count SHALL be supplied explicitly and SHALL NOT be read from a buffer's length.** The contact entry shader (`contact_entries.comp`) currently derives its bound on the alive-body set from `rigid_body_alive.v.length()`, i.e. from the buffer's allocated size. Under the capacity contract that size is capacity, not the live slot count, so the derivation is wrong: it either overruns the logical set or is bounded by an unrelated allocation. That shader SHALL take the body count as a per-dispatch value (its push-constant block) and SHALL use it as its guard, and no physics shader SHALL use a buffer's length as a logical bound. The entry shader SHALL therefore bind no body-count buffer at all: its per-body bound is a value, not a binding. `contact_entries.comp` SHALL likewise take the live shape slot count as a value rather than deriving it from `shape_bound_rigid_body.v.length()`.
 
@@ -61,23 +59,33 @@ Each physics shader that consumes per-dispatch constants SHALL declare its own m
 #### Scenario: Joint entry counts travel in the push block
 
 - **WHEN** the solver records a per-color joint dispatch
-- **THEN** the number of joints entering that color travels in the push block, together with the color's bucket offset and the descriptor capacity
+- **THEN** the number of joints entering that color travels in the push block, together with the color's type-local bucket offset and the descriptor capacity
 - **AND** no joint entry count, entry list or count buffer exists, because joints are solved straight from their descriptors through the color bucket list
 - **AND** no host-visible count buffer is bound for the joint group
 
 #### Scenario: The single-workgroup joint sweep reads its color ranges from a buffer
 
-- **WHEN** the solver records the joint color sweep
-- **THEN** the color count and the type's total joint count come from the push block
-- **AND** the per-color ranges are read from the device-local color range buffer
-- **AND** the push block's size does not depend on the number of colors
+- **WHEN** the solver initializes its joint pipelines
+- **THEN** no single-workgroup sweep exists, so no color-range buffer is bound to any joint kernel
+- **AND** the per-color dispatches read their own color's range from the push block instead
+
+#### Scenario: No joint sweep push block exists
+
+- **WHEN** the solver initializes its joint pipelines
+- **THEN** no sweep constant block is declared, loaded, or asserted on
+- **AND** no per-color ranges buffer is bound to the joint kernels
 
 #### Scenario: The counted clear has one form per count source
-- **WHEN** the solver clears the contact group's per-iteration scratch
-- **THEN** it records the SSBO-count form, which binds the contact entry-count buffer
-- **WHEN** the solver runs the joint color passes
-- **THEN** no counted entry-value clear is recorded at all, because joints have no per-iteration entry scratch
-- **AND** no push-count form of the counted clear exists
+
+- **WHEN** the solver's shader set is inspected
+- **THEN** the counted entry-value clear has no form at all, because the accumulate invocations initialize their own slots
+- **AND** neither a bound-buffer count form nor a push-count form exists
+
+#### Scenario: The counted clear is not recorded
+
+- **WHEN** the solver records a contact position or velocity accumulation pass
+- **THEN** no counted entry-value clear dispatch precedes it, because the accumulate invocations initialize the slots they own
+- **AND** neither the bound-buffer count form nor a push-count form of that clear exists
 
 #### Scenario: Entry shaders take the body count as a value
 
@@ -85,7 +93,6 @@ Each physics shader that consumes per-dispatch constants SHALL declare its own m
 - **THEN** the recorded push-constant block carries the live body count for that dispatch
 - **AND** the shader guards its per-body work by that value
 - **AND** it does not read `rigid_body_alive.v.length()` as the live body count
-
 ### Requirement: No CPU writes to GPU-visible memory outside command-buffer recording
 
 No physics component SHALL write GPU-visible memory from the CPU at any point in the step lifecycle. Every value that reaches the GPU from the CPU SHALL either travel in a push-constant block recorded into the command buffer, or be written into a buffer through a recorded command. Buffers allocated with CPU access SHALL NOT be written by the CPU as a way to publish per-step parameters.

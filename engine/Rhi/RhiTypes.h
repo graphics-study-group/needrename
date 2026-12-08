@@ -23,6 +23,8 @@ namespace Engine::Rhi {
      */
     namespace RhiTypes {} // namespace RhiTypes
 
+    class BufferAllocation;
+
     /**
      * @brief An opaque, backend-owned object identity.
      *
@@ -549,15 +551,9 @@ namespace Engine::Rhi {
         /// @brief Dependencies this submission satisfies on completion.
         std::vector<SubmissionDependency> signals;
         /// @brief Work to run once this submission has finished on the device.
-        ///
-        /// This is how a frame reports completion without anyone waiting. A backend
-        /// with completion callbacks passes it straight through; one with a
-        /// host-waitable fence calls it from the wait. A caller that needs the result
-        /// now still waits on the fence; a caller driving frames does not.
-        ///
-        /// It runs on whatever thread the backend completes on, which is the backend's
-        /// thread and not necessarily the recording thread.
         std::function<void()> on_complete;
+        /// @brief Buffers this submission makes host-readable when it completes.
+        std::vector<BufferAllocation *> readbacks;
     };
 
     /**

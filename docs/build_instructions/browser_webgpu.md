@@ -2,7 +2,8 @@
 
 The browser build compiles the engine's WebGPU backend and its apps to wasm with Emscripten. It
 produces a page per executable (`.html` + `.js` + `.wasm`, plus `.data` when assets are preloaded),
-not a program.
+not a program. One command builds everything, one command installs a self-contained bundle, and the
+bundle's own `serve.cmd` opens it.
 
 ## Dependencies
 
@@ -10,36 +11,65 @@ not a program.
 | --- | --- | --- |
 | **emsdk** with the `emdawnwebgpu` port | https://emscripten.org (`emsdk install latest && emsdk activate latest`) | wasm toolchain; the WebGPU port supplies `webgpu/webgpu.h` and `emdawnwebgpu.js` |
 | **Ninja** | on `PATH` or named by `CMAKE_MAKE_PROGRAM` | generator used by the `emscripten` preset |
-| **Tint** | [manual installation](webgpu_dependencies.md) | native host SPIR-V to WGSL converter used by the shader bake |
-| **Host `shader_baker`** | built by the `host-tools` preset (`build/host-tools/bin/Release/shader_baker.exe`) | a cross build cannot build or run the baker for its own target |
+| **Tint** | automatic, see below | native host SPIR-V to WGSL converter used by the shader bake |
+| **Host `shader_baker`** | built by the `host-tools` preset, which the one-command build runs first | a cross build cannot build or run the baker for its own target |
 | Python + `.venv` | as for the Windows build | reflection parser |
 | A Chromium browser with WebGPU | Edge or Chrome, hardware acceleration on | runs the page |
 | Node.js 22+ | https://nodejs.org | native `fetch` and `WebSocket` used by the CDP capture helper |
 
-Install Tint and set `DAWN_ROOT` once using [webgpu_dependencies.md](webgpu_dependencies.md). See
-[environment_variables.md](environment_variables.md) for the complete preset-by-preset variable
-matrix, including emsdk and Ninja. The browser build links no Dawn and no wgpu-native;
-`emdawnwebgpu` supplies its WebGPU implementation, and the shader bake uses the native host
-`tint.exe` from the Dawn prefix.
+`EMSDK` (or `EMSDK_ROOT`) must name the activated emsdk checkout. The browser build links no Dawn
+and no wgpu-native; `emdawnwebgpu` supplies its WebGPU implementation, and the shader bake uses the
+native host `tint` executable.
 
-## Configure and build
+### Tint is resolved for you
 
-Build the native host tools once - this replaces the old full `msvc` engine prerequisite:
+A browser build needs native Tint for the shader bake. CMake finds it without any environment
+variable, in this order:
+
+1. `SHADER_WGSL_CONVERTER`, when set explicitly;
+2. a Dawn prefix named by `DAWN_ROOT` or `Dawn_DIR` (single-package, or a dual `debug/` + `release/`
+   layout whose `release/bin/tint` is used);
+3. the pinned Dawn Release package a desktop WebGPU configure already downloaded into
+   `build/_deps/dawn/<version>/release`;
+4. otherwise the pinned Dawn Release archive (the same revision, URL and SHA-256 the desktop flow
+   uses) is downloaded once and only `bin/tint` is extracted into `build/_deps/tint/<version>`.
+
+Step 3 means a machine that has configured `webgpu-desktop` needs no download at all. Use
+[webgpu_dependencies.md](webgpu_dependencies.md) only when you want to point the build at a
+different Dawn revision.
+
+## One-command build
 
 ```powershell
+pwsh tools/web/build_web.ps1
+```
+
+That configures and builds the native host tools, configures and builds the browser pages, and
+installs the bundle into `dist/emscripten`. `-Serve` starts the bundle's server as soon as the
+install finishes:
+
+```powershell
+pwsh tools/web/build_web.ps1 -Serve
+```
+
+The script needs `EMSDK` set (or `-Emsdk <path>`), Ninja on `PATH`, and the checkout's `.venv`.
+
+The same flow by hand:
+
+```powershell
+# Native host tools, once per their source change
 cmake --preset host-tools
 cmake --build --preset host-tools
-```
 
-Then the browser build (the preset selects `ENGINE_RHI_BACKEND=webgpu` and builds the apps). With
-`DAWN_ROOT` set, CMake discovers `bin/tint.exe` without an explicit converter argument:
-
-```powershell
+# Browser pages
 cmake --preset emscripten
 cmake --build --preset emscripten
+
+# Installable bundle
+cmake --install build/emscripten
 ```
 
-Artifacts land in `build/emscripten/bin`: `physics_rigid_body_example.html`,
+Artifacts are built in `build/emscripten/bin`: `physics_rigid_body_example.html`,
 `editor_run_game_example.html`, `external_resource_loading_example.html`, and
 `webgpu_clear_example.html`. The first three preload assets and each has a `.data` file alongside
 its `.js` and `.wasm` files.
@@ -50,14 +80,28 @@ target, so a clean parallel build needs no manual staging command. Shader output
 custom commands: adding a GLSL file under `engine/Physics/shader/` is picked up by the next
 configure, and editing one source or shared include rebuilds exactly its outputs.
 
-## Run
+## Install and serve
 
-A page loads its `.data` and `.wasm` over HTTP, so serve the output directory rather than opening
-the file:
+`cmake --install build/emscripten` assembles a relocatable bundle in `dist/emscripten` (the preset's
+install prefix). It contains every built page with its `.js`, `.wasm` and `.data` siblings, plus
+`serve.cmd`, `serve.sh`, `serve.py` and `README.txt`. The data root is inside each page's `.data`
+file, so there is no separate `share/` tree and nothing points back at the checkout: copy the
+directory anywhere.
+
+A page loads its `.data` and `.wasm` over HTTP, so serve the directory rather than opening the file:
 
 ```powershell
-.venv\Scripts\python.exe -m http.server 8098 --bind 127.0.0.1 --directory build/emscripten/bin
-# open http://127.0.0.1:8098/physics_rigid_body_example.html
+dist\emscripten\serve.cmd
+```
+
+That serves `http://127.0.0.1:8098/`, prints every page's URL, and opens the default browser.
+Options: `--port N`, `--no-open`, and an optional page name (`serve.cmd physics_rigid_body_example.html`).
+On Linux/macOS use `./serve.sh`, which needs only `python3`.
+
+Any static server works as well:
+
+```powershell
+.venv\Scripts\python.exe -m http.server 8098 --bind 127.0.0.1 --directory dist/emscripten
 ```
 
 `physics_rigid_body_example` and `editor_run_game_example` read the URL:
@@ -86,6 +130,24 @@ The first line is the constraint error the joints exist to hold plus the motion 
 measurement meaningful. The second walks the baked interface descriptions in `spirv/` and checks every
 physics shader against the browser's 16-storage-buffer budget, and that both per-color joint kernels
 were found. The last line is the verdict, and the page exits non-zero on a failure.
+
+## Page layout
+
+Every page built through `engine_configure_browser_example` is wrapped in `tools/web/shell.html`
+instead of Emscripten's default shell. The canvas is fixed to the viewport and sized by CSS, so the
+picture fills the browser and a resize of the browser is a resize of the picture, with no page chrome
+around it. The shell shows the module's download/run status until it starts, and shows uncaught
+failures over the picture where Escape dismisses them; the engine's own log - SDL_Log writes every
+level to stderr on this target - stays in the developer console, where the capture harness reads it
+and where a line per frame cannot cover the picture.
+
+The canvas is not a window that a window manager resizes. SDL keeps the drawing buffer in step with
+the CSS box - on a viewport resize and on a device-pixel-ratio change, which is what browser zoom is -
+and the WebGPU present provider reports the surface out of date when the canvas no longer matches the
+extent it was configured for. The render system then recreates the present target and the resizable
+render targets at the new size, which is the path a desktop window resize takes. `webgpu_clear_example`
+keeps the default Emscripten page: it configures one fixed-size surface itself and has no window to
+resize.
 
 ## Capture and verify
 
@@ -122,5 +184,10 @@ either is writable**; the WebGPU backend rejects that on the desktop validation 
   page's console.
 - The editor's project is a memory filesystem (`/temp_project`): edits and imports do not survive a
   refresh until the project tree is mounted on IDBFS.
+- The editor page builds its render graph once, at the size the page opened with, so a browser resize
+  stretches its picture the way a desktop window resize does. `physics_rigid_body_example` and
+  `external_resource_loading_example` follow the new size: their render targets are resizable.
 - `emscripten_sleep` needs Asyncify, which every browser example links; a page whose loop never
   yields never receives the WebGPU callbacks it polls for.
+- The bundle is assembled from the pages the tree built; `cmake --install` fails with a diagnostic
+  when no page exists yet.

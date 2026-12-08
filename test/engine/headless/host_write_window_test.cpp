@@ -82,17 +82,18 @@ int main(int, char **) {
     const Engine::Rhi::Fence fence = Engine::Rhi::Fence::Create(dc.GetDeviceInterface(), false);
     Engine::Rhi::Submission submission{};
     submission.command_buffers.push_back(command_buffer.GetHandle());
+    // The copy's destination is declared on the submission: the window opens with the
+    // submission's completion, which the wait observes.
+    submission.readbacks.push_back(readback->GetAllocation());
     dc.Submit(submission, fence.GetHandle());
     if (!dc.WaitForFence(fence.GetHandle(), std::numeric_limits<uint64_t>::max())) {
         std::cerr << "Host write window test FAILED: the submission did not complete." << std::endl;
         return 1;
     }
 
-    // The readback buffer's memory is host-visible but not necessarily coherent, so the device's
-    // write is made visible before the host reads it. That is the read side of the rule the write
-    // side follows.
-    readback->Invalidate(0, bytes);
-    const auto *got = reinterpret_cast<const uint32_t *>(readback->GetVMAddress());
+    // The readback window opened with the submission's completion; the invalidate it
+    // used to need is the backend's rider now, not a call here.
+    const auto *got = reinterpret_cast<const uint32_t *>(readback->GetReadbackAddress());
     if (got == nullptr) {
         std::cerr << "Host write window test FAILED: the readback window is null." << std::endl;
         return 1;

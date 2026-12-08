@@ -1,8 +1,5 @@
 #include <Core/FileSystem/DataRoot.h>
 #include <SDL3/SDL.h>
-#if defined(__EMSCRIPTEN__)
-#include <cstdlib>
-#endif
 #include <cassert>
 #include <chrono>
 #include <filesystem>
@@ -26,20 +23,9 @@
 #include <Framework/World/WorldSystem.h>
 #include <Render/FullRenderSystem.h>
 
-using namespace Engine;
+#include "../common/ExampleSupport.h"
 
-#if defined(__EMSCRIPTEN__)
-namespace {
-    /// Point the data root at where the preloaded tree lands. In a browser there is no directory
-    /// next to the executable to look in, so the resolution cannot succeed by itself.
-    struct DataRootForBrowser {
-        DataRootForBrowser() {
-            setenv("NEEDRENAME_DATA_ROOT", "/", 0);
-        }
-    };
-    const DataRootForBrowser g_data_root_for_browser{};
-} // namespace
-#endif
+using namespace Engine;
 
 int RunExample(int argc, char **argv);
 
@@ -55,6 +41,11 @@ int main(int argc, char **argv) {
 }
 
 int RunExample(int argc, char **argv) {
+    // Point the data root at where the preloaded tree lands. In a browser there is no
+    // directory next to the executable to look in, so the resolution cannot succeed by
+    // itself; on the desktop the shared utility is a no-op.
+    ExampleSupport::PointDataRootAtPreload();
+
     int64_t max_frame_count = std::numeric_limits<int64_t>::max();
     if (argc > 1) {
         max_frame_count = std::atoll(argv[1]);

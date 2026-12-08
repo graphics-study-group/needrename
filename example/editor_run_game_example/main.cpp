@@ -44,19 +44,12 @@
 #include "CustomComponent.h"
 #include "meta_editor_run_game_example/reflection_init.inc"
 
+#include "../common/ExampleSupport.h"
+
 using namespace Engine;
 
 #if defined(__EMSCRIPTEN__)
 namespace {
-    /// The engine resolves its data root by looking next to the executable. A page has no such
-    /// place, so the tree is preloaded at `/` and the root is pointed there.
-    struct DataRootForBrowser {
-        DataRootForBrowser() {
-            setenv("NEEDRENAME_DATA_ROOT", "/", 0);
-        }
-    };
-    const DataRootForBrowser g_data_root_for_browser{};
-
     /// A frame bound from the page URL, used by a headless capture: `?frames=N`.
     int64_t BrowserFrameLimit() {
         const char *search = emscripten_run_script_string("window.location.search");
@@ -159,6 +152,10 @@ int main(int argc, char **argv) {
 }
 
 int RunExample(int argc, char **argv) {
+    // The engine resolves its data root by looking next to the executable; a browser page
+    // has no such place, so the shared utility points the root at the preloaded tree.
+    ExampleSupport::PointDataRootAtPreload();
+
     const ExampleOptions options = ParseArguments(argc, argv);
 
     std::filesystem::path project_template_path(ProjectsDir());
@@ -277,99 +274,109 @@ int RunExample(int argc, char **argv) {
         }
     }
 #endif
-    while (!onQuit && frame_count < max_frames) {
-        ++frame_count;
-#if defined(__EMSCRIPTEN__)
-        // This loop is what turns the page: the frame's waits poll the WebGPU instance, and a
-        // browser only delivers those callbacks once control returns to it.
-        emscripten_sleep(1);
-#endif
-        cmc->GetTimeSystem()->NextFrame();
-
-        asys->LoadAssetsInQueue();
-
-        SDL_Event event;
-        while (SDL_PollEvent(&event)) {
-            if (event.type == SDL_EVENT_QUIT) {
-                onQuit = true;
-                break;
+    // One loop for both targets via the shared helper: the desktop runs a plain `while`,
+    // and the browser hands each frame to the page's own animation loop - a loop that
+    // sleeps inside `main` was what held the turns the device callbacks need. The
+    // post-loop work rides in the finish callback so a browser page runs it too.
+    ExampleSupport::RunExampleLoop(
+        [&]() {
+            if (onQuit || frame_count >= max_frames) {
+                return false;
             }
+            ++frame_count;
+            cmc->GetTimeSystem()->NextFrame();
 
-            if (event.type == SDL_EVENT_DROP_FILE) {
-                const char *dropped = event.drop.data;
-                if (dropped && project_widget) {
-                    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "File dropped: %s", event.drop.data);
-                    try {
-                        const std::filesystem::path source_path(dropped);
-                        const std::filesystem::path target_dir = project_widget->GetCurrentPath().GetSubPath();
-                        Importer::ImportExternalResource(source_path, target_dir);
-                        project_widget->RefreshCurrentDirectory();
-                        SDL_LogInfo(
-                            SDL_LOG_CATEGORY_APPLICATION,
-                            "Imported dropped file %s into %s",
-                            source_path.string().c_str(),
-                            target_dir.string().c_str()
-                        );
-                    } catch (const std::exception &e) {
-                        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Failed to import dropped file: %s", e.what());
+            asys->LoadAssetsInQueue();
+
+            SDL_Event event;
+            while (SDL_PollEvent(&event)) {
+                if (event.type == SDL_EVENT_QUIT) {
+                    onQuit = true;
+                    break;
+                }
+
+                if (event.type == SDL_EVENT_DROP_FILE) {
+                    const char *dropped = event.drop.data;
+                    if (dropped && project_widget) {
+                        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "File dropped: %s", event.drop.data);
+                        try {
+                            const std::filesystem::path source_path(dropped);
+                            const std::filesystem::path target_dir = project_widget->GetCurrentPath().GetSubPath();
+                            Importer::ImportExternalResource(source_path, target_dir);
+                            project_widget->RefreshCurrentDirectory();
+                            SDL_LogInfo(
+                                SDL_LOG_CATEGORY_APPLICATION,
+                                "Imported dropped file %s into %s",
+                                source_path.string().c_str(),
+                                target_dir.string().c_str()
+                            );
+                        } catch (const std::exception &e) {
+                            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Failed to import dropped file: %s", e.what());
+                        }
                     }
                 }
+
+                gui->ProcessEvent(&event);
+                if (game_widget->m_accept_input) cmc->GetInputSystem()->ProcessEvent(&event);
             }
 
-            gui->ProcessEvent(&event);
-            if (game_widget->m_accept_input) cmc->GetInputSystem()->ProcessEvent(&event);
-        }
+            if (game_widget->m_accept_input)
+                cmc->GetInputSystem()->Update(cmc->GetTimeSystem()->GetDeltaTimeInSeconds());
+            else cmc->GetInputSystem()->ResetAxes();
+            world->GetMainSceneRef().FlushCmdQueue();
 
-        if (game_widget->m_accept_input) cmc->GetInputSystem()->Update(cmc->GetTimeSystem()->GetDeltaTimeInSeconds());
-        else cmc->GetInputSystem()->ResetAxes();
-        world->GetMainSceneRef().FlushCmdQueue();
+            if (main_window.m_is_playing) {
+                world->GetMainSceneRef().AddTickEvent();
+                world->GetMainSceneRef().ProcessEvents();
+            }
+            world->GetMainSceneRef().FlushPhysics(*rsys);
 
-        if (main_window.m_is_playing) {
-            world->GetMainSceneRef().AddTickEvent();
-            world->GetMainSceneRef().ProcessEvents();
-        }
-        world->GetMainSceneRef().FlushPhysics(*rsys);
+            world->UpdateRendererData(*rsys);
+            // Size the render-owned model matrices buffer for this frame's rigid
+            // body slot count before StartFrame writes the frame's descriptor set,
+            // so the handle bound for the frame is final.
+            if (auto *phys_scene = world->GetMainSceneRef().GetPhysicsScene()) {
+                rsys->GetSceneDataManager().EnsureModelMatricesCapacity(
+                    phys_scene->GetGpuBuffers().rigid_body_slot_count
+                );
+            }
 
-        world->UpdateRendererData(*rsys);
-        // Size the render-owned model matrices buffer for this frame's rigid
-        // body slot count before StartFrame writes the frame's descriptor set,
-        // so the handle bound for the frame is final.
-        if (auto *phys_scene = world->GetMainSceneRef().GetPhysicsScene()) {
-            rsys->GetSceneDataManager().EnsureModelMatricesCapacity(phys_scene->GetGpuBuffers().rigid_body_slot_count);
-        }
+            gui->PrepareGUI();
+            main_window.Render();
 
-        gui->PrepareGUI();
-        main_window.Render();
+            if (rsys->StartFrame() == std::numeric_limits<uint32_t>::max()) {
+                // Swapchain out of date after the recreation retry: skip this
+                // frame (frame state untouched, next frame resumes cleanly).
+                return true;
+            }
 
-        if (rsys->StartFrame() == std::numeric_limits<uint32_t>::max()) {
-            // Swapchain out of date after the recreation retry: skip this
-            // frame (frame state untouched, next frame resumes cleanly).
-            continue;
-        }
+            auto cb = rsys->GetFrameManager().BeginMainCommandBuffer();
 
-        auto cb = rsys->GetFrameManager().BeginMainCommandBuffer();
+            if (main_window.m_is_playing) {
+                cmc->GetPhysicsSystem()->GPUStep(cb.GetEncoder());
+            }
+            // Model matrix production is NOT gated on the play state: the physics
+            // driven renderers read their transforms from this buffer in both
+            // states, so every rendered frame produces them, after the step and
+            // before the render graph's passes.
+            if (auto *phys_scene = world->GetMainSceneRef().GetPhysicsScene()) {
+                cmc->GetPhysicsSystem()->GPUCalcModelMatrices(
+                    *phys_scene, cb.GetEncoder(), rsys->GetSceneDataManager().GetModelMatricesBuffer()
+                );
+            }
+            rg->RecordAllPasses(cb.GetEncoder());
 
-        if (main_window.m_is_playing) {
-            cmc->GetPhysicsSystem()->GPUStep(cb.GetEncoder());
-        }
-        // Model matrix production is NOT gated on the play state: the physics
-        // driven renderers read their transforms from this buffer in both
-        // states, so every rendered frame produces them, after the step and
-        // before the render graph's passes.
-        if (auto *phys_scene = world->GetMainSceneRef().GetPhysicsScene()) {
-            cmc->GetPhysicsSystem()->GPUCalcModelMatrices(
-                *phys_scene, cb.GetEncoder(), rsys->GetSceneDataManager().GetModelMatricesBuffer()
+            rsys->CompleteFrame(
+                *rg->GetInternalTextureResource(final_color_id), Rhi::MemoryAccessTypeImageBits::ColorAttachmentWrite
             );
+            return true;
+        },
+        [&]() {
+            rsys->WaitForIdle();
+
+            SDL_LogVerbose(SDL_LOG_CATEGORY_APPLICATION, "Unloading Main-class");
+            CleanupProject(project_path, options.keep_project);
         }
-        rg->RecordAllPasses(cb.GetEncoder());
-
-        rsys->CompleteFrame(
-            *rg->GetInternalTextureResource(final_color_id), Rhi::MemoryAccessTypeImageBits::ColorAttachmentWrite
-        );
-    }
-    rsys->WaitForIdle();
-
-    SDL_LogVerbose(SDL_LOG_CATEGORY_APPLICATION, "Unloading Main-class");
-    CleanupProject(project_path, options.keep_project);
+    );
     return 0;
 }

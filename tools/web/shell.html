@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>needrename</title>
+    <style>
+        /*
+         * A page is the window: the canvas owns the viewport and the browser's own layout is the
+         * window manager. Resizing the browser resizes the canvas, which is the size SDL reports as
+         * the window, so the picture follows the frame the way a desktop window's does.
+         *
+         * The canvas is sized by this rule, not by its width/height attributes. SDL looks for
+         * exactly that arrangement when it creates its window ("the canvas is sized externally")
+         * and, in that mode, keeps the drawing buffer in step with this box on every resize and
+         * device-pixel-ratio change instead of setting the CSS size itself. Browser zoom changes
+         * the ratio, so it scales the picture the way display scaling does for a desktop window.
+         */
+        html,
+        body {
+            margin: 0;
+            padding: 0;
+            height: 100%;
+            overflow: hidden;
+            background: #000;
+        }
+
+        #canvas {
+            position: fixed;
+            inset: 0;
+            display: block;
+            width: 100%;
+            height: 100%;
+            background: #000;
+            outline: none;
+            touch-action: none;
+        }
+
+        #status,
+        #log {
+            position: fixed;
+            left: 0;
+            right: 0;
+            margin: 0;
+            font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        }
+
+        /* What the module is doing before it draws: without this the page is black for as long as
+           the .wasm and .data files take to arrive. It never takes a click meant for the canvas. */
+        #status {
+            top: 50%;
+            z-index: 1;
+            color: #8b949e;
+            text-align: center;
+            transform: translateY(-50%);
+            pointer-events: none;
+        }
+
+        /* A failure the module does not report on its own. Out of the way, but on the page: a page
+           that failed without saying so is a black canvas. */
+        #log {
+            bottom: 0;
+            z-index: 2;
+            max-height: 45%;
+            padding: 8px 10px;
+            overflow: auto;
+            display: none;
+            white-space: pre-wrap;
+            border-top: 1px solid #232a31;
+            background: rgba(10, 12, 15, 0.88);
+            color: #e8a8a8;
+        }
+
+        #log:not(:empty) {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+    <div id="status">Loading&hellip;</div>
+    <pre id="log"></pre>
+    <script>
+        // The tab names the page it shows: a bundle has one page per executable, and the file name
+        // is more use in a tab than one shared title would be.
+        (function () {
+            var page = decodeURIComponent(window.location.pathname.split('/').pop() || '');
+            document.title = page.replace(/\.html$/, '') || 'needrename';
+        })();
+
+        var statusElement = document.getElementById('status');
+        var logElement = document.getElementById('log');
+
+        // Append to the overlay. It is emptied rather than hidden, so the style rule above decides
+        // whether there is anything to show and a later message brings the overlay back.
+        function ShowInLog(text) {
+            logElement.textContent += text + '\n';
+        }
+
+        // The generated glue extends this object rather than replacing it, so these are the hooks it
+        // calls. `print` and `printErr` are deliberately absent: everything the engine logs - SDL
+        // sends every level to stderr on this target, one line per frame included - goes to the
+        // console, which is where a developer and the capture harness read it and where it cannot
+        // cover the picture.
+        var Module = {
+            canvas: document.getElementById('canvas'),
+
+            // Download and run progress. An empty text is the module saying it is running, which is
+            // when the page stops covering the canvas.
+            setStatus: function (text) {
+                if (text) {
+                    statusElement.textContent = text;
+                    statusElement.style.display = '';
+                    return;
+                }
+                statusElement.style.display = 'none';
+            },
+        };
+
+        // A failure the module does not report on its own would otherwise be a black canvas with
+        // nothing said about it. These are the page's only chrome, and Escape clears them.
+        window.addEventListener('error', function (event) {
+            ShowInLog(event.message || String(event.error));
+        });
+        window.addEventListener('unhandledrejection', function (event) {
+            ShowInLog(String(event.reason));
+        });
+
+        // Escape dismisses what the overlay holds; the next failure brings it back.
+        window.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape') {
+                logElement.textContent = '';
+            }
+        }, true);
+    </script>
+    {{{ SCRIPT }}}
+</body>
+</html>

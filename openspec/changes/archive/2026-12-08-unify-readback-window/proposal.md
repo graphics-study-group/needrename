@@ -1,0 +1,45 @@
+# Proposal: unify-readback-window
+
+## Why
+
+The seam splits one concept — "device-written bytes become host-readable" — across two function families, one per platform: Vulkan answers it with `InvalidateMemory` over a permanently open mapping, WebGPU answers it with `Begin/PrepareReadback`'s asynchronous map delivery. Each backend therefore carries real implementations in one family and documented no-ops in the other. Worse, the WebGPU memory layer still owns two event-pump loops of its own (`PrepareReadback`'s wait phase and `GetVMAddress`'s inline lazy-map branch, which the screenshot path still depends on) — duplicating the one cooperative wait that `fix-webgpu-completion-semantics` established for everything else. Readiness has exactly one source — the submission's completion, observed through the fence and the ledger — so the readback window should ride that completion like every other rider instead of carrying its own waits.
+
+Measured after the window half landed: the browser physics page still spends ~50–56 ms per frame against ~2.9 ms on desktop Vulkan, and the split attributes ~48 ms of it to the two waits this area regulates — `WaitForIdle` ~20 ms, `WaitForFence` ~28 ms — while the GPU's own work is ~2 ms. The window semantics were never the cost; the wait *form* is. The sleep-poll loop pays a `setTimeout(0)` clamp per round and re-queries a completion notification chain that takes ~15–20 ms to become observable, so the wait pays that chain several times instead of once. The port now ships the primitive that pays it once — the browser's `wgpuInstanceWaitAny` is a single async suspension woken by the future's real promise — and the desktop branch of `WaitForFence` already demonstrates the wait shape. Completing the regulation this change set out to perform (fence, idle, device-memory access, and the browser frame rate) therefore includes replacing the regulated wait form itself; without it the seam is honest but the product stays slow.
+
+## What Changes
+
+- `Rhi::Submission` gains a caller-declared `readbacks` list: buffers this submission makes host-readable when it completes. The submission envelope is already a declaration carrier (waits, signals, `on_complete`); readbacks is the same kind of metadata. No resource-usage tracking is introduced — the caller is the party that recorded the copies, so the caller declares their destinations.
+- Backends arm at submit time. WebGPU issues `mapAsync` for each listed buffer immediately after `wgpuQueueSubmit`: the map's resolve condition (all submitted uses of the buffer complete) equals the submission's completion on the single ordered queue, so the window opens with completion. Vulkan records the listed ranges with the submission's completion bookkeeping.
+- Completion settles the window. Vulkan invalidates the listed ranges at the completion observation point, absorbing the cache-coherence ceremony callers currently perform manually; WebGPU's map callback fills the mapped pointer and sets a window flag, delivered by the same event drain as the ledger flip.
+- The memory layer stops waiting. `BeginReadback` and `PrepareReadback` retire from the seam, and `GetVMAddress`'s inline readback branch (lazy map plus pump loop) is deleted. The readback surface becomes `GetReadbackAddress()` — a poll-shaped read that answers null until the window is delivered, the window analog of a zero-timeout fence poll — plus the existing `ReleaseReadback()`.
+- The cooperative waits stop polling. `WaitForFence`'s browser branch becomes the desktop branch's shape — arm a wait-only work-done future, hand the caller's budget to `wgpuInstanceWaitAny`, pump once for the ledger observation — and the wait path's platform split dies; `WaitForIdle`'s browser drain takes the same form inside its ledger loop. The browser instance requests the `TimedWaitAny` feature the port now supports, retiring a comment that claimed otherwise.
+- Consumers keep their established disciplines, minus ceremony. The frame pump's registry keeps poll-then-invoke-outside-the-pump and drops its `PrepareReadback` step; an undelivered window leaves the registry queued for the next frame (skip-not-wait). `PhysicsApp::Step` keeps its true wait and reads immediately after it; the Begin/Prepare/Invalidate ceremony retires. The screenshot capture path submits with readbacks and loses its inline spin.
+- Tests pinning the consumption shape update to the new form: submit-with-readbacks → completion wait or poll → read → release.
+
+Out of scope: the write path (already unified — Vulkan map+flush, WebGPU shadow+queue-write); `Flush`/`Invalidate` as general memory-hygiene operations (they remain for non-readback use such as `IndexedBuffer` slices); and the frame-rate remainder beyond the wait form — the record/submit glue and the completion chain's one-time cost stay, and pipelining the readback (consume the previous frame's window, never wait inside `Step`) is the known follow-up direction, deliberately a separate change. The `webgpu-fence-completion` wait-form requirement, which the proposal originally promised not to touch, is now in scope: the regulated form is replaced, which is this change's frame-rate half.
+
+## Capabilities
+
+### New Capabilities
+
+- `rhi-readback-window`: readback windows ride submission completion — the caller declares readbacks on the submission, the backend arms them at submit and settles them at completion (Vulkan invalidate, WebGPU map delivery), reading is poll-shaped at the consumer's observation point outside the event pump, and release closes the window. The memory layer owns no waits.
+
+### Modified Capabilities
+
+- `webgpu-backend`: the "Host access uses the mapped window with queue-ordered uploads" requirement's readback half is rescoped — the window opens with the submission's completion, armed at submit, instead of being armed and waited for at read time; the memory layer no longer pumps or sleeps to deliver it.
+- `webgpu-fence-completion`: the browser wait's regulated form is replaced — the cooperative true wait suspends once through the platform's future wait instead of polling with the platform sleep primitive, the ledger observation arrives through the wait's completion pump, and a new requirement pins the device-idle drain to the same form.
+
+## Impact
+
+- `engine/Rhi/RhiTypes.h` (`Rhi::Submission`) — new `readbacks` field; a seam API addition, the first since the completion fix deliberately kept the seam untouched.
+- `engine/Rhi/Backend/WebGPU/Device/DeviceContext.cpp` — `Submit` arms `mapAsync` per listed readback after the queue submit; beyond that, `WaitForFence`'s browser poll branch dies (the wait-only-future form becomes the single implementation) and `WaitForIdle`'s browser drain takes the same form inside its ledger loop; the `emscripten.h` include goes with the last `emscripten_sleep`.
+- `engine/Rhi/Backend/WebGPU/Device/DeviceInterface.cpp` — the instance requests `TimedWaitAny` uniformly through the existing `wgpuHasInstanceFeature` guard; the outdated comment claiming the browser port lacks the feature retires.
+- `engine/Rhi/Backend/WebGPU/Device/MemoryAllocation.cpp` — the map callback becomes flag-setting bookkeeping; `BeginReadback`, `PrepareReadback`, and `GetVMAddress`'s inline readback branch (both pump loops) are deleted; `ReleaseReadback` is unchanged.
+- `engine/Rhi/Backend/Vulkan/Device/DeviceContext.cpp` — the completion bookkeeping invalidates listed ranges; `Vulkan/Device/MemoryAllocation.cpp`'s three no-op readback functions die, leaving `ReleaseReadback` as the one documented platform no-op ("this backend's window never closes").
+- `engine/Rhi/Device/MemoryAllocation.h`, `engine/Rhi/Buffer/DeviceBuffer.h/.cpp` — surface change: `BeginReadback`/`PrepareReadback` removed (**in-repo breaking**), `GetReadbackAddress` added.
+- `engine/Render/RenderSystem/FrameManager.cpp` — the registry submission carries readbacks; `CompleteFrame` drops its `PrepareReadback` call; an undelivered window retries next frame.
+- `app/physics/PhysicsApp.cpp` — `Step`'s submission lists the six staging buffers; `ConsumeReadback` reduces to the memcpy fold; the manual `Invalidate` call retires; `GetRenderOutput` reads after its existing completion wait with no inline map.
+- Tests updating the pinned consumption shape: `readback_state_machine_test`, `webgpu_submission_path_test`, `xpbd_contact_slot_init_test`, `xpbd_joint_color_regression_test`. `mrt_test`'s callback body keeps direct reading — the window is open at its invocation point.
+- Vulkan desktop behavior is unchanged in practice (the invalidate rider is usually free on coherent memory); native desktop WebGPU shares the changed sources — including both wait functions now — and needs one smoke build.
+- Browser frame-rate acceptance: the physics page's per-frame splits are re-measured before/after with temporary instrumentation (restored afterwards), alongside the three-page comparison that isolated the wait as the bottleneck.
+- `PhysicsApp`'s public contract (`Step`, `GetBodyState`, `GetRenderOutput`, Python bindings) is unchanged in semantics — this is ceremony removal beneath it.

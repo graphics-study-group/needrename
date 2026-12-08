@@ -161,9 +161,15 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     /// @brief Submit one finished command buffer and block until the device has run it.
-    bool SubmitAndWait(DeviceContext &context, FenceHandle fence, CommandBuffer &buffer) {
+    bool SubmitAndWait(
+        DeviceContext &context,
+        FenceHandle fence,
+        CommandBuffer &buffer,
+        const std::vector<BufferAllocation *> &readbacks = {}
+    ) {
         Submission submission{};
         submission.command_buffers.push_back(buffer.GetHandle());
+        submission.readbacks = readbacks;
         context.Submit(submission, fence);
         return context.WaitForFence(fence, std::numeric_limits<uint64_t>::max());
     }
@@ -190,12 +196,13 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             encoder.CopyBuffer(source.GetBuffer(), readback.GetBuffer(), bytes);
         }
         buffer.End();
-        if (!SubmitAndWait(context, fence, buffer)) {
+        // The copy's destination is declared on the submission: the window opens with
+        // the submission's completion, which the wait observes.
+        if (!SubmitAndWait(context, fence, buffer, {readback.GetAllocation()})) {
             std::fprintf(stderr, "FAILED: the read-back copy did not complete\n");
             return false;
         }
-        readback.PrepareReadback();
-        const auto *words = reinterpret_cast<const uint32_t *>(readback.GetVMAddress());
+        const auto *words = reinterpret_cast<const uint32_t *>(readback.GetReadbackAddress());
         if (words == nullptr) {
             std::fprintf(stderr, "FAILED: the read-back buffer has no host mapping\n");
             return false;
@@ -555,9 +562,10 @@ int main() {
 
         // ── 1.3: the explicit wait does not poll with short sleeps ────────
         //
-        // Three shapes of the caller's wait. An idle queue answers immediately without asking the
-        // device; submitted work completes under an infinite budget; and a generous finite budget
-        // is handed to the platform rather than spent in a sleep loop.
+        // Three shapes of the caller's wait. A reset fence is read from its stamp alone, so a poll
+        // of one answers not-complete without asking the device; submitted work completes under a
+        // generous finite budget handed to the platform rather than spent in a sleep loop; and a
+        // completed submission keeps answering from the ledger without asking the device again.
         {
             auto buffers = CommandBuffer::Create(context, CommandBufferPool::GraphicsOneTime, 1);
             CommandBuffer &buffer = buffers[0];
@@ -570,7 +578,8 @@ int main() {
 
             const Fence poll_fence = Fence::Create(context.GetDeviceInterface(), false, "submission path poll");
             Check(
-                context.WaitForFence(poll_fence.GetHandle(), 0), "a wait with nothing outstanding is already satisfied"
+                !context.WaitForFence(poll_fence.GetHandle(), 0),
+                "a poll of a reset fence reads not-complete without asking the device"
             );
 
             Submission submission{};

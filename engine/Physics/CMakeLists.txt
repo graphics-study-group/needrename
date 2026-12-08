@@ -130,11 +130,13 @@ add_dependencies(EnginePhysics physics_shader_stage)
 
 # Install the staged tree: an installation carries one configuration, so the
 # per-configuration build-tree split is already flattened away by staging.
-install(
-    DIRECTORY "${ENGINE_DATA_STAGE_DIR}/spirv/"
-    DESTINATION share/needrename/spirv
-    COMPONENT runtime
-)
+if (NOT EMSCRIPTEN)
+    install(
+        DIRECTORY "${ENGINE_DATA_STAGE_DIR}/spirv/"
+        DESTINATION share/needrename/spirv
+        COMPONENT runtime
+    )
+endif()
 
 # --- Reflection: per-DLL registration for Physics types ---
 file(GLOB_RECURSE PHYSICS_HEADERS "./*.h")

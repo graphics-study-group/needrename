@@ -18,6 +18,15 @@
 #   sdk            headers, libraries for linking, CMake package, reflection parser
 
 include_guard(GLOBAL)
+
+# A browser build installs a page bundle, not a native SDK prefix: its artifacts
+# are `.html`/`.js`/`.wasm`/`.data`, the data root is inside each page's `.data`,
+# and no consumer links the wasm archives. Nothing below applies to it.
+if (EMSCRIPTEN)
+    include(cmake/install_browser.cmake)
+    return()
+endif()
+
 include(CMakePackageConfigHelpers)
 
 set(ENGINE_SDK_INCLUDE_DIR "${CMAKE_INSTALL_INCLUDEDIR}/needrename")

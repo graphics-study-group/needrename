@@ -11,6 +11,7 @@
 
 #include <SDL3/SDL.h>
 #include <cassert>
+#include <format>
 #include <string_view>
 #include <unordered_set>
 

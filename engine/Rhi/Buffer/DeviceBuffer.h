@@ -88,18 +88,37 @@ namespace Engine::Rhi {
          */
         std::byte *GetVMAddress();
 
-        /// @brief Make a readback buffer's contents addressable before they are read.
+        /// @brief Arm this buffer's readback window for delivery at the owning
+        /// submission's completion (see `BufferAllocation::ArmReadback`).
         ///
-        /// A backend whose mapping is asynchronous needs this called from a place that is not
-        /// already dispatching the device's events; the frame pump calls it before it invokes a
-        /// readback callback.
-        void PrepareReadback();
+        /// Called by the backend when a submission listing this buffer in its
+        /// `readbacks` is handed to the queue; callers declare readbacks on the
+        /// submission rather than calling this.
+        void ArmReadback();
+
+        /// @brief Read the delivered readback window, or null while it is undelivered.
+        ///
+        /// The poll-shaped read: observe the submission's completion, then read here.
+        /// No side effects on any backend; a null answer means the window has not been
+        /// delivered yet.
+        std::byte *GetReadbackAddress() const;
 
         /// @brief Give a readback buffer back to the device once its contents have been read.
         ///
         /// A buffer that is still mapped cannot be written by the device, so a read-back buffer
         /// that is reused frame after frame is unmapped here before the next copy targets it.
         void ReleaseReadback();
+
+        /// @brief The memory allocation this buffer owns, for callers that declare
+        /// readbacks on a submission.
+        ///
+        /// A submission's `readbacks` field names allocations, and a caller that
+        /// recorded the copies knows which buffers they target - this is how the
+        /// declaration is filled. Treat the reference as read bookkeeping, not as a
+        /// second handle onto the buffer.
+        BufferAllocation *GetAllocation() noexcept {
+            return &allocation;
+        }
 
         /**
          * @brief Flush the memory write to be visible on device.

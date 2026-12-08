@@ -209,6 +209,18 @@ namespace Engine {
              * might fail.
              */
             bool RegisterReadbackCallback(const Rhi::DeviceBuffer &buffer, ReadbackCallback cb);
+
+            /**
+             * @brief Declare that this frame's submission makes a buffer host-readable.
+             *
+             * The caller records the copy into the frame's own command buffer and calls
+             * this once per buffer it copies into before `CompleteFrame`: the declaration
+             * rides the frame-completion submission's `readbacks` list, so the buffer's
+             * window opens with that submission's completion - the fence
+             * `WaitForFrameCompletion` observes. Cleared when the frame is submitted; a
+             * declaration on a frame that ends up skipped is dropped with it.
+             */
+            void DeclareFrameReadback(Rhi::DeviceBuffer &buffer);
         };
     } // namespace RenderSystemState
 } // namespace Engine

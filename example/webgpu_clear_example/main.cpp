@@ -32,6 +32,8 @@
 #include <string>
 #include <string_view>
 
+#include "../common/ExampleSupport.h"
+
 namespace {
     constexpr uint32_t WINDOW_WIDTH = 800;
     constexpr uint32_t WINDOW_HEIGHT = 600;
@@ -459,7 +461,9 @@ int main(int, char **) {
         return 1;
     }
 
-    while (state.frames < FRAME_LIMIT) {
+    // The shared helper's desktop form: a plain `while` that keeps rendering until the
+    // frame limit or the window's close request ends the run.
+    ExampleSupport::RunExampleLoop([]() {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
             if (event.type == SDL_EVENT_QUIT) {
@@ -468,7 +472,8 @@ int main(int, char **) {
         }
         RenderFrame(state);
         SDL_Delay(16);
-    }
+        return state.frames < FRAME_LIMIT;
+    });
 #endif
 
     return 0;

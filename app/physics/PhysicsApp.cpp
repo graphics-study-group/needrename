@@ -291,30 +291,38 @@ namespace AppPhysics {
 
         /// @brief Fold the recorded readback into the authoritative host staging.
         ///
-        /// This is the baseline refresh. It runs lazily - on the first state query or
-        /// the next `Step` - so a page, which cannot block on the device, pays the wait
-        /// at the point it actually needs the data instead of inside `Step`.
-        ///
-        /// Asking a read-back buffer for its address is what waits for the copy that
-        /// filled it, which is the only synchronization this path needs.
+        /// This is the baseline refresh. The copies were declared on the step's
+        /// submission (`readbacks`), so their windows open with the submission's
+        /// completion - the wait every caller of this function has just observed.
+        /// The fold is the whole body: no map is issued, none is waited for, and
+        /// the invalidate is the backend's rider, not a call here.
         void ConsumeReadback() const {
             if (!readback_pending) {
                 return;
             }
-            readback_pending = false;
             const size_t bytes = FieldBytes();
             if (bytes == 0u) {
+                readback_pending = false;
                 return;
             }
+            // Every window must be delivered before the fold: a null address would
+            // fold stale bytes. Delivery rides the same event rounds as the completion
+            // the caller observed, so this is a guard, not a wait - the memory layer
+            // owns no waits.
+            for (size_t i = 0; i < readback_staging.size(); ++i) {
+                Rhi::DeviceBuffer *source = readback_staging[i].get();
+                if (source != nullptr && field_staging[i] != nullptr && source->GetReadbackAddress() == nullptr) {
+                    return;
+                }
+            }
+            readback_pending = false;
             for (size_t i = 0; i < readback_staging.size(); ++i) {
                 Rhi::DeviceBuffer *source = readback_staging[i].get();
                 Rhi::DeviceBuffer *destination = field_staging[i];
                 if (source == nullptr || destination == nullptr) {
                     continue;
                 }
-                source->PrepareReadback();
-                source->Invalidate(0, bytes);
-                const std::byte *from = source->GetVMAddress();
+                const std::byte *from = source->GetReadbackAddress();
                 if (from == nullptr) {
                     continue;
                 }
@@ -594,6 +602,14 @@ namespace AppPhysics {
                 const Rhi::Fence fence = Rhi::Fence::Create(dev_iface, false);
                 Rhi::Submission submission{};
                 submission.command_buffers.push_back(cb.GetHandle());
+                // The seed copy's destinations are declared here, like every other
+                // readback submission: the windows open with this submission's
+                // completion, which the wait below observes before the fold.
+                for (const auto &buffer : readback_staging) {
+                    if (buffer != nullptr) {
+                        submission.readbacks.push_back(buffer->GetAllocation());
+                    }
+                }
                 dc.Submit(submission, fence.GetHandle());
                 if (!dc.WaitForFence(fence.GetHandle(), std::numeric_limits<uint64_t>::max())) {
                     throw std::runtime_error("PhysicsApp: physics readback seed copy wait failed");
@@ -1149,32 +1165,32 @@ namespace AppPhysics {
         const Rhi::Fence fence = Rhi::Fence::Create(dev_iface, false);
         Rhi::Submission submission{};
         submission.command_buffers.push_back(cb.GetHandle());
+        // Declare the six transport buffers the copies above target: the windows open
+        // with this submission's completion, which the wait below observes, so the
+        // fold after it reads delivered data directly.
+        for (const auto &buffer : impl.readback_staging) {
+            if (buffer != nullptr) {
+                submission.readbacks.push_back(buffer->GetAllocation());
+            }
+        }
         dc.Submit(submission, fence.GetHandle());
-#if defined(__EMSCRIPTEN__)
-        // A page cannot block on the device: a work-done callback only arrives when the browser
-        // turns its event loop, and this thread is holding it. The submission is queued and the next
-        // readback waits for it through the map instead - which is what the browser build of
-        // `WaitForFence` does when it is handed a zero budget.
-        dc.WaitForFence(fence.GetHandle(), 0);
-#else
+        // The synchronous host contract holds on both platforms: on the browser the wait
+        // suspends cooperatively through the event pump, and on desktop it blocks, but
+        // when `Step` returns the step's submission is complete either way.
         if (!dc.WaitForFence(fence.GetHandle(), std::numeric_limits<uint64_t>::max())) {
             throw std::runtime_error("PhysicsApp: physics submission wait failed");
         }
-#endif
-        // The completion signal of this step's own submission has been observed
+        // The completion signal of this step's own submission has been observed: the
+        // report follows the wait that proved it, never a wait that gave up.
         epoch_tracker.ReportComplete(step_epoch);
 
         // The recorded uploads have been submitted and executed; clear the dirty
         // flags so unset fields are not re-uploaded next step.
         impl.any_dirty.fill(false);
 
-        // The readback copy was device work: on a backend that was waited on it is
-        // already complete, so the baseline can be refreshed here. A page never waited,
-        // so it leaves the refresh to the first state query - the map there is what
-        // waits, and it happens outside this recording thread's event-loop ownership.
-#if !defined(__EMSCRIPTEN__)
+        // The readback copy was device work and the wait above proved it complete, so
+        // the baseline can be refreshed here on both platforms.
         impl.ConsumeReadback();
-#endif
 
         // No wait after the fence: it already proves this step's work has run, and the next render
         // frame's submission waits on the step's own work through the queue's ordering. A second
@@ -1325,6 +1341,10 @@ namespace AppPhysics {
             // destination of this frame's copy.
             impl.render_staging->ReleaseReadback();
             cb.RecordCopyImageToBuffer(*final_tex, *impl.render_staging, final_last_access);
+            // The copy rides the frame's own command buffer, so the capture is declared on
+            // the frame-completion submission: its window opens with the completion
+            // `WaitForFrameCompletion` observes, and `GetRenderOutput` reads it directly.
+            impl.renderer->GetFrameManager().DeclareFrameReadback(*impl.render_staging);
             impl.render_frame_id = impl.has_render_capture ? impl.render_frame_id + 1 : 0;
             impl.has_render_capture = true;
         }
@@ -1434,9 +1454,20 @@ namespace AppPhysics {
             throw std::logic_error("PhysicsApp: GetRenderOutput called before any frame was captured");
         }
         impl.renderer->GetFrameManager().WaitForFrameCompletion();
-        return {
-            impl.render_staging->GetVMAddress(), impl.render_staging_w, impl.render_staging_h, impl.render_frame_id
-        };
+        // The capture was declared on the frame-completion submission, so its window is
+        // open once that completion is observed: the read is direct, with no inline map.
+        std::byte *mapped = impl.render_staging->GetReadbackAddress();
+        if (mapped == nullptr) {
+            // One cooperative delivery round, adjacent to the completion wait: delivery
+            // riding the same event round as the completion is what the spike observed,
+            // so this is a guard, not a spin.
+            impl.renderer->GetDeviceContext().PumpCompletions();
+            mapped = impl.render_staging->GetReadbackAddress();
+        }
+        if (mapped == nullptr) {
+            throw std::runtime_error("PhysicsApp: the render capture's readback window did not open");
+        }
+        return {mapped, impl.render_staging_w, impl.render_staging_h, impl.render_frame_id};
     }
 
     BodyState PhysicsApp::GetBodyState(BodyId id) const {

@@ -1,10 +1,11 @@
 // The mapped window's state machine across submissions (task 8.5).
 //
 // A mapped buffer cannot be consumed by device work, so a readback target that a caller has mapped
-// has to be released before the next copy targets it, and re-mapped before it is read again. Two
-// frames of that cycle are what this test drives:
+// has to be released before the next copy targets it, and the window opens with the submission that
+// carries the copy. Three frames of that cycle are what this test drives:
 //
-//   write through the window -> submit a copy -> read the readback -> release it -> do it again.
+//   write through the window -> submit a copy with the readback declared -> observe the wait ->
+//   read the delivered window -> release it -> do it again.
 //
 // A state machine that only works for the first submission passes nothing here: the second copy
 // would target a buffer that is still mapped, and the device says so at submit.
@@ -59,14 +60,16 @@ namespace {
         const Engine::Rhi::Fence fence = Engine::Rhi::Fence::Create(dc.GetDeviceInterface(), false);
         Engine::Rhi::Submission submission{};
         submission.command_buffers.push_back(command_buffer.GetHandle());
+        // The copy's destination is declared on the submission: the window opens with
+        // this submission's completion, which the wait below observes.
+        submission.readbacks.push_back(readback.GetAllocation());
         dc.Submit(submission, fence.GetHandle());
         if (!dc.WaitForFence(fence.GetHandle(), std::numeric_limits<uint64_t>::max())) {
             std::cerr << "Readback state machine: frame " << frame << " did not complete." << std::endl;
             return false;
         }
 
-        readback.PrepareReadback();
-        const auto *got = reinterpret_cast<const uint32_t *>(readback.GetVMAddress());
+        const auto *got = reinterpret_cast<const uint32_t *>(readback.GetReadbackAddress());
         if (got == nullptr) {
             std::cerr << "Readback state machine: frame " << frame << " has no readback window." << std::endl;
             return false;

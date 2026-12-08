@@ -10,11 +10,11 @@ the Clang tools component, SDL3 and Python. The Vulkan SDK is **not** needed: ph
 compiled by the build's own native `shader_baker`, and the WebGPU implementation is Dawn's static
 library.
 
-Install DXC and set `DXC_ROOT` as described in [webgpu_dependencies.md](webgpu_dependencies.md).
-With no Dawn path configured, CMake automatically downloads pinned Debug and Release packages on
-first configure. `DAWN_ROOT` or `Dawn_DIR` can instead select a manual package. The browser-only
-emsdk dependency is not needed for this build. All variables used by the Windows and WebGPU presets
-are summarized in [environment_variables.md](environment_variables.md).
+With no Dawn or DXC path configured, CMake automatically downloads the pinned Debug and Release Dawn
+packages and the pinned DXC release on first configure. `DAWN_ROOT`/`Dawn_DIR` and `DXC_ROOT` can
+instead select manual installations; see [webgpu_dependencies.md](webgpu_dependencies.md). The
+browser-only emsdk dependency is not needed for this build. All variables used by the Windows and
+WebGPU presets are summarized in [environment_variables.md](environment_variables.md).
 
 ## Configure and build
 
@@ -81,6 +81,8 @@ Every 60 frames it logs `probe z ... moved ...`; an increasing `moved` value dem
 solver is advancing.
 
 Dawn's WebGPU library is linked statically, so there is no `webgpu_dawn.dll`. The build copies
-`dxcompiler.dll` and `dxil.dll` from `DXC_ROOT/bin/x64` into `build/webgpu/output/Debug/bin`
-automatically, and install rules include them in `bin`. `d3dcompiler_47.dll` loads directly from
-System32. No PATH modification or manual per-executable copy is needed.
+`dxcompiler.dll` and `dxil.dll` from the resolved DXC release into
+`build/webgpu/output/Debug/bin` — `build/_deps/dxc/<version>/release/bin/x64` after an automatic
+download, or `DXC_ROOT/bin/x64` for a manual one — and install rules include them in `bin`.
+`d3dcompiler_47.dll` loads directly from System32. No PATH modification or manual per-executable
+copy is needed.

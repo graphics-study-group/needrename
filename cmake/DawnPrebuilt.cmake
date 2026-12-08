@@ -1,4 +1,6 @@
 include_guard(GLOBAL)
+include("${CMAKE_CURRENT_LIST_DIR}/DawnPin.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/DawnDownload.cmake")
 
 # Resolve a native Dawn package. Explicit package directories and prefixes always
 # take precedence; only an unspecified prefix triggers the pinned download.
@@ -27,48 +29,17 @@ function(_dawn_find_package prefix)
     endif()
 endfunction()
 
-function(_dawn_fetch_prebuilt config url sha256 destination output_var)
+function(_dawn_fetch_prebuilt config destination output_var)
     if (EXISTS "${destination}/.dawn-complete")
         set(${output_var} "${destination}" PARENT_SCOPE)
         return()
     endif()
 
-    set(_download_dir "${CMAKE_SOURCE_DIR}/build/_deps/dawn/v20261105.214757/downloads")
+    engine_dawn_download_dir(_download_dir)
     set(_archive "${_download_dir}/Dawn-${config}.tar.gz")
-    set(_download "${_archive}.download")
-    file(MAKE_DIRECTORY "${_download_dir}")
+    engine_dawn_download("${config}" "${_archive}")
 
-    if (EXISTS "${_archive}")
-        file(SHA256 "${_archive}" _actual_sha256)
-        if (NOT _actual_sha256 STREQUAL sha256)
-            message(WARNING "Discarding the corrupt Dawn ${config} archive at ${_archive}")
-            file(REMOVE "${_archive}")
-        endif()
-    endif()
-    if (NOT EXISTS "${_archive}")
-        message(STATUS "Downloading Dawn ${config} (${url})")
-        file(REMOVE "${_download}")
-        file(DOWNLOAD "${url}" "${_download}"
-            HTTPHEADER "Accept: application/octet-stream"
-            EXPECTED_HASH "SHA256=${sha256}"
-            STATUS _download_status
-            SHOW_PROGRESS
-        )
-        list(GET _download_status 0 _download_result)
-        if (NOT _download_result EQUAL 0)
-            list(GET _download_status 1 _download_error)
-            file(REMOVE "${_download}")
-            message(FATAL_ERROR "Dawn ${config} download failed: ${_download_error}")
-        endif()
-        file(RENAME "${_download}" "${_archive}")
-    endif()
-
-    if (config STREQUAL "debug")
-        set(_config_title Debug)
-    else()
-        set(_config_title Release)
-    endif()
-    set(_archive_prefix "Dawn-dfc836b2dea35488fd0488302b27cd47f0ffcec1-windows-latest-${_config_title}")
+    engine_dawn_pin_archive_prefix("${config}" _archive_prefix)
     set(_extract_dir "${destination}.extracting")
     set(_extract_prefix "${_extract_dir}/${_archive_prefix}")
     file(REMOVE_RECURSE "${_extract_dir}" "${destination}")
@@ -80,7 +51,7 @@ function(_dawn_fetch_prebuilt config url sha256 destination output_var)
         file(REMOVE_RECURSE "${_extract_dir}")
         message(FATAL_ERROR "The Dawn ${config} archive does not contain the expected prefix layout.")
     endif()
-    file(WRITE "${_extract_prefix}/.dawn-complete" "v20261105.214757\n")
+    file(WRITE "${_extract_prefix}/.dawn-complete" "${ENGINE_DAWN_PIN_VERSION}\n")
     file(RENAME "${_extract_prefix}" "${destination}")
     file(REMOVE_RECURSE "${_extract_dir}")
     file(REMOVE "${_archive}")
@@ -130,23 +101,9 @@ else()
             "Automatic Dawn download currently supports only native Windows MSVC builds. "
             "Set DAWN_ROOT or Dawn_DIR to a matching Dawn package.")
     endif()
-    # Fixed GitHub asset IDs select the same revisioned archives as the release
-    # page; the API endpoint also supports reliable ranged downloads.
-    set(_dawn_download_root "${CMAKE_SOURCE_DIR}/build/_deps/dawn/v20261105.214757")
-    _dawn_fetch_prebuilt(
-        debug
-        "https://api.github.com/repos/google/dawn/releases/assets/716405237"
-        "273a560689041392cda5b2ad574b22758ef0862db312d100e7d070e3d005ba9d"
-        "${_dawn_download_root}/debug"
-        _dawn_debug_prefix
-    )
-    _dawn_fetch_prebuilt(
-        release
-        "https://api.github.com/repos/google/dawn/releases/assets/716405383"
-        "de26b4ec845662e1e2d2d6053e570f2442eb8b1cbcb0ac4ac35c6a44f366dec5"
-        "${_dawn_download_root}/release"
-        _dawn_release_prefix
-    )
+    set(_dawn_download_root "${CMAKE_SOURCE_DIR}/build/_deps/dawn/${ENGINE_DAWN_PIN_VERSION}")
+    _dawn_fetch_prebuilt(debug "${_dawn_download_root}/debug" _dawn_debug_prefix)
+    _dawn_fetch_prebuilt(release "${_dawn_download_root}/release" _dawn_release_prefix)
 endif()
 
 # Both packages in a dual-config layout come from the same revision. Loading the

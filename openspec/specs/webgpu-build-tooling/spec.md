@@ -44,9 +44,9 @@ A dual-config Dawn package SHALL use the normal per-configuration MSVC runtime. 
 - **THEN** it SHALL use the Debug MSVC runtime and link the Debug Dawn library
 - **AND** the Release-only `/U_DEBUG` compatibility traversal SHALL NOT run
 
-### Requirement: Desktop Dawn compiler components are staged deterministically
+### Requirement: Desktop DXC compiler components are staged deterministically
 
-On Windows, a desktop WebGPU build SHALL read exactly `dxcompiler.dll` and `dxil.dll` from `DXC_ROOT/bin/x64`, using the official DirectXShaderCompiler release layout. It SHALL NOT search SDK installations or `PATH` for these files. Every executable consuming `EngineDepWebgpu` SHALL have a transitive dependency that copies both files beside the executable for the active configuration, and installation SHALL place the same files in `bin`. The build SHALL NOT copy `d3dcompiler_47.dll`; Dawn instance creation SHALL add the Windows system directory to its runtime search paths so FXC loads from System32.
+On Windows, a desktop WebGPU build SHALL read exactly `dxcompiler.dll` and `dxil.dll` from `DXC_ROOT/bin/x64`, using the official DirectXShaderCompiler release layout. An explicit `DXC_ROOT` SHALL take precedence and SHALL be rejected when incomplete. With `DXC_ROOT` unset, the configure SHALL download the pinned, SHA-256-verified official release beneath `build/_deps/dxc`, unpack only its `bin/x64` runtime, and resolve `DXC_ROOT` to the completed prefix; a completed prefix SHALL be reused and an incomplete one SHALL never be accepted. The build SHALL NOT search SDK installations or `PATH` for these files. Every executable consuming `EngineDepWebgpu` SHALL have a transitive dependency that copies both files beside the executable for the active configuration, and installation SHALL place the same files in `bin`. The build SHALL NOT copy `d3dcompiler_47.dll`; Dawn instance creation SHALL add the Windows system directory to its runtime search paths so FXC loads from System32.
 
 #### Scenario: Runtime components are present
 
@@ -55,10 +55,17 @@ On Windows, a desktop WebGPU build SHALL read exactly `dxcompiler.dll` and `dxil
 - **AND** the copy SHALL use only `DXC_ROOT/bin/x64`
 - **AND** runtime initialization SHALL load FXC from the Windows system directory
 
-#### Scenario: Runtime components are missing
+#### Scenario: Configure desktop WebGPU without DXC installed
 
-- **WHEN** either DXC DLL is absent from the configured release
+- **WHEN** a Windows desktop WebGPU configure has no `DXC_ROOT` cache entry or environment variable
+- **THEN** configuration SHALL reuse the completed pinned release or download and verify it before compilation
+- **AND** only the release's `bin/x64` runtime SHALL be unpacked beneath `build/_deps/dxc`
+
+#### Scenario: An explicit DXC path is invalid
+
+- **WHEN** an explicitly configured `DXC_ROOT` is missing either DXC DLL
 - **THEN** configuration SHALL fail with a diagnostic naming the missing files and `DXC_ROOT`
+- **AND** it SHALL NOT silently substitute the pinned release
 
 ### Requirement: Tint is a WebGPU-only host dependency
 
@@ -118,7 +125,7 @@ Every Emscripten executable that preloads built-in assets or physics shader arti
 
 ### Requirement: Build documentation matches the supported dependency model
 
-The build instructions SHALL describe only Dawn-based desktop WebGPU, pinned automatic and optional manual Dawn/Tint provisioning, desktop compiler-component installation, self-contained native engine presets, and the browser `host-tools` prerequisite. Obsolete wgpu-native and full-MSVC-baker instructions SHALL be removed from maintained build documentation.
+The build instructions SHALL describe only Dawn-based desktop WebGPU, pinned automatic and optional manual Dawn/Tint/DXC provisioning, desktop compiler-component installation, self-contained native engine presets, and the browser `host-tools` prerequisite. Obsolete wgpu-native and full-MSVC-baker instructions SHALL be removed from maintained build documentation.
 
 #### Scenario: A developer follows the documented WebGPU setup
 
