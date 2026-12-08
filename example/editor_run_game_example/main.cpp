@@ -284,88 +284,91 @@ int RunExample(int argc, char **argv) {
                 return false;
             }
             ++frame_count;
-        cmc->GetTimeSystem()->NextFrame();
+            cmc->GetTimeSystem()->NextFrame();
 
-        asys->LoadAssetsInQueue();
+            asys->LoadAssetsInQueue();
 
-        SDL_Event event;
-        while (SDL_PollEvent(&event)) {
-            if (event.type == SDL_EVENT_QUIT) {
-                onQuit = true;
-                break;
-            }
+            SDL_Event event;
+            while (SDL_PollEvent(&event)) {
+                if (event.type == SDL_EVENT_QUIT) {
+                    onQuit = true;
+                    break;
+                }
 
-            if (event.type == SDL_EVENT_DROP_FILE) {
-                const char *dropped = event.drop.data;
-                if (dropped && project_widget) {
-                    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "File dropped: %s", event.drop.data);
-                    try {
-                        const std::filesystem::path source_path(dropped);
-                        const std::filesystem::path target_dir = project_widget->GetCurrentPath().GetSubPath();
-                        Importer::ImportExternalResource(source_path, target_dir);
-                        project_widget->RefreshCurrentDirectory();
-                        SDL_LogInfo(
-                            SDL_LOG_CATEGORY_APPLICATION,
-                            "Imported dropped file %s into %s",
-                            source_path.string().c_str(),
-                            target_dir.string().c_str()
-                        );
-                    } catch (const std::exception &e) {
-                        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Failed to import dropped file: %s", e.what());
+                if (event.type == SDL_EVENT_DROP_FILE) {
+                    const char *dropped = event.drop.data;
+                    if (dropped && project_widget) {
+                        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "File dropped: %s", event.drop.data);
+                        try {
+                            const std::filesystem::path source_path(dropped);
+                            const std::filesystem::path target_dir = project_widget->GetCurrentPath().GetSubPath();
+                            Importer::ImportExternalResource(source_path, target_dir);
+                            project_widget->RefreshCurrentDirectory();
+                            SDL_LogInfo(
+                                SDL_LOG_CATEGORY_APPLICATION,
+                                "Imported dropped file %s into %s",
+                                source_path.string().c_str(),
+                                target_dir.string().c_str()
+                            );
+                        } catch (const std::exception &e) {
+                            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Failed to import dropped file: %s", e.what());
+                        }
                     }
                 }
+
+                gui->ProcessEvent(&event);
+                if (game_widget->m_accept_input) cmc->GetInputSystem()->ProcessEvent(&event);
             }
 
-            gui->ProcessEvent(&event);
-            if (game_widget->m_accept_input) cmc->GetInputSystem()->ProcessEvent(&event);
-        }
+            if (game_widget->m_accept_input)
+                cmc->GetInputSystem()->Update(cmc->GetTimeSystem()->GetDeltaTimeInSeconds());
+            else cmc->GetInputSystem()->ResetAxes();
+            world->GetMainSceneRef().FlushCmdQueue();
 
-        if (game_widget->m_accept_input) cmc->GetInputSystem()->Update(cmc->GetTimeSystem()->GetDeltaTimeInSeconds());
-        else cmc->GetInputSystem()->ResetAxes();
-        world->GetMainSceneRef().FlushCmdQueue();
+            if (main_window.m_is_playing) {
+                world->GetMainSceneRef().AddTickEvent();
+                world->GetMainSceneRef().ProcessEvents();
+            }
+            world->GetMainSceneRef().FlushPhysics(*rsys);
 
-        if (main_window.m_is_playing) {
-            world->GetMainSceneRef().AddTickEvent();
-            world->GetMainSceneRef().ProcessEvents();
-        }
-        world->GetMainSceneRef().FlushPhysics(*rsys);
+            world->UpdateRendererData(*rsys);
+            // Size the render-owned model matrices buffer for this frame's rigid
+            // body slot count before StartFrame writes the frame's descriptor set,
+            // so the handle bound for the frame is final.
+            if (auto *phys_scene = world->GetMainSceneRef().GetPhysicsScene()) {
+                rsys->GetSceneDataManager().EnsureModelMatricesCapacity(
+                    phys_scene->GetGpuBuffers().rigid_body_slot_count
+                );
+            }
 
-        world->UpdateRendererData(*rsys);
-        // Size the render-owned model matrices buffer for this frame's rigid
-        // body slot count before StartFrame writes the frame's descriptor set,
-        // so the handle bound for the frame is final.
-        if (auto *phys_scene = world->GetMainSceneRef().GetPhysicsScene()) {
-            rsys->GetSceneDataManager().EnsureModelMatricesCapacity(phys_scene->GetGpuBuffers().rigid_body_slot_count);
-        }
+            gui->PrepareGUI();
+            main_window.Render();
 
-        gui->PrepareGUI();
-        main_window.Render();
+            if (rsys->StartFrame() == std::numeric_limits<uint32_t>::max()) {
+                // Swapchain out of date after the recreation retry: skip this
+                // frame (frame state untouched, next frame resumes cleanly).
+                return true;
+            }
 
-        if (rsys->StartFrame() == std::numeric_limits<uint32_t>::max()) {
-            // Swapchain out of date after the recreation retry: skip this
-            // frame (frame state untouched, next frame resumes cleanly).
-            return true;
-        }
+            auto cb = rsys->GetFrameManager().BeginMainCommandBuffer();
 
-        auto cb = rsys->GetFrameManager().BeginMainCommandBuffer();
+            if (main_window.m_is_playing) {
+                cmc->GetPhysicsSystem()->GPUStep(cb.GetEncoder());
+            }
+            // Model matrix production is NOT gated on the play state: the physics
+            // driven renderers read their transforms from this buffer in both
+            // states, so every rendered frame produces them, after the step and
+            // before the render graph's passes.
+            if (auto *phys_scene = world->GetMainSceneRef().GetPhysicsScene()) {
+                cmc->GetPhysicsSystem()->GPUCalcModelMatrices(
+                    *phys_scene, cb.GetEncoder(), rsys->GetSceneDataManager().GetModelMatricesBuffer()
+                );
+            }
+            rg->RecordAllPasses(cb.GetEncoder());
 
-        if (main_window.m_is_playing) {
-            cmc->GetPhysicsSystem()->GPUStep(cb.GetEncoder());
-        }
-        // Model matrix production is NOT gated on the play state: the physics
-        // driven renderers read their transforms from this buffer in both
-        // states, so every rendered frame produces them, after the step and
-        // before the render graph's passes.
-        if (auto *phys_scene = world->GetMainSceneRef().GetPhysicsScene()) {
-            cmc->GetPhysicsSystem()->GPUCalcModelMatrices(
-                *phys_scene, cb.GetEncoder(), rsys->GetSceneDataManager().GetModelMatricesBuffer()
+            rsys->CompleteFrame(
+                *rg->GetInternalTextureResource(final_color_id), Rhi::MemoryAccessTypeImageBits::ColorAttachmentWrite
             );
-        }
-        rg->RecordAllPasses(cb.GetEncoder());
-
-        rsys->CompleteFrame(
-            *rg->GetInternalTextureResource(final_color_id), Rhi::MemoryAccessTypeImageBits::ColorAttachmentWrite
-        );
             return true;
         },
         [&]() {

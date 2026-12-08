@@ -162,7 +162,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
     /// @brief Submit one finished command buffer and block until the device has run it.
     bool SubmitAndWait(
-        DeviceContext &context, FenceHandle fence, CommandBuffer &buffer,
+        DeviceContext &context,
+        FenceHandle fence,
+        CommandBuffer &buffer,
         const std::vector<BufferAllocation *> &readbacks = {}
     ) {
         Submission submission{};

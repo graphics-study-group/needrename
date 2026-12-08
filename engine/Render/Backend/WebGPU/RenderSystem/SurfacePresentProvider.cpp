@@ -841,10 +841,7 @@ fn fs_linear(input: VertexOutput) -> @location(0) vec4f {
 
         wgpuSurfaceConfigure(pimpl->surface, &configuration);
         SDL_LogInfo(
-            SDL_LOG_CATEGORY_RENDER,
-            "WebGPU surface: reconfigured to %ux%u",
-            pimpl->extent.width,
-            pimpl->extent.height
+            SDL_LOG_CATEGORY_RENDER, "WebGPU surface: reconfigured to %ux%u", pimpl->extent.width, pimpl->extent.height
         );
     }
 } // namespace Engine::RenderSystemState

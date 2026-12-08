@@ -406,9 +406,7 @@ namespace Engine::Rhi {
         // carries. The callback advances the ledger and, when the submission rides one,
         // runs `on_complete`.
         auto *bookkeeping = new CompletionBookkeeping{
-            .id = submission_id,
-            .ledger = &pimpl->last_completed_id,
-            .on_complete = submission.on_complete
+            .id = submission_id, .ledger = &pimpl->last_completed_id, .on_complete = submission.on_complete
         };
         WGPUQueueWorkDoneCallbackInfo info{};
         info.mode = WGPUCallbackMode_AllowProcessEvents;
@@ -416,9 +414,7 @@ namespace Engine::Rhi {
             auto *done = static_cast<CompletionBookkeeping *>(userdata1);
             if (status != WGPUQueueWorkDoneStatus_Success) {
                 SDL_LogError(
-                    SDL_LOG_CATEGORY_RENDER,
-                    "WebGPU: a submission completed with status %d.",
-                    static_cast<int>(status)
+                    SDL_LOG_CATEGORY_RENDER, "WebGPU: a submission completed with status %d.", static_cast<int>(status)
                 );
             }
             // The ledger keeps the highest completed identifier: an ordered queue

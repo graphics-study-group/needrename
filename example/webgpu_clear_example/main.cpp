@@ -463,19 +463,17 @@ int main(int, char **) {
 
     // The shared helper's desktop form: a plain `while` that keeps rendering until the
     // frame limit or the window's close request ends the run.
-    ExampleSupport::RunExampleLoop(
-        []() {
-            SDL_Event event;
-            while (SDL_PollEvent(&event)) {
-                if (event.type == SDL_EVENT_QUIT) {
-                    state.frames = FRAME_LIMIT;
-                }
+    ExampleSupport::RunExampleLoop([]() {
+        SDL_Event event;
+        while (SDL_PollEvent(&event)) {
+            if (event.type == SDL_EVENT_QUIT) {
+                state.frames = FRAME_LIMIT;
             }
-            RenderFrame(state);
-            SDL_Delay(16);
-            return state.frames < FRAME_LIMIT;
         }
-    );
+        RenderFrame(state);
+        SDL_Delay(16);
+        return state.frames < FRAME_LIMIT;
+    });
 #endif
 
     return 0;

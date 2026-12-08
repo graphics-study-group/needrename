@@ -43,9 +43,8 @@ namespace ExampleSupport {
 #if defined(__EMSCRIPTEN__)
         // The registration carries the callbacks in one heap struct: a main-loop argument is
         // a single pointer, and the loop outlives the call that installs it.
-        auto *callbacks = new std::pair<std::function<bool()>, std::function<void()>>(
-            std::move(frame), std::move(finish)
-        );
+        auto *callbacks =
+            new std::pair<std::function<bool()>, std::function<void()>>(std::move(frame), std::move(finish));
         emscripten_set_main_loop_arg(
             [](void *data) {
                 auto *callbacks = static_cast<std::pair<std::function<bool()>, std::function<void()>> *>(data);
