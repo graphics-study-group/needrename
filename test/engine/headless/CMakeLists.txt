@@ -70,3 +70,6 @@ anro_add_test(script_runtime_test LINK "Engine" FOLDER tests/engine/headless)
 anro_add_test(script_asset_test LINK "Engine" FOLDER tests/engine/headless)
 # Reports per-frame script drive cost and proxy-crossing cost; asserts nothing.
 anro_add_test(script_benchmark_test LINK "Engine" FOLDER tests/engine/headless)
+# The VM call boundary: a script catching its own error, and an escaping error
+# being contained per instance (the host-side half of the browser smoke).
+anro_add_test(script_pcall_test LINK "Engine" FOLDER tests/engine/headless)

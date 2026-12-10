@@ -5,6 +5,7 @@
 #include <AnnoRefl/Type.h>
 #include <AnnoRefl/reflection.h>
 #include <AnnoRefl/serialization.h>
+#include <Script/ScriptRuntime.h>
 
 #include <cmath>
 #include <cstdio>
@@ -35,9 +36,15 @@ namespace {
     }
 } // namespace
 
-// Implemented by the engine's core module and exported to consumers; registers
-// the engine's own reflected types before the consumer's registrar runs.
+// Implemented by the engine modules and exported to consumers; registering them in
+// dependency order makes every engine type known before a consumer's registrar (or
+// the script runtime) runs.
 extern "C" void RegisterCoreTypes();
+extern "C" void RegisterRhiTypes();
+extern "C" void RegisterAssetCoreTypes();
+extern "C" void RegisterPhysicsTypes();
+extern "C" void RegisterRenderTypes();
+extern "C" void RegisterFrameworkTypes();
 
 int main() {
 #if defined(_MSC_VER) && defined(_DEBUG)
@@ -50,6 +57,11 @@ int main() {
 
     AnnoRefl::Initialize();
     RegisterCoreTypes();
+    RegisterRhiTypes();
+    RegisterAssetCoreTypes();
+    RegisterPhysicsTypes();
+    RegisterRenderTypes();
+    RegisterFrameworkTypes();
     RegisterAllTypes();
 
     // The shipped type lists must have taught the generator about the engine
@@ -79,7 +91,19 @@ int main() {
         loaded.GetPosition().z,
         ok ? "PASSED" : "FAILED"
     );
-    return ok ? 0 : 1;
+
+    // The SDK exports the script module too: booting its runtime registers the
+    // script types a consumer would put in a scene, and tearing it down again is
+    // all the VM needs in a program that never loads one.
+    Engine::ScriptRuntime::Initialize();
+    const bool script_types =
+        AnnoRefl::GetType("Engine::ScriptComponent") != nullptr && AnnoRefl::GetType("Engine::ScriptAsset") != nullptr;
+    Engine::ScriptRuntime::Shutdown();
+    std::printf(
+        "script module      : Engine::ScriptComponent/ScriptAsset %s\n", script_types ? "registered" : "MISSING"
+    );
+
+    return (ok && script_types) ? 0 : 1;
 }
 
 #include "__generated__/external_component.h.inc"

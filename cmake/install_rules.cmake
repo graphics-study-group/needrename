@@ -285,6 +285,39 @@ install(
     PATTERN "*.pyc" EXCLUDE
 )
 
+# --- SDK Luau definitions -------------------------------------------------
+# The declaration files scripts are checked against: the hand-written half of the
+# runtime's surface (the base class and the facade) and the generated half (each
+# module's reflected types). A language server or `luau-analyze` reads the whole
+# directory; a project's own declarations come from its own reflection pass.
+set(ENGINE_LUAU_DEFINITIONS_DIR "share/needrename/luau-definitions")
+install(
+    DIRECTORY "${ENGINE_SOURCE_DIR}/Script/luau/"
+    DESTINATION "${ENGINE_LUAU_DEFINITIONS_DIR}"
+    COMPONENT sdk
+    FILES_MATCHING
+    PATTERN "*.d.luau"
+)
+foreach(definition_module IN ITEMS
+        "${ENGINE_SOURCE_DIR}/Core/__generated__/meta_core"
+        "${ENGINE_SOURCE_DIR}/Rhi/__generated__/meta_rhi"
+        "${ENGINE_SOURCE_DIR}/Asset/__generated__/meta_asset_core"
+        "${ENGINE_SOURCE_DIR}/Physics/__generated__/meta_physics"
+        "${ENGINE_SOURCE_DIR}/Render/__generated__/meta_render"
+        "${ENGINE_SOURCE_DIR}/Framework/__generated__/meta_framework"
+        "${ENGINE_SOURCE_DIR}/Script/__generated__/meta_script"
+        "${ENGINE_EDITOR_DIR}/__generated__/meta_editor")
+    if (EXISTS "${definition_module}")
+        install(
+            DIRECTORY "${definition_module}/"
+            DESTINATION "${ENGINE_LUAU_DEFINITIONS_DIR}"
+            COMPONENT sdk
+            FILES_MATCHING
+            PATTERN "*.d.luau"
+        )
+    endif()
+endforeach()
+
 foreach(module_cache IN ITEMS
         "${ENGINE_SOURCE_DIR}/Core/__generated__/meta_core"
         "${ENGINE_SOURCE_DIR}/Rhi/__generated__/meta_rhi"

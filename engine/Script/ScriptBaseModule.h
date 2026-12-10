@@ -36,18 +36,6 @@ end
 return ScriptBehaviour
 )LUAU";
 
-    /**
-     * The facade's own declarations, for tools (`luau-analyze`) that check a script
-     * without a registry: the same surface the VM registers at runtime.
-     */
-    constexpr const char *ENGINE_FACADE_DEFINITIONS = R"LUAU(
-declare extern type Engine_Facade with
-    function Log(self, message: string)
-    function GetComponent(self, gameObject: Engine_GameObject, className: string): Engine_Component?
-end
-
-declare Engine: Engine_Facade
-)LUAU";
 } // namespace Engine::detail
 
 #endif // SCRIPT_SCRIPTBASEMODULE_INCLUDED

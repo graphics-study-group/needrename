@@ -93,7 +93,7 @@ int main() {
     AssetManager &asset_manager = *main_class->GetAssetManager();
     ScriptAsset *counter_asset = MakeScript(asset_manager, "counter", "Counter", EMPTY_UPDATE_SOURCE);
 
-    std::printf("# Script drive cost (headless, Debug build)\n");
+    std::printf("# Script drive cost (headless)\n");
     std::printf("# components, frames, total_ms, us_per_component_frame\n");
     for (const int component_count : COMPONENT_COUNTS) {
         std::vector<ScriptComponent *> components{};
