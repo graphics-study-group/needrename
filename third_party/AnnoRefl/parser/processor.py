@@ -4,6 +4,7 @@ import shlex
 import clang.cindex as CX
 from pathlib import Path
 from mako.template import Template
+from declarations import DeclarationModule
 from reflection.Type import Type, Enum, Method, Field
 
 
@@ -152,6 +153,10 @@ class ReflectionParser:
         self.enums[current_type.full_name] = current_type
         assert node.location.file is not None
         path = str(Path(node.location.file.name).resolve())
+        # Recorded alongside classes so a child module can tell that this name is a
+        # reflected type its parent declares (and reference it instead of treating it
+        # as an unknown type).
+        self.type_file_map[current_type.full_name] = path
         if path not in self.file_enum_map:
             self.file_enum_map[path] = []
         self.file_enum_map[path].append(current_type)
@@ -187,6 +192,8 @@ class ReflectionParser:
             template_init = Template(f.read())
         with open(os.path.join(generated_temp_dir, "reflection_init.inc"), "w") as f:
             f.write(template_init.render(parser=self))
+
+        self.generate_declarations(config)
         
         with open("template/registrar_impl.ipp.template", "r") as f:
             template_impl = Template(f.read())
@@ -223,6 +230,38 @@ class ReflectionParser:
                         serialization=config["generated_code_dir"] + "/" + file["output_impl_file"]["serialization"] if has_serialization else None,
                     )
                 )
+
+    def generate_declarations(self, config):
+        """Emit the module's Luau declarations next to its registration code.
+
+        The file is written into the staging directory like every other generated
+        file, so the copy-if-changed step in parser_main.py applies to it too.
+        """
+        declarations = DeclarationModule(self)
+
+        for cpp_name in sorted(declarations.unmapped_types):
+            sites = ", ".join(sorted(declarations.unmapped_types[cpp_name]))
+            print(
+                "[parser] Warning: reflected type '%s' has no Luau declaration mapping; "
+                "it is declared as '%s' (used by %s)"
+                % (cpp_name, "any", sites)
+            )
+
+        with open("template/type_declarations.d.luau.template", "r") as f:
+            template_declarations = Template(f.read())
+
+        declaration_file = config["declaration_file"]
+        declaration_output_path = os.path.join(config["generated_temp_dir"], declaration_file)
+        dir_name = os.path.dirname(declaration_output_path)
+        if dir_name:
+            os.makedirs(dir_name, exist_ok=True)
+        with open(declaration_output_path, "w") as out:
+            out.write(
+                template_declarations.render(
+                    declarations=declarations,
+                    module_name=config["target_name"],
+                )
+            )
 
 
 def clang_parse(file, config, verbose):
