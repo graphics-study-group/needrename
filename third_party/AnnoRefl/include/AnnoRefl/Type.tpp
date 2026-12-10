@@ -8,10 +8,11 @@
 
 namespace AnnoRefl {
     template <typename... Args>
-    void Type::AddConstructor(const WrapperMemberFunc &func) {
+    void Type::AddConstructor(const WrapperMemberFunc &func, std::vector<std::shared_ptr<const Type>> parameter_types) {
         std::string mangled_name = k_constructor_name + GetMangledName<Args...>();
-        m_methods[mangled_name] =
-            std::shared_ptr<const Method>(new Method(mangled_name, func, shared_from_this(), false, true));
+        m_methods[mangled_name] = std::shared_ptr<const Method>(new Method(
+            k_constructor_name, mangled_name, func, shared_from_this(), std::move(parameter_types), false, true
+        ));
     }
 
     template <typename... Args>
@@ -19,12 +20,14 @@ namespace AnnoRefl {
         const std::string &name,
         const WrapperMemberFunc &func,
         std::shared_ptr<const Type> return_type,
+        std::vector<std::shared_ptr<const Type>> parameter_types,
         bool is_const,
         bool return_value_needs_free
     ) {
         std::string mangled_name = name + GetMangledName<Args...>();
-        m_methods[mangled_name] =
-            std::shared_ptr<const Method>(new Method(mangled_name, func, return_type, is_const, return_value_needs_free));
+        m_methods[mangled_name] = std::shared_ptr<const Method>(new Method(
+            name, mangled_name, func, return_type, std::move(parameter_types), is_const, return_value_needs_free
+        ));
     }
 
     template <typename... Args>

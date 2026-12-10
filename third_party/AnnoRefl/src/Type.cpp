@@ -1,4 +1,5 @@
 #include "Type.h"
+#include <algorithm>
 #include <cassert>
 #include <cstdarg>
 
@@ -10,9 +11,7 @@ namespace AnnoRefl {
         m_deleter(deleter), m_name(name), m_size(size), m_reflectable(reflectable) {
     }
 
-    std::shared_ptr<const Method> Type::GetMethodFromMangledName(
-        const std::string &name, bool is_constructor
-    ) const {
+    std::shared_ptr<const Method> Type::GetMethodFromMangledName(const std::string &name, bool is_constructor) const {
         if (m_methods.find(name) != m_methods.end()) return m_methods.at(name);
         if (!is_constructor) {
             for (auto &base_type : m_base_type) {
@@ -62,9 +61,9 @@ namespace AnnoRefl {
     }
 
     void Type::AddMethod(std::shared_ptr<const Method> method) {
-        if (m_methods.find(method->m_name) != m_methods.end())
-            throw std::runtime_error("Method " + method->m_name + " already exists");
-        m_methods[method->m_name] = method;
+        if (m_methods.find(method->GetMangledName()) != m_methods.end())
+            throw std::runtime_error("Method " + method->GetName() + " already exists");
+        m_methods[method->GetMangledName()] = method;
     }
 
     void Type::AddBaseType(std::shared_ptr<const Type> base_type) {
@@ -111,6 +110,40 @@ namespace AnnoRefl {
             if (field) return field;
         }
         return nullptr;
+    }
+
+    void Type::CollectMethods(MethodOverloads &methods, std::unordered_set<std::string> &seen) const {
+        for (const auto &[mangled_name, method] : m_methods) {
+            // Constructors are registered as methods but are not part of a type's
+            // method surface: dynamic construction has CreateInstance.
+            if (mangled_name.rfind(k_constructor_name, 0) == 0) continue;
+            // A diamond-shaped hierarchy reaches one base method twice; the first
+            // visit wins, which is the most derived declaration of that signature.
+            if (!seen.insert(mangled_name).second) continue;
+            methods[method->GetName()].push_back(method);
+        }
+        for (const auto &base_type : m_base_type) {
+            base_type->CollectMethods(methods, seen);
+        }
+    }
+
+    Type::MethodOverloads Type::GetMethods() const {
+        MethodOverloads methods{};
+        std::unordered_set<std::string> seen{};
+        this->CollectMethods(methods, seen);
+        for (auto &[name, overloads] : methods) {
+            std::sort(
+                overloads.begin(),
+                overloads.end(),
+                [](const std::shared_ptr<const Method> &lhs, const std::shared_ptr<const Method> &rhs) {
+                    if (lhs->GetParameterTypes().size() != rhs->GetParameterTypes().size()) {
+                        return lhs->GetParameterTypes().size() < rhs->GetParameterTypes().size();
+                    }
+                    return lhs->GetMangledName() < rhs->GetMangledName();
+                }
+            );
+        }
+        return methods;
     }
 
     std::unordered_map<std::string, std::shared_ptr<const Field>> Type::GetAllFields() const {
@@ -177,9 +210,7 @@ namespace AnnoRefl {
         const std::vector<uint64_t> &enum_values,
         WrapperEnumToString to_string,
         WrapperEnumFromString from_string
-    ) :
-        Type(name, size, reflectable), m_enum_values(enum_values), m_to_string(to_string),
-        m_from_string(from_string) {
+    ) : Type(name, size, reflectable), m_enum_values(enum_values), m_to_string(to_string), m_from_string(from_string) {
         m_kind = TypeKind::Enum;
     }
 
