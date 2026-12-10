@@ -1098,8 +1098,10 @@ namespace AppPhysics {
         }
 
         // Build the default render graph once. The builder must outlive the graph:
-        // its pass lambdas capture references into it. (Skipped headless.)
-        if (impl.mode != AppMode::PhysicsOnly) {
+        // its pass lambdas capture references into it. (Skipped headless.) A level
+        // that named a pipeline script already installed its own graph, and that one
+        // is kept: the default builder is the fallback, not the authority.
+        if (impl.mode != AppMode::PhysicsOnly && !impl.main_class->HasRenderGraph()) {
             impl.rg_builder = std::make_unique<ComplexRenderGraphBuilder>(*impl.renderer);
             RGTextureHandle final_color_id{0};
             // Solid background clear color (linear rgb); replaces the skybox.

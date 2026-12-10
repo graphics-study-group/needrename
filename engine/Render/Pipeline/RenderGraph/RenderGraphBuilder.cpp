@@ -776,6 +776,15 @@ namespace Engine {
         }
 
         RenderGraph2ExtraInfo e{};
+        // The declarations survive compilation: an equivalence check compares two
+        // builds of the same pipeline by them.
+        for (const auto &pass : pimpl->passes) {
+            RenderGraphPassSummary summary{};
+            summary.name = pass.name;
+            summary.image_accesses.assign(pass.image_access.begin(), pass.image_access.end());
+            summary.buffer_accesses.assign(pass.buffer_access.begin(), pass.buffer_access.end());
+            e.pass_summaries.push_back(std::move(summary));
+        }
         e.buffer_mapping = std::move(pimpl->rs.buffer_mapping);
         e.texture_mapping = std::move(pimpl->rs.texture_mapping);
         e.transient_texture_storage = pimpl->rs.MaterializeRenderTargetTextures(system);

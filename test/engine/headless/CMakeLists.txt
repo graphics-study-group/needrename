@@ -73,3 +73,32 @@ anro_add_test(script_benchmark_test LINK "Engine" FOLDER tests/engine/headless)
 # The VM call boundary: a script catching its own error, and an escaping error
 # being contained per instance (the host-side half of the browser smoke).
 anro_add_test(script_pcall_test LINK "Engine" FOLDER tests/engine/headless)
+# A pipeline script builds a frame graph; a C++ twin builds the same one. The test
+# also covers atomic installation and pass-error containment.
+anro_add_test(script_pipeline_test LINK "Engine" FOLDER tests/engine/headless)
+# The pilot: the shipped pipeline script against the C++ default builder, compared
+# structurally. Vulkan-only because it builds the render stack's default graph.
+if (ENGINE_RHI_BACKEND_VULKAN)
+    anro_add_test(script_pipeline_pilot_test LINK "Engine" FOLDER tests/engine/headless)
+endif()
+# The shipped pipeline scripts are type-checked against the engine and facade
+# declarations on every native test run, so a script that stops matching the
+# registry (or the facade) fails the suite instead of the frame loop.
+if (NOT EMSCRIPTEN AND TARGET luau_analyze)
+    add_test(
+        NAME luau_analyze_pipeline_scripts
+        COMMAND $<TARGET_FILE:luau_analyze> --mode=strict
+            "${ENGINE_SOURCE_DIR}/Core/__generated__/meta_core/meta_core.d.luau"
+            "${ENGINE_SOURCE_DIR}/Rhi/__generated__/meta_rhi/meta_rhi.d.luau"
+            "${ENGINE_SOURCE_DIR}/Asset/__generated__/meta_asset_core/meta_asset_core.d.luau"
+            "${ENGINE_SOURCE_DIR}/Physics/__generated__/meta_physics/meta_physics.d.luau"
+            "${ENGINE_SOURCE_DIR}/Render/__generated__/meta_render/meta_render.d.luau"
+            "${ENGINE_SOURCE_DIR}/Framework/__generated__/meta_framework/meta_framework.d.luau"
+            "${ENGINE_SOURCE_DIR}/Script/__generated__/meta_script/meta_script.d.luau"
+            "${ENGINE_SOURCE_DIR}/Script/luau/ScriptBehaviour.d.luau"
+            "${ENGINE_SOURCE_DIR}/Script/luau/Engine.d.luau"
+            "${ENGINE_SOURCE_DIR}/Script/luau/RenderPipeline.d.luau"
+            "${CMAKE_SOURCE_DIR}/builtin_assets/pipeline/default_pipeline.luau"
+    )
+    set_tests_properties(luau_analyze_pipeline_scripts PROPERTIES FOLDER tests/engine/headless)
+endif()

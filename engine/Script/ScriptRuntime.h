@@ -110,6 +110,19 @@ namespace Engine {
         bool ReadPropertyDeclarations(ScriptAsset &asset, std::vector<ScriptPropertyDeclaration> &out);
 
         /**
+         * @brief Push an asset's class table onto the VM stack.
+         *
+         * Compiles and executes the asset once per VM, the same way component
+         * instantiation does. Exposed for host code that drives a script outside a
+         * component (the pipeline-script kind), which needs the class table to call
+         * one of its functions.
+         *
+         * @return False with nothing pushed when the source does not compile or does
+         *         not return a table.
+         */
+        bool PushAssetClass(ScriptAsset &asset);
+
+        /**
          * @brief Invoke a method on every live instance of a script class.
          *
          * Instances are found by scanning the main scene's components (the

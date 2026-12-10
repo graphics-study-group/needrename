@@ -63,6 +63,19 @@ namespace Engine {
     };
 
     /**
+     * @brief The structure of one pass, as the builder declared it.
+     *
+     * Names and declared accesses are what an equivalence check compares between two
+     * graphs that should be the same pipeline: they are the builder's decisions, not
+     * the compiler's reordering.
+     */
+    struct RENDER_API RenderGraphPassSummary {
+        std::string name{};
+        std::vector<std::pair<RGTextureHandle, Rhi::MemoryAccessTypeImageBits>> image_accesses{};
+        std::vector<std::pair<RGBufferHandle, Rhi::MemoryAccessTypeBuffer>> buffer_accesses{};
+    };
+
+    /**
      * @brief Extra info used for constructing a render graph.
      */
     struct RENDER_API RenderGraph2ExtraInfo {
@@ -90,6 +103,9 @@ namespace Engine {
         std::unordered_map<RGTextureHandle, RenderTargetTextureVariant> texture_mapping;
 
         std::unordered_map<RGBufferHandle, const Rhi::DeviceBuffer *> buffer_mapping;
+
+        /// @brief The passes as declared, in declaration order.
+        std::vector<RenderGraphPassSummary> pass_summaries{};
 
         RenderGraph2ExtraInfo() = default;
         RenderGraph2ExtraInfo(const RenderGraph2ExtraInfo &) = delete;

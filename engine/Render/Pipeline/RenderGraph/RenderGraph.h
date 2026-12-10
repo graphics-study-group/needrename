@@ -14,6 +14,7 @@ namespace Engine {
     }
 
     class RenderGraphCompiledPass;
+    struct RenderGraphPassSummary;
     class RenderGraph2ExtraInfo;
     struct PipelineRuntimeInfoPerRendering;
 
@@ -137,6 +138,16 @@ namespace Engine {
          */
         [[nodiscard]]
         uint32_t GetNumPasses() const noexcept;
+
+        /**
+         * @brief The passes as the builder declared them, in declaration order.
+         *
+         * Compilation reorders and merges passes; this is the authored structure,
+         * which is what two graphs of the same pipeline have in common. A test that
+         * asserts a script-built graph matches the C++ builder's compares these.
+         */
+        [[nodiscard]]
+        const std::vector<RenderGraphPassSummary> &GetPassSummaries() const noexcept;
 
         /**
          * @brief Record all passes of this render graph onto the main command

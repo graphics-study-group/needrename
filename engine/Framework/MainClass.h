@@ -1,12 +1,14 @@
 #ifndef FRAMEWORK_MAINCLASS_INCLUDED
 #define FRAMEWORK_MAINCLASS_INCLUDED
 
+#include "Asset/AssetRef.h"
 #include "Core/Functional/OptionHandler.h"
 #include "Framework/framework_export.h"
 #include "Rhi/Device/DeviceContext.h"
 
 #include <SDL3/SDL.h>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -76,6 +78,33 @@ namespace Engine {
         std::shared_ptr<ShaderCompiler> GetShaderCompiler() const;
 
         void SetRenderGraph(std::unique_ptr<RenderGraph> render_graph, RGTextureHandle final_color_attachment_id);
+
+        /// @brief Whether a render graph has been installed (by a host or by a level).
+        [[nodiscard]]
+        bool HasRenderGraph() const noexcept;
+
+        /**
+         * @brief A factory that builds a pipeline-script asset's frame graph.
+         *
+         * The script module registers one at bootstrap; the framework never links it.
+         * Returning nullptr means the build failed and the installed graph must stay.
+         */
+        using PipelineScriptFactory = std::function<std::unique_ptr<RenderGraph>(
+            RenderSystem &system, AssetRef pipeline_script, RGTextureHandle &present_handle
+        )>;
+
+        /// @brief Install the factory pipeline scripts are built with.
+        static void SetPipelineScriptFactory(PipelineScriptFactory factory);
+
+        /**
+         * @brief Build and install a pipeline script's graph, atomically.
+         *
+         * A failed build leaves the installed graph untouched and is reported at
+         * critical level.
+         *
+         * @return True when a new graph is installed.
+         */
+        bool InstallPipelineScript(AssetRef pipeline_script);
 
         /// @brief Parts of the frame a diagnostic run may leave out.
         enum class DiagnosticSkip : uint32_t {

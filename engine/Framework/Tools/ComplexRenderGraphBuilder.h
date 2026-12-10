@@ -17,8 +17,16 @@ namespace Engine {
     class GUISystem;
 
     /**
-     * @brief A render graph that integrates all current rendering features (Shadow, PBR, Blinn-Phong, etc.)
-     * TODO: Need better way to manage the render graph.
+     * @brief The engine's hardcoded default frame pipeline.
+     *
+     * @deprecated This builder is on its way out. The default pipeline now exists as
+     * a shipped pipeline script (`builtin_assets/pipeline/default_pipeline.luau`)
+     * that builds the same graph through the scripting facade, and a level selects it
+     * with `LevelAsset::m_pipeline_script`. What remains here is the fallback while
+     * that pilot soaks: a level without a pipeline script keeps using this builder,
+     * and the editor's own graph is C++ for now. Removal, together with the editor
+     * pipeline migration, is a follow-up change — see
+     * `docs/render_pipeline_scripts.md` for the migration path.
      */
     class FRAMEWORK_API ComplexRenderGraphBuilder {
     public:

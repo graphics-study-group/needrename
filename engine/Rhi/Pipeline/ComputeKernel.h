@@ -12,6 +12,7 @@
 #include <initializer_list>
 #include <limits>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -91,6 +92,8 @@ namespace Engine::Rhi {
      * @brief The name-to-resource dictionary a dispatch is invoked with.
      */
     using ComputeResourceDictionary = std::initializer_list<std::pair<std::string_view, ComputeKernelResource>>;
+    /// @brief A caller-built dictionary, for dispatches whose bindings are decided at run time.
+    using ComputeResourceList = std::span<const std::pair<std::string_view, ComputeKernelResource>>;
 
     /**
      * @brief A compute shader's pipeline, invoked like a function.
@@ -143,6 +146,29 @@ namespace Engine::Rhi {
             uint32_t group_count_x,
             uint32_t group_count_y,
             uint32_t group_count_z
+        ) const {
+            this->Dispatch(
+                encoder,
+                ComputeResourceList{resources.begin(), resources.size()},
+                group_count_x,
+                group_count_y,
+                group_count_z
+            );
+        }
+
+        /**
+         * @brief Dispatch this kernel with a dictionary built at run time.
+         *
+         * The same dispatch as the initializer-list form; a caller whose bindings
+         * come from data (a script's resource table, a deserialized pass) builds the
+         * list itself instead of naming it in source.
+         */
+        void Dispatch(
+            CommandEncoder &encoder,
+            ComputeResourceList resources,
+            uint32_t group_count_x,
+            uint32_t group_count_y,
+            uint32_t group_count_z
         ) const;
 
         /**
@@ -188,7 +214,7 @@ namespace Engine::Rhi {
         /// @brief The dispatcher both public overloads funnel into.
         void DispatchAndRecord(
             CommandEncoder &encoder,
-            ComputeResourceDictionary resources,
+            ComputeResourceList resources,
             uint32_t group_count_x,
             uint32_t group_count_y,
             uint32_t group_count_z,

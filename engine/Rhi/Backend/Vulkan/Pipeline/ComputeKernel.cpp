@@ -214,20 +214,19 @@ namespace Engine::Rhi {
 
     void ComputeKernel::Dispatch(
         CommandEncoder &encoder,
-        ComputeResourceDictionary resources,
+        ComputeResourceList resources,
         uint32_t group_count_x,
         uint32_t group_count_y,
         uint32_t group_count_z
     ) const {
-        assert(
-            pimpl->push_constant_size == 0 && "This kernel declares a push-constant block; dispatch it with a value."
-        );
+        if (pimpl->push_constant_size != 0) {
+            throw std::logic_error("This kernel declares a parameter block; dispatch it with a value.");
+        }
         DispatchAndRecord(encoder, resources, group_count_x, group_count_y, group_count_z, nullptr, 0);
     }
-
     void ComputeKernel::DispatchAndRecord(
         CommandEncoder &encoder,
-        ComputeResourceDictionary resources,
+        ComputeResourceList resources,
         uint32_t group_count_x,
         uint32_t group_count_y,
         uint32_t group_count_z,

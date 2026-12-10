@@ -232,6 +232,10 @@ namespace Engine {
         RecordAllPasses(encoder);
     }
 
+    const std::vector<RenderGraphPassSummary> &RenderGraph::GetPassSummaries() const noexcept {
+        return pimpl->extra_info.pass_summaries;
+    }
+
     uint32_t RenderGraph::GetNumPasses() const noexcept {
         return static_cast<uint32_t>(pimpl->passes.size());
     }

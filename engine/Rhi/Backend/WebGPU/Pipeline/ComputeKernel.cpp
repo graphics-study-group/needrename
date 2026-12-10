@@ -213,7 +213,7 @@ namespace Engine::Rhi {
 
     void ComputeKernel::Dispatch(
         CommandEncoder &encoder,
-        ComputeResourceDictionary resources,
+        ComputeResourceList resources,
         uint32_t group_count_x,
         uint32_t group_count_y,
         uint32_t group_count_z
@@ -223,10 +223,9 @@ namespace Engine::Rhi {
         }
         DispatchAndRecord(encoder, resources, group_count_x, group_count_y, group_count_z, nullptr, 0);
     }
-
     void ComputeKernel::DispatchAndRecord(
         CommandEncoder &encoder,
-        ComputeResourceDictionary resources,
+        ComputeResourceList resources,
         uint32_t group_count_x,
         uint32_t group_count_y,
         uint32_t group_count_z,

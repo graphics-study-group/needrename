@@ -3,6 +3,7 @@
 #include "Asset/ScriptAsset.h"
 #include "Component/ScriptComponent.h"
 #include "Import/ScriptImporter.h"
+#include "Render/RenderGraphFacade.h"
 #include "ScriptBaseModule.h"
 #include "ScriptBridge.h"
 
@@ -16,6 +17,9 @@
 #include <Framework/Object/GameObject.h>
 #include <Framework/World/Scene.h>
 #include <Framework/World/WorldSystem.h>
+#include <Render/FullRenderSystem.h>
+#include <Render/Pipeline/RenderGraph/RenderGraph.h>
+#include <Render/UserInterface/GUISystem.h>
 
 #include <SDL3/SDL.h>
 
@@ -431,6 +435,25 @@ namespace Engine {
         // A script asset is a project asset, and the importer is in the framework:
         // the module claims its extension at bootstrap instead.
         ScriptImporter::Register();
+        // The framework's level loader asks this factory for a pipeline script's
+        // graph; the framework cannot link the module that builds it.
+        MainClass::SetPipelineScriptFactory(
+            [](RenderSystem &system, AssetRef pipeline_script, RGTextureHandle &present_handle) -> std::unique_ptr<RenderGraph> {
+                auto *asset = pipeline_script.as<ScriptAsset>();
+                if (asset == nullptr) {
+                    return nullptr;
+                }
+                auto gui = MainClass::GetInstance()->GetGUISystem();
+                std::string error{};
+                std::unique_ptr<RenderGraph> graph = RenderPipelineScript::BuildFromAsset(
+                    system, *asset, gui.get(), present_handle, error
+                );
+                if (graph == nullptr) {
+                    SDL_LogCritical(SDL_LOG_CATEGORY_RENDER, "[script] pipeline build failed: %s", error.c_str());
+                }
+                return graph;
+            }
+        );
         g_runtime = new ScriptRuntime();
     }
 
@@ -631,6 +654,10 @@ namespace Engine {
 
         lua_settop(L, base);
         return true;
+    }
+
+    bool ScriptRuntime::PushAssetClass(ScriptAsset &asset) {
+        return pimpl->PushAssetModule(asset);
     }
 
     ScriptInstanceHandle ScriptRuntime::Instantiate(ScriptAsset &asset, ScriptComponent &component) {

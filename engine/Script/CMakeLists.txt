@@ -14,8 +14,15 @@ target_link_libraries(EngineScript
     # ScriptComponent is a Component and its header includes Component.h, so a
     # consumer of this module needs the framework's headers too.
     EngineFramework
+    # The pipeline-script kind builds RenderGraph objects and wraps the command table;
+    # the GUI overlay pass reaches GUISystem, whose header includes imgui.
+    EngineRender
+    EngineDepImgui
     PRIVATE
     EngineCore
+    # The command table reaches the Rhi seam directly (encoders, compute kernels).
+    EngineRhi
+    EngineDepRhiBackend
     EngineAssetCore
     EngineDepJson
     # The VM and compiler are implementation details: no public header names a

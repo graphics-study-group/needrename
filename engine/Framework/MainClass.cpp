@@ -244,6 +244,43 @@ namespace Engine {
         this->m_final_color_attachment_id = final_color_attachment_id;
     }
 
+    bool MainClass::HasRenderGraph() const noexcept {
+        return this->render_graph != nullptr;
+    }
+
+    namespace {
+        /// @brief The pipeline-script factory, registered by the script module.
+        MainClass::PipelineScriptFactory &PipelineFactory() {
+            static MainClass::PipelineScriptFactory factory{};
+            return factory;
+        }
+    } // namespace
+
+    void MainClass::SetPipelineScriptFactory(PipelineScriptFactory factory) {
+        PipelineFactory() = std::move(factory);
+    }
+
+    bool MainClass::InstallPipelineScript(AssetRef pipeline_script) {
+        auto &factory = PipelineFactory();
+        if (!factory) {
+            SDL_LogCritical(SDL_LOG_CATEGORY_RENDER, "No pipeline-script factory is registered.");
+            return false;
+        }
+
+        RGTextureHandle present_handle{};
+        std::unique_ptr<RenderGraph> graph = factory(*this->renderer, pipeline_script, present_handle);
+        if (graph == nullptr) {
+            // Atomic by construction: the old graph keeps rendering, and the failure
+            // is not silent.
+            SDL_LogCritical(
+                SDL_LOG_CATEGORY_RENDER, "The level's pipeline script failed to build; keeping the current graph."
+            );
+            return false;
+        }
+        this->SetRenderGraph(std::move(graph), present_handle);
+        return true;
+    }
+
     void MainClass::SetDiagnosticSkip(DiagnosticSkip skip) noexcept {
         diagnostic_skip = static_cast<uint32_t>(skip);
     }

@@ -35,6 +35,15 @@ namespace Engine {
 
         REFL_ENABLE ComponentHandle m_default_camera{};
         REFL_SER_ENABLE AssetRef m_skybox_material{};
+        /**
+         * @brief An optional pipeline script that owns this level's frame graph.
+         *
+         * Absent, the host keeps building the engine's default graph. Present, the
+         * script's graph is installed when the level loads; a build that fails keeps
+         * whatever graph was installed and is reported, and the host's default
+         * builder covers the level exactly as it did before.
+         */
+        REFL_SER_ENABLE AssetRef m_pipeline_script{};
     };
 } // namespace Engine
 
