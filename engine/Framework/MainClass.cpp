@@ -341,9 +341,14 @@ namespace Engine {
 
         // Phase 3: Frame completion — ends the main CB, records the copy CB,
         // submits one batch (main CB + copy CB) and presents.
+        //
+        // The present texture's last access is a product of the graph it was installed
+        // with, so it is read off the compiled graph: `SetRenderGraph`'s contract is
+        // "the graph plus its present handle", and everything else is the graph's own
+        // business.
         this->renderer->CompleteFrame(
             *this->render_graph->GetInternalTextureResource(this->m_final_color_attachment_id),
-            Rhi::MemoryAccessTypeImageBits::ShaderRandomWrite
+            this->render_graph->GetTextureLastAccess(this->m_final_color_attachment_id)
         );
     }
 } // namespace Engine

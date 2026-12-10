@@ -413,7 +413,7 @@ int RunExample(int argc, char **argv) {
 
             state->m_render_system->CompleteFrame(
                 *state->m_render_graph->GetInternalTextureResource(state->m_final_color_id),
-                Rhi::MemoryAccessTypeImageBits::ColorAttachmentWrite
+                state->m_render_graph->GetTextureLastAccess(state->m_final_color_id)
             );
             return true;
         },

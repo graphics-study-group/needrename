@@ -1330,10 +1330,10 @@ namespace AppPhysics {
         // (e.COLOR_ATTACHMENT_OPTIMAL), while without it the bloom compute pass
         // leaves it as a storage image (e.GENERAL). Both the readback copy and
         // the present blit derive their source layout from this value, so it
-        // must match the graph's real last access.
-        Rhi::MemoryAccessTypeImageBits final_last_access = impl.gui != nullptr
-                                                               ? Rhi::MemoryAccessTypeImageBits::ColorAttachmentWrite
-                                                               : Rhi::MemoryAccessTypeImageBits::ShaderRandomWrite;
+        // must match the graph's real last access — which is exactly what the
+        // compiled graph reports, rather than a branch restating its topology.
+        const Rhi::MemoryAccessTypeImageBits final_last_access =
+            impl.render_graph->GetTextureLastAccess(impl.final_color_id);
         if (impl.render_readback_enabled && impl.render_graph) {
             auto *final_tex = impl.render_graph->GetInternalTextureResource(impl.final_color_id);
             impl.EnsureRenderStaging(*final_tex);

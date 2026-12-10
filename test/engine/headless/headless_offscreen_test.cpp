@@ -120,6 +120,16 @@ int main() {
     );
     auto rg = rgb.BuildRenderGraph();
 
+    // The present texture's last access is derived by the graph compiler, not restated
+    // by the caller. The graph's last pass reads the color target through a transfer
+    // read, so the derived value is the one frame completion must be given.
+    const Rhi::MemoryAccessTypeImageBits derived_last_access = rg->GetTextureLastAccess(c);
+    if (derived_last_access != Rhi::MemoryAccessTypeImageBits::TransferRead) {
+        std::cerr << "Headless offscreen test FAILED: the compiled graph's last access for the present texture "
+                  << "does not match the final pass's declared transfer read." << std::endl;
+        return 1;
+    }
+
     // Execute multiple frames headlessly. Running ≥4 frames exercises the full
     // frames-in-flight sync chain (FRAMES_IN_FLIGHT = 3): without the
     // frame-completion submit (FrameManager::SubmitFrame) signaling
@@ -184,7 +194,7 @@ int main() {
         }
 
         rg->RecordIntoMainCommandBuffer(*rsys);
-        rsys->CompleteFrame(*color, Rhi::MemoryAccessTypeImageBits::TransferRead);
+        rsys->CompleteFrame(*color, derived_last_access);
     }
     rsys->WaitForIdle();
 

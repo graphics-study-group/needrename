@@ -78,6 +78,23 @@ namespace Engine {
         const Rhi::DeviceBuffer *GetInternalBufferResource(RGBufferHandle handle) const noexcept;
 
         /**
+         * @brief Get the last access a texture sees in this compiled graph.
+         *
+         * Derived at compilation from the ordered pass sequence, so it describes the
+         * state the resource is left in rather than what a caller assumed the pipeline
+         * would do with it. Frame completion reads the present texture's value through
+         * this method; callers never author it.
+         *
+         * @param handle A texture handle imported into or requested from the builder
+         *               that produced this graph.
+         *
+         * @return The access of the last compiled pass that declared usage of the
+         *         handle, or `MemoryAccessTypeImageBits::None` when the graph holds no
+         *         declared usage for it.
+         */
+        Rhi::MemoryAccessTypeImageBits GetTextureLastAccess(RGTextureHandle handle) const noexcept;
+
+        /**
          * @brief Request the graphics pipeline runtime information of the
          * current pass or subpass.
          */

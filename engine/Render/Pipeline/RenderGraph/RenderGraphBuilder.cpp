@@ -800,6 +800,14 @@ namespace Engine {
             e.first_persistent_texture_access[r] = a.front().second;
             e.last_persistent_texture_access[r] = a.back().second;
         }
+        // The last access of every texture, transient or imported, read off the
+        // *compiled* sequence: after a swap the final writer of a resource is whatever
+        // the ordered passes end up doing with it, and that is what frame completion
+        // needs for the present texture.
+        for (const auto &[r, a] : reordered_usage.image_usages) {
+            if (a.empty()) continue;
+            e.last_texture_access[r] = a.back().second;
+        }
         return std::make_unique<RenderGraph>(std::move(p), std::move(e));
     }
 

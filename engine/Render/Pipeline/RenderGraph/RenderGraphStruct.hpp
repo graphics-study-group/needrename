@@ -69,6 +69,16 @@ namespace Engine {
         std::unordered_map<RGTextureHandle, Rhi::MemoryAccessTypeImageBits> first_persistent_texture_access,
             last_persistent_texture_access;
 
+        /// @brief The last access every texture sees in the compiled pass sequence.
+        ///
+        /// This is a product of compilation, not an authoring decision: the graph knows
+        /// which pass touches a resource last, its author does not. Frame completion
+        /// reads the present texture's entry instead of being told the value from
+        /// outside, which is what lets a graph whose final pass varies (bloom, GUI
+        /// overlay, a script-authored pipeline) stay correct without caller-side
+        /// knowledge of its topology.
+        std::unordered_map<RGTextureHandle, Rhi::MemoryAccessTypeImageBits> last_texture_access;
+
         std::unordered_map<RGTextureHandle, OwnedRenderTargetTextureVariant> transient_texture_storage;
 
         /// @brief Buffers the graph declared, materialized at compile time and owned here.

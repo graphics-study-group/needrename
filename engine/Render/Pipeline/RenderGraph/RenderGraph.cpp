@@ -105,6 +105,14 @@ namespace Engine {
         return nullptr;
     }
 
+    Rhi::MemoryAccessTypeImageBits RenderGraph::GetTextureLastAccess(RGTextureHandle handle) const noexcept {
+        auto itr = pimpl->extra_info.last_texture_access.find(handle);
+        if (itr != pimpl->extra_info.last_texture_access.end()) {
+            return itr->second;
+        }
+        return Rhi::MemoryAccessTypeImageBits::None;
+    }
+
     const PipelineRuntimeInfoPerRendering &RenderGraph::GetCurrentPassRuntimeInfo() const noexcept {
         assert(pimpl->pripr_ptr);
         return *pimpl->pripr_ptr;
