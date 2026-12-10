@@ -130,6 +130,9 @@ else()
 endif()
 include(cmake/WebGPUDependencies.cmake)
 
+# Browser settings: toolchain pin, exception mode and Asyncify, declared before any target exists.
+include(cmake/EmscriptenBuild.cmake)
+
 add_subdirectory(third_party)
 
 # CMake's configuration flags already supply debug symbols, optimization and

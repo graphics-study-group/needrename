@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <filesystem>
 #include <iostream>
 #include <memory>
@@ -395,7 +396,19 @@ namespace {
     }
 } // namespace
 
+int RunExample(int argc, char **argv);
+
 int main(int argc, char **argv) {
+    try {
+        return RunExample(argc, argv);
+    } catch (const std::exception &error) {
+        // The other examples have caught at this level all along; this one did not. The shared
+        // report keeps the desktop contract and adds the page overlay on the browser.
+        return ExampleSupport::ReportFatal(error.what());
+    }
+}
+
+int RunExample(int argc, char **argv) {
     // A leading number bounds the run; any other argument selects a mode below.
     if (argc > 1 && argv[1][0] >= '0' && argv[1][0] <= '9') {
         g_frame_limit = static_cast<uint32_t>(std::stoul(argv[1]));

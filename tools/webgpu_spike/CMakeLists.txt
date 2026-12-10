@@ -20,14 +20,13 @@ target_link_libraries(webgpu_spike PRIVATE EngineDepWebgpu)
 set_target_properties(webgpu_spike PROPERTIES FOLDER tools)
 
 if (EMSCRIPTEN)
-    # A browser page: the module, its JavaScript glue and an HTML shell that
-    # owns the canvas the sample renders into.
+    # A browser page: the module, its JavaScript glue and a shell that owns the canvas. Asyncify
+    # and the exception mode come from cmake/EmscriptenBuild.cmake.
     set_target_properties(webgpu_spike PROPERTIES
         SUFFIX ".html"
-        LINK_FLAGS "-sASYNCIFY=1 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576"
+        LINK_FLAGS "-sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576"
     )
     target_link_options(webgpu_spike PRIVATE
-        "SHELL:-sASYNCIFY=1"
         "SHELL:-sALLOW_MEMORY_GROWTH=1"
         "SHELL:-sENVIRONMENT=web"
         "SHELL:--shell-file ${CMAKE_CURRENT_SOURCE_DIR}/shell.html"

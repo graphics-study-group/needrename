@@ -9,7 +9,7 @@ bundle's own `serve.cmd` opens it.
 
 | Dependency | Provisioning | Purpose |
 | --- | --- | --- |
-| **emsdk** with the `emdawnwebgpu` port | https://emscripten.org (`emsdk install latest && emsdk activate latest`) | wasm toolchain; the WebGPU port supplies `webgpu/webgpu.h` and `emdawnwebgpu.js` |
+| **emsdk** 6.0.13 with the `emdawnwebgpu` port | https://emscripten.org (`emsdk install 6.0.13 && emsdk activate 6.0.13`) | wasm toolchain; the WebGPU port supplies `webgpu/webgpu.h` and `emdawnwebgpu.js` |
 | **Ninja** | on `PATH` or named by `CMAKE_MAKE_PROGRAM` | generator used by the `emscripten` preset |
 | **Tint** | automatic, see below | native host SPIR-V to WGSL converter used by the shader bake |
 | **Host `shader_baker`** | built by the `host-tools` preset, which the one-command build runs first | a cross build cannot build or run the baker for its own target |
@@ -137,9 +137,9 @@ Every page built through `engine_configure_browser_example` is wrapped in `tools
 instead of Emscripten's default shell. The canvas is fixed to the viewport and sized by CSS, so the
 picture fills the browser and a resize of the browser is a resize of the picture, with no page chrome
 around it. The shell shows the module's download/run status until it starts, and shows uncaught
-failures over the picture where Escape dismisses them; the engine's own log - SDL_Log writes every
-level to stderr on this target - stays in the developer console, where the capture harness reads it
-and where a line per frame cannot cover the picture.
+failures and the engine's own deliberate halts over the picture where Escape dismisses them; the
+engine's own log - SDL_Log writes every level to stderr on this target - stays in the developer
+console, where the capture harness reads it and where a line per frame cannot cover the picture.
 
 The canvas is not a window that a window manager resizes. SDL keeps the drawing buffer in step with
 the CSS box - on a viewport resize and on a device-pixel-ratio change, which is what browser zoom is -
@@ -148,6 +148,39 @@ extent it was configured for. The render system then recreates the present targe
 render targets at the new size, which is the path a desktop window resize takes. `webgpu_clear_example`
 keeps the default Emscripten page: it configures one fixed-size surface itself and has no window to
 resize.
+
+## Error handling
+
+Exception support and Asyncify are properties of the browser build, not of a page.
+`cmake/EmscriptenBuild.cmake`, included from the root `CMakeLists.txt`, compiles every C++
+translation unit with native wasm exception handling (`-fwasm-exceptions`) and links every
+Emscripten executable with `-fwasm-exceptions`, `-sASYNCIFY` and
+`-sASYNCIFY_STACK_SIZE=2097152`. A page target must not declare its own exception or Asyncify
+flags: the declarations in that file sit above the first subdirectory that defines targets, so
+every target - engine, vendored, or engine-free - compiles and links in the same mode, and a page
+that declares none still gets working catch behavior and yielding waits.
+
+Every browser link therefore prints
+`ASYNCIFY=1 is not compatible with -fwasm-exceptions. Parts of the program that mix ASYNCIFY and
+exceptions will not compile.` That warning is expected and comes from the toolchain, not from this
+tree: `emcc` emits it whenever both settings are on, without looking at the program. The
+combination is kept deliberately, and what the warning is actually about - the `unwind` sentinel
+crossing frames - is covered by the loop-state rule below. Do not silence it: if a later emsdk
+turns it into an error, `cmake/EmscriptenBuild.cmake` is the single place that switches the mode.
+
+A failure the engine cannot continue past - one that escapes a frame callback, or one during
+startup - is reported and then stops the run deliberately: a critical line on the developer console,
+the same message on the page overlay prefixed `engine halt: `, and no further frames. The overlay
+line is drawn by the shell hook `ReportHalt(message)` in `tools/web/shell.html`; the engine calls it
+guarded for existence, so a page with a different shell (Emscripten's default one, as
+`webgpu_clear_example` uses) keeps the console report and has nothing to draw. Escape dismisses the
+overlay, as it does for uncaught failures.
+
+One consequence matters when writing a page: the browser loop registration leaves the caller's
+frame, and native wasm exception handling runs the destructors of the frames it passes through.
+Anything a frame callback uses must be owned outside `main` - the editor example keeps it in a heap
+`RunState` that the callbacks capture by value - or the callback reads destroyed objects once the
+loop starts.
 
 ## Capture and verify
 

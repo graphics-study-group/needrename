@@ -97,6 +97,12 @@
             logElement.textContent += text + '\n';
         }
 
+        // The engine's own stop: a failure it caught and could not continue past. Called by name
+        // and guarded, so a page with a different shell keeps its console report above.
+        function ReportHalt(message) {
+            ShowInLog('engine halt: ' + message);
+        }
+
         // The generated glue extends this object rather than replacing it, so these are the hooks it
         // calls. `print` and `printErr` are deliberately absent: everything the engine logs - SDL
         // sends every level to stderr on this target, one line per frame included - goes to the

@@ -21,12 +21,7 @@ function(engine_configure_browser_example target)
 
     set_target_properties(${target} PROPERTIES SUFFIX ".html")
     engine_configure_browser_shell(${target})
-    target_compile_options(${target} PRIVATE -fexceptions)
     target_link_options(${target} PRIVATE
-        -fexceptions
-        -sNO_DISABLE_EXCEPTION_CATCHING=1
-        -sASYNCIFY
-        -sASYNCIFY_STACK_SIZE=2097152
         "SHELL:--preload-file ${ASSETS_DIR}@/assets"
         "SHELL:--preload-file ${PROJECTS_DIR}@/projects"
         "SHELL:--preload-file ${ENGINE_DATA_STAGE_DIR}/builtin_assets@/builtin_assets"

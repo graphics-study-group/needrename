@@ -33,10 +33,10 @@ int main(int argc, char **argv) {
     try {
         return RunExample(argc, argv);
     } catch (const std::exception &error) {
-        // Installed executables must fail with a diagnostic, not a crash: the
-        // data locator names the missing data directory and the resolution step.
-        SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION, "%s", error.what());
-        return 1;
+        // Installed executables must fail with a diagnostic, not a crash. The shared report also
+        // puts the message on the page, where an exception before the loop starts would otherwise
+        // leave nothing but a canvas that never draws.
+        return ExampleSupport::ReportFatal(error.what());
     }
 }
 
