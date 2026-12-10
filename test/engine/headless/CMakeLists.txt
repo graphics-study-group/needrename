@@ -14,6 +14,7 @@ if (ENGINE_RHI_BACKEND_VULKAN)
     anro_add_test(model_matrices_initialization_test FOLDER tests/engine/headless)
     anro_add_test(gpu_buffer_retirement_test FOLDER tests/engine/headless)
     anro_add_test(gpu_resource_identity_test FOLDER tests/engine/headless)
+    anro_add_test(rendergraph_transient_buffer_test FOLDER tests/engine/headless)
 
     # Isolated timing for SumByKey's block reduction.  Built with the suite but
     # disabled in CTest: it reports numbers instead of asserting, and it can be run

@@ -9,6 +9,9 @@ namespace vk {
 }
 
 namespace Engine {
+    namespace Rhi {
+        class DeviceBuffer;
+    }
 
     class RenderGraphCompiledPass;
     class RenderGraph2ExtraInfo;
@@ -21,8 +24,8 @@ namespace Engine {
      * @brief Render Graph 2.
      *
      * Contains a list of passes compiled by the builder.
-     * It holds ownerships of transient render target textures, and compiles
-     * image barriers accordingly.
+     * It holds ownerships of transient render target textures and transient
+     * buffers, and compiles image and buffer barriers accordingly.
      */
     class RENDER_API RenderGraph {
         struct impl;
@@ -61,6 +64,18 @@ namespace Engine {
          * @return nullptr if handle is not available.
          */
         RenderTargetTexture *GetInternalTextureResource(RGTextureHandle handle) const noexcept;
+
+        /**
+         * @brief Get a buffer managed or imported by this render graph.
+         *
+         * Buffers requested from the builder resolve to the buffer the graph
+         * materialized and owns; buffers imported from outside resolve to the
+         * external buffer itself. A pass body resolves every handle it declared
+         * usage on through this method.
+         *
+         * @return nullptr if handle is not available.
+         */
+        const Rhi::DeviceBuffer *GetInternalBufferResource(RGBufferHandle handle) const noexcept;
 
         /**
          * @brief Request the graphics pipeline runtime information of the

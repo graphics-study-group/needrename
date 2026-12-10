@@ -11,6 +11,7 @@
 #endif
 
 #include "RenderGraphStruct.hpp"
+#include "Rhi/Buffer/DeviceBuffer.h"
 #include "Rhi/Texture/ImageUtils.h"
 namespace Engine {
     struct RenderGraph::impl {
@@ -96,6 +97,14 @@ namespace Engine {
         return nullptr;
     }
 
+    const Rhi::DeviceBuffer *RenderGraph::GetInternalBufferResource(RGBufferHandle handle) const noexcept {
+        auto itr = pimpl->extra_info.buffer_mapping.find(handle);
+        if (itr != pimpl->extra_info.buffer_mapping.end()) {
+            return itr->second;
+        }
+        return nullptr;
+    }
+
     const PipelineRuntimeInfoPerRendering &RenderGraph::GetCurrentPassRuntimeInfo() const noexcept {
         assert(pimpl->pripr_ptr);
         return *pimpl->pripr_ptr;
@@ -108,6 +117,7 @@ namespace Engine {
         const vk::CommandBuffer cb = Rhi::ToVulkanCommandBuffer(encoder.GetHandle());
 
         std::vector<vk::ImageMemoryBarrier2> imb{};
+        std::vector<vk::BufferMemoryBarrier2> bbmb{};
         std::vector<vk::MemoryBarrier2> bmb{};
 #endif
         for (const auto &subpass : pimpl->passes[pass].subpasses) {
@@ -119,15 +129,27 @@ namespace Engine {
                 imb.push_back(b);
                 imb.back().image = Engine::Rhi::ToVulkanImage(this->GetInternalTextureResource(r)->GetImage());
             }
+            bbmb.clear();
+            bbmb.reserve(subpass.buffer_barriers.size());
             bmb.clear();
-            bmb.reserve(subpass.buffer_barriers.size());
-            // TODO: Use BufferMemoryBarrier2. For now a single MemoryBarrier2 covers the pass.
-            if (!subpass.buffer_barriers.empty()) {
-                const auto &b = subpass.buffer_barriers.front().second;
-                bmb.push_back(vk::MemoryBarrier2{b.srcStageMask, b.srcAccessMask, b.dstStageMask, b.dstAccessMask});
+            for (const auto &[r, b] : subpass.buffer_barriers) {
+                if (static_cast<int32_t>(r) == 0) {
+                    bmb.push_back(vk::MemoryBarrier2{b.srcStageMask, b.srcAccessMask, b.dstStageMask, b.dstAccessMask});
+                    continue;
+                }
+
+                const Rhi::DeviceBuffer *buffer = this->GetInternalBufferResource(r);
+                assert(buffer);
+                if (buffer == nullptr) {
+                    continue;
+                }
+                bbmb.push_back(b);
+                bbmb.back().buffer = Engine::Rhi::ToVulkanBuffer(buffer->GetBuffer());
+                bbmb.back().offset = 0;
+                bbmb.back().size = vk::WholeSize;
             }
 
-            cb.pipelineBarrier2(vk::DependencyInfo{vk::DependencyFlags{}, bmb, {}, imb});
+            cb.pipelineBarrier2(vk::DependencyInfo{vk::DependencyFlags{}, bmb, bbmb, imb});
 #else
             // No transitions to record: the standard interface derives them from how each pass
             // uses its resources. The subpass's barrier lists are still built by the graph and

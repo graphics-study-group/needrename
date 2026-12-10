@@ -4,6 +4,7 @@
 #include "Render/Resource/RenderTargetTexture.h"
 #include "Render/render_export.h"
 #include "Rhi/Device/MemoryAccessTypes.h"
+#include "Rhi/Device/MemoryTypes.h"
 
 #include <memory>
 
@@ -59,6 +60,29 @@ namespace Engine {
             const Rhi::DeviceBuffer &buffer,
             Rhi::MemoryAccessTypeBuffer prev_access = {Rhi::MemoryAccessTypeBufferBits::None}
         );
+
+        /**
+         * @brief Request a new buffer to be created when compiling the render
+         * graph.
+         *
+         * Such resources will have their lifetime managed automatically by the
+         * compiled render graph. A buffer allocated by this method is
+         * considered transient: it cannot be used across frames. If you wish to
+         * use a persistent buffer, import it with `ImportExternalResource`
+         * method.
+         *
+         * The size is fixed at declaration time; this request has no resizable
+         * or scale-based variant.
+         *
+         * @param usage What the buffer may be used for.
+         * @param size Byte size of the buffer.
+         * @param name Debug name of the buffer.
+         *
+         * @return a handle to the managed resource, used in the render graph
+         * internally. Internal resources will have positive handles.
+         */
+        [[nodiscard]]
+        RGBufferHandle RequestBuffer(Rhi::BufferType usage, size_t size, std::string_view name = "") noexcept;
 
         /**
          * @brief Request a new render target texture to be created when

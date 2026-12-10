@@ -121,9 +121,14 @@ namespace Engine {
         /**
          * @brief Mark a buffer for access.
          *
-         * @note Currently buffer dependency will introduce a global barrier
-         * instead of a per-buffer barrier. It seems that most graphics drivers
-         * does not support buffer ganularity synchronization after all.
+         * Each declared handle receives its own buffer memory barrier, derived
+         * from that handle's previous and current declared accesses. A handle
+         * that refers to a transient buffer and one that refers to an imported
+         * buffer follow the same precise path.
+         *
+         * Handle zero remains the global-access escape hatch, and is what
+         * `SetGlobalAccess` declares: it names no buffer, so it is emitted as a
+         * whole-scope memory barrier in addition to the per-handle ones.
          */
         RenderGraphPassBuilder &UseBuffer(RGBufferHandle handle, Rhi::MemoryAccessTypeBuffer access) noexcept {
             pass.buffer_access[handle] = access;

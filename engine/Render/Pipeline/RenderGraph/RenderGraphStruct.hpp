@@ -10,6 +10,7 @@
 
 #include "Render/Pipeline/PipelineRuntimeInfo.h"
 #include "Render/RenderSystem/ResizableRTTManager.h"
+#include "Rhi/Buffer/DeviceBuffer.h"
 #include "Rhi/Command/CommandEncoder.h"
 #include "Rhi/Device/MemoryAccessTypes.h"
 
@@ -69,6 +70,12 @@ namespace Engine {
             last_persistent_texture_access;
 
         std::unordered_map<RGTextureHandle, OwnedRenderTargetTextureVariant> transient_texture_storage;
+
+        /// @brief Buffers the graph declared, materialized at compile time and owned here.
+        ///
+        /// The raw pointers in `buffer_mapping` point into this storage, which is
+        /// why it is keyed the same way and lives as long as the graph does.
+        std::unordered_map<RGBufferHandle, std::unique_ptr<Rhi::DeviceBuffer>> transient_buffer_storage;
 
         std::unordered_map<RGTextureHandle, RenderTargetTextureVariant> texture_mapping;
 

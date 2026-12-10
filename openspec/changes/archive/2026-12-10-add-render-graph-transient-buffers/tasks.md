@@ -1,0 +1,23 @@
+## 1. Builder: transient buffer declaration and materialization
+
+- [x] 1.1 Add `RequestBuffer(usage, size, name)` to `RenderGraphBuilder` (`RenderGraphBuilder.h` / `.cpp`): a small desc (usage mask + byte size + trailing debug name, per design D1), a positive `RGBufferHandle` from the existing `resource_counter` (D2), and a `buffer_creation_info` entry in `ResourceStorage` beside `texture_creation_info`. No device object is created here. Verify: a graph that requests one buffer and imports another yields two handles distinct by sign, via a temporary assertion or debug log while the smoke test lands in task 4.1.
+- [x] 1.2 Add `transient_buffer_storage` (`std::unordered_map<RGBufferHandle, std::unique_ptr<Rhi::DeviceBuffer>>`) to `RenderGraph2ExtraInfo` (`RenderGraphStruct.hpp`) and a `MaterializeRenderBuffers` step at the end of `BuildRenderGraph()` (design D3/D4): create each declared buffer with `Rhi::DeviceBuffer::CreateUnique(system.GetAllocatorState(), usage, size, name)`, fill the storage map, merge the raw pointers into the existing `buffer_mapping`, and assert no handle collision (mirroring the texture merge at `RenderGraphBuilder.cpp:742-753`). Update the `RenderGraph` class doc that currently credits it with owning only transient textures. Verify: compiling a graph with two declarations yields two `DeviceBuffer`s with the declared size and usage.
+
+## 2. Record-time resolution
+
+- [x] 2.1 Add `GetInternalBufferResource(RGBufferHandle) -> const Rhi::DeviceBuffer *` to `RenderGraph` (`RenderGraph.h` / `.cpp`), mirroring `GetInternalTextureResource` (`RenderGraph.cpp:91`): owned handle → materialized buffer, imported handle → external buffer, unknown handle → `nullptr`. Verify: the headless test from task 4.2 resolves all three handle kinds and asserts owned/imported non-null, unknown null.
+
+## 3. Per-buffer precise barrier emission
+
+- [x] 3.1 Replace the collapsed emission in `RenderGraph::Record` (`RenderGraph.cpp:122-128`): iterate `subpass.buffer_barriers`; the null handle contributes one `vk::MemoryBarrier2` to the global list with its own masks; every other handle resolves through `GetInternalBufferResource` and emits its `vk::BufferMemoryBarrier2` with `buffer = ToVulkanBuffer(resolved->GetBuffer())`, offset 0, size `vk::WholeSize` (design D5). Remove the `// TODO: Use BufferMemoryBarrier2` comment. Keep the WebGPU `#else` path untouched. Verify: a pass declaring accesses on two buffers records two distinct buffer barriers — check the existing `SDL_LogDebug` barrier trace in a debug run.
+- [x] 3.2 Correct the stale `UseBuffer` note in `RenderGraphPass.h:124-127` (claims a global barrier and driver-unfriendly buffer granularity) to state that each declared handle receives its own buffer memory barrier, and that handle 0 remains the global-access escape hatch. Verify: doc comment matches the emission implemented in 3.1.
+
+## 4. Tests
+
+- [x] 4.1 Extend the portable `test/engine/headless/new_rendergraph_test.cpp` (registers for every backend, names no backend types): request two transient buffers, declare a `UseBuffer` write on one pass and a read on a later pass, compile the graph. Verify: `ctest --preset msvc-debug` (and the equivalent on any backend configured) passes the test.
+- [x] 4.2 Add `test/engine/headless/rendergraph_transient_buffer_test.cpp` following `headless_compute_test.cpp`: request a transient storage buffer, dispatch a compute kernel into it via `ComputeKernel::Dispatch` with a string-keyed dictionary, record a second pass copying it into an imported `ReadbackFromDevice` buffer (exercising the cross-pass buffer barrier), submit, `WaitForIdle`, verify contents through the mapped readback pointer; also resolve an unknown handle and assert `nullptr`. Register under the `ENGINE_RHI_BACKEND_VULKAN` block in `test/engine/headless/CMakeLists.txt`. Verify: `ctest --preset msvc-debug` passes the new test; a debug run shows per-buffer barrier log lines for both passes.
+- [x] 4.3 Regression sweep for the emission change: run the existing buffer-importing tests — `headless_compute_test`, `compute_buffer_test`, `new_rendergraph_test` — plus a windowed `compute_shader_test` run if a display is available. Verify: all pass unchanged (imported buffers now ride precise barriers; content assertions are the canary).
+
+## 5. Wrap-up
+
+- [x] 5.1 Apply `.clang-format` to every touched file (`RenderGraphBuilder.{h,cpp}`, `RenderGraph.{h,cpp}`, `RenderGraphStruct.hpp`, `RenderGraphPass.h`, both test files, `CMakeLists.txt` untouched by format) and build `cmake --build --preset msvc-debug` clean. Verify: build succeeds with no new warnings in the touched files.
