@@ -63,6 +63,9 @@ set(ENGINE_EXPORT_LIBRARY_TARGETS
     imgui
     fastgltf
 )
+if (TARGET EngineScript)
+    list(APPEND ENGINE_EXPORT_LIBRARY_TARGETS EngineScript)
+endif()
 if (TARGET glslang)
     list(APPEND ENGINE_EXPORT_LIBRARY_TARGETS glslang)
 endif()

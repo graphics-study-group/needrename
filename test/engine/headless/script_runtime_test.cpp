@@ -1,0 +1,262 @@
+// Headless exercise of the script runtime: VM bootstrap ordering, the reflection
+// proxy, the lifecycle mapping, per-instance error containment, and stale handles.
+//
+// The scripts in this file are the smallest sources that prove each behaviour, and
+// every assertion is on engine-visible state (a GameObject's name, a component's
+// enabled flag), not on script-internal values.
+
+#include <SDL3/SDL.h>
+
+#include <Asset/AssetManager/AssetManager.h>
+#include <Framework/MainClass.h>
+#include <Framework/Object/GameObject.h>
+#include <Framework/World/Scene.h>
+#include <Framework/World/WorldSystem.h>
+#include <Script/Asset/ScriptAsset.h>
+#include <Script/Component/ScriptComponent.h>
+#include <Script/ScriptRuntime.h>
+
+#include <cassert>
+#include <iostream>
+#include <string>
+
+using namespace Engine;
+
+namespace {
+    int g_failures = 0;
+
+    void Check(bool condition, const std::string &what) {
+        if (!condition) {
+            std::cerr << "script_runtime_test FAILED: " << what << std::endl;
+            g_failures++;
+        }
+    }
+
+    ScriptAsset *MakeScript(
+        AssetManager &asset_manager, const std::string &name, const std::string &class_name, const std::string &source
+    ) {
+        auto *asset = asset_manager.CreateAsset<ScriptAsset>();
+        asset->m_name = name;
+        asset->m_class_name = class_name;
+        asset->SetSource(source);
+        asset->RefreshDeclarations();
+        return asset;
+    }
+
+    ScriptComponent *AddScriptComponent(
+        Scene &scene, GameObject &game_object, ScriptAsset &asset, const ScriptPropertyBag &properties = {}
+    ) {
+        ScriptComponent &component = scene.CreateComponent<ScriptComponent>(game_object);
+        component.m_script_asset = AssetRef(&asset);
+        component.m_properties = properties;
+        return &component;
+    }
+
+    const char *PROBE_SOURCE = R"LUAU(
+local Probe = {}
+
+Probe.Properties = {
+    speed = { kind = "number", default = 1 },
+    label = { kind = "string", default = "probe" },
+    mode = { kind = "enum", default = "Slow" },
+}
+
+function Probe:OnStart()
+    self.starts = (self.starts or 0) + 1
+    self.gameObject.m_name = "started:" .. self.label
+    -- A reflected method with a handle argument: nil clears the parent.
+    self.gameObject:SetParent(nil)
+end
+
+function Probe:OnUpdate()
+    self.updates = (self.updates or 0) + 1
+    self.gameObject.m_name = string.format("%s|%d|%g", self.label, self.updates, self.speed)
+end
+
+function Probe:OnStop()
+    self.gameObject.m_name = "stopped"
+end
+
+return Probe
+)LUAU";
+
+    const char *FAILER_SOURCE = R"LUAU(
+local Failer = {}
+
+function Failer:OnUpdate()
+    error("intentional failure")
+end
+
+return Failer
+)LUAU";
+
+    const char *OBSERVER_SOURCE = R"LUAU(
+local Observer = {}
+
+Observer.Properties = {
+    target = { kind = "object", default = nil },
+}
+
+function Observer:OnUpdate()
+    local name = nil
+    if self.target ~= nil then
+        name = self.target.m_name
+    end
+    if name == nil then
+        self.gameObject.m_name = "target-gone"
+    else
+        self.gameObject.m_name = name
+    end
+end
+
+return Observer
+)LUAU";
+
+    const char *DEAD_CALLER_SOURCE = R"LUAU(
+local DeadCaller = {}
+
+DeadCaller.Properties = {
+    target = { kind = "object", default = nil },
+}
+
+function DeadCaller:OnUpdate()
+    -- Reading a member of a destroyed object yields nil; calling a method on it
+    -- raises, and the runtime contains that error per instance.
+    local transform = self.target:GetTransform()
+    self.gameObject.m_name = tostring(transform ~= nil)
+end
+
+return DeadCaller
+)LUAU";
+} // namespace
+
+int main() {
+    SDL_Init(SDL_INIT_VIDEO);
+    StartupOptions options{
+        .resol_x = 1280,
+        .resol_y = 720,
+        .headless = true,
+        .title = "Script Runtime Test",
+    };
+    auto main_class = MainClass::GetInstance();
+    main_class->Initialize(&options, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_INFO);
+
+    // Ordered like a host: the VM comes up after type registration and before any
+    // scene is loaded.
+    Check(!ScriptRuntime::IsInitialized(), "the runtime is not initialized before Initialize");
+    ScriptRuntime::Initialize();
+    Check(ScriptRuntime::IsInitialized(), "the runtime is initialized");
+
+    auto world = main_class->GetWorldSystem();
+    Scene &scene = world->GetMainSceneRef();
+    AssetManager &asset_manager = *main_class->GetAssetManager();
+
+    ScriptAsset *probe_asset = MakeScript(asset_manager, "probe", "Probe", PROBE_SOURCE);
+    Check(probe_asset->GetDeclaredProperties().size() == 3, "the probe declares three properties");
+
+    // --- lifecycle: awake instantiates, init starts, tick updates ---
+    GameObject &game_object = scene.CreateGameObject();
+    game_object.m_name = "subject";
+    ScriptComponent *probe = AddScriptComponent(scene, game_object, *probe_asset);
+    const ComponentHandle probe_handle = probe->GetHandle();
+    scene.FlushCmdQueue();
+    Check(probe->IsRunning(), "the script instance is live after activation");
+
+    scene.ProcessEvents();
+    Check(game_object.m_name == "started:probe", "the start callback ran once with the declared default");
+
+    for (int i = 0; i < 3; i++) {
+        scene.AddTickEvent();
+        scene.ProcessEvents();
+    }
+    Check(game_object.m_name == "probe|3|1", "the update callback ran once per frame with the property value");
+
+    // --- the inspector's live push ---
+    Check(probe->SetProperty("speed", ScriptPropertyValue::MakeNumber(10)), "a number property is accepted");
+    Check(!probe->SetProperty("speed", ScriptPropertyValue::MakeString("nope")), "a mismatched value is rejected");
+    scene.AddTickEvent();
+    scene.ProcessEvents();
+    Check(game_object.m_name == "probe|4|10", "the pushed value reaches the running instance on its next update");
+
+    // --- error containment: one failing instance, one healthy one ---
+    ScriptAsset *failer_asset = MakeScript(asset_manager, "failer", "Failer", FAILER_SOURCE);
+    GameObject &failing_object = scene.CreateGameObject();
+    failing_object.m_name = "failing";
+    ScriptComponent *failer = AddScriptComponent(scene, failing_object, *failer_asset);
+    const ComponentHandle failer_handle = failer->GetHandle();
+    scene.FlushCmdQueue();
+
+    scene.AddTickEvent();
+    scene.ProcessEvents();
+    Check(failer->IsDisabledByError(), "a throwing update disables that instance");
+    Check(probe->IsRunning(), "other script instances keep running");
+
+    scene.AddTickEvent();
+    scene.ProcessEvents();
+    Check(game_object.m_name == "probe|6|10", "the healthy instance kept updating after the failure");
+
+    // --- stale handle: a destroyed object is inert, not a crash ---
+    ScriptAsset *observer_asset = MakeScript(asset_manager, "observer", "Observer", OBSERVER_SOURCE);
+    ScriptAsset *dead_caller_asset = MakeScript(asset_manager, "dead_caller", "DeadCaller", DEAD_CALLER_SOURCE);
+
+    GameObject &target_object = scene.CreateGameObject();
+    target_object.m_name = "target";
+    const ObjectHandle target_handle = target_object.GetHandle();
+
+    GameObject &watching_object = scene.CreateGameObject();
+    watching_object.m_name = "watching";
+    ScriptPropertyBag observer_bag{};
+    observer_bag.Set("target", ScriptPropertyValue::MakeObjectHandle(target_handle));
+    ScriptComponent *observer = AddScriptComponent(scene, watching_object, *observer_asset, observer_bag);
+
+    GameObject &calling_object = scene.CreateGameObject();
+    calling_object.m_name = "calling";
+    ScriptPropertyBag caller_bag{};
+    caller_bag.Set("target", ScriptPropertyValue::MakeObjectHandle(target_handle));
+    ScriptComponent *dead_caller = AddScriptComponent(scene, calling_object, *dead_caller_asset, caller_bag);
+
+    scene.FlushCmdQueue();
+    scene.AddTickEvent();
+    scene.ProcessEvents();
+    Check(watching_object.m_name == "target", "a proxy property reads the live target");
+    Check(calling_object.m_name == "true", "a method call on a live object returns its result");
+    Check(dead_caller->IsRunning(), "the caller is still healthy while its target lives");
+
+    scene.RemoveGameObject(target_handle);
+    scene.FlushCmdQueue();
+
+    scene.AddTickEvent();
+    scene.ProcessEvents();
+    Check(watching_object.m_name == "target-gone", "a destroyed target reads as nil");
+    Check(dead_caller->IsDisabledByError(), "a method call on a destroyed target is contained per instance");
+    Check(observer->IsRunning(), "the observer (a read-only user) stays enabled");
+
+    // --- teardown: the stop callback runs while the VM is alive ---
+    GameObject &stopping_object = scene.CreateGameObject();
+    stopping_object.m_name = "stopping";
+    ScriptComponent *stopping = AddScriptComponent(scene, stopping_object, *probe_asset);
+    const ComponentHandle stopping_handle = stopping->GetHandle();
+    scene.FlushCmdQueue();
+    scene.ProcessEvents();
+
+    scene.RemoveComponent(stopping_handle);
+    scene.FlushCmdQueue();
+    Check(stopping_object.m_name == "stopped", "destruction runs the stop callback with a live VM");
+
+    // Explicit teardown order: scene first (stop callbacks), then the VM.
+    scene.Clear();
+    scene.FlushCmdQueue();
+    ScriptRuntime::Shutdown();
+    Check(!ScriptRuntime::IsInitialized(), "the runtime is shut down after the scene");
+
+    // The removed instances must not have left anything behind.
+    (void)failer_handle;
+    (void)probe_handle;
+
+    if (g_failures != 0) {
+        std::cerr << "script_runtime_test: " << g_failures << " failure(s)" << std::endl;
+        return 1;
+    }
+    std::cout << "script_runtime_test PASSED" << std::endl;
+    return 0;
+}

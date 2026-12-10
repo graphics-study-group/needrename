@@ -62,3 +62,7 @@ if (ENGINE_RHI_BACKEND_WEBGPU)
     # rather than the whole engine.
     anro_add_test(webgpu_submission_path_test LINK "EngineRhi" FOLDER tests/engine/headless)
 endif()
+
+# The script runtime is portable: it drives components through the existing tick
+# queue and names no backend type.
+anro_add_test(script_runtime_test LINK "Engine" FOLDER tests/engine/headless)

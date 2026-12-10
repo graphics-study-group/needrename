@@ -71,6 +71,7 @@ add_subdirectory(Asset)
 add_subdirectory(Physics)
 add_subdirectory(Render)
 add_subdirectory(Framework)
+add_subdirectory(Script)
 
 ###########################################
 # Engine aggregate interface              #
@@ -93,6 +94,7 @@ target_link_libraries(Engine
     EnginePhysics
     EngineRender
     EngineFramework
+    EngineScript
 )
 
 # Tests, examples and apps include <cmake_config.h> for the developer fallback paths, and they

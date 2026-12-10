@@ -25,11 +25,12 @@ namespace Engine {
     }
 
     Scene::~Scene() {
-        // Destroy all game objects and components before PhysicsScene.
-        // Components may access PhysicsScene for unregistration during destruction.
+        // Destroy all components and game objects before PhysicsScene.
+        // Components may access PhysicsScene for unregistration during destruction,
+        // and they run before the GameObjects so their teardown still sees a parent.
         ClearEventQueue();
-        m_game_objects.clear();
         m_components.clear();
+        m_game_objects.clear();
         m_go_map.clear();
         m_comp_map.clear();
         m_go_add_queue.clear();
@@ -236,8 +237,11 @@ namespace Engine {
         if (auto *physics_scene = GetPhysicsScene()) {
             physics_scene->Clear();
         }
-        m_game_objects.clear();
+        // Components go first: a component's teardown may still look at its parent
+        // GameObject, and the maps below only disappear with the containers they
+        // point into.
         m_components.clear();
+        m_game_objects.clear();
         m_go_map.clear();
         m_comp_map.clear();
         m_go_add_queue.clear();
