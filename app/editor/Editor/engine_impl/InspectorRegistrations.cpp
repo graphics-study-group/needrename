@@ -3,6 +3,7 @@
 #include "Inspector/HandleInspectors.h"
 #include "Inspector/LightComponentInspector.h"
 #include "Inspector/PhysicsConstraintComponentInspector.h"
+#include "Inspector/ScriptComponentInspector.h"
 #include <Editor/Inspector/ComponentInspectorRegistry.h>
 #include <Editor/Inspector/VarInspectorRegistry.h>
 
@@ -18,5 +19,6 @@ namespace Editor {
             "Engine::PhysicsConstraintComponent", std::make_unique<PhysicsConstraintComponentInspector>()
         );
         registry.Register("Engine::LightComponent", std::make_unique<LightComponentInspector>());
+        registry.Register("Engine::ScriptComponent", std::make_unique<ScriptComponentInspector>());
     }
 } // namespace Editor

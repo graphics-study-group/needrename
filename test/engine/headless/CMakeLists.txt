@@ -66,3 +66,7 @@ endif()
 # The script runtime is portable: it drives components through the existing tick
 # queue and names no backend type.
 anro_add_test(script_runtime_test LINK "Engine" FOLDER tests/engine/headless)
+# Script assets: importing, the database round-trip, scene save/load, and require.
+anro_add_test(script_asset_test LINK "Engine" FOLDER tests/engine/headless)
+# Reports per-frame script drive cost and proxy-crossing cost; asserts nothing.
+anro_add_test(script_benchmark_test LINK "Engine" FOLDER tests/engine/headless)

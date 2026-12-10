@@ -2,6 +2,7 @@
 
 #include "Asset/ScriptAsset.h"
 #include "Component/ScriptComponent.h"
+#include "Import/ScriptImporter.h"
 #include "ScriptBaseModule.h"
 #include "ScriptBridge.h"
 
@@ -184,7 +185,24 @@ namespace Engine {
                 return lua_istable(state, -1);
             }
 
-            const std::string chunk_name = "@" + asset.m_name + ".luau";
+            // Name the chunk by the asset's project path, so a relative `require`
+            // inside it resolves against the folder the asset lives in. An asset that
+            // is not persisted yet (an import in progress) has no path to report.
+            std::string chunk_name = "@" + asset.m_name + ".luau";
+            auto &asset_runtime = GetAssetRuntime();
+            if (asset_runtime.asset_database != nullptr) {
+                try {
+                    const AssetPath path = asset_runtime.asset_database->GetAssetPath(guid);
+                    if (!path.IsEmpty()) {
+                        std::filesystem::path as_path = path.GetSubPath();
+                        as_path.replace_extension(".luau");
+                        chunk_name = "@" + std::string(path.GetScheme()) + "://" + as_path.generic_string();
+                    }
+                } catch (const std::runtime_error &) {
+                    // Not in the database: keep the asset-name chunk name.
+                }
+            }
+
             const int function_ref = CompileToReference(state, asset.GetSource(), chunk_name);
             if (function_ref == 0) {
                 return false;
@@ -226,8 +244,21 @@ namespace Engine {
             }
 
             const std::string resolved = ResolveRequirePath(requirer, path);
-            const AssetPath asset_path{resolved};
-            const std::optional<GUID> guid = asset_runtime.asset_database->GetGUID(asset_path);
+            // A chunk with no project path (an asset being imported) cannot anchor a
+            // relative path; the require is reported rather than thrown.
+            const std::string project_path =
+                resolved.find("://") != std::string::npos ? resolved : std::string{"res://"} + resolved;
+            AssetPath asset_path{project_path};
+            std::optional<GUID> guid = asset_runtime.asset_database->GetGUID(asset_path);
+            if (!guid.has_value()) {
+                // A project script is stored as `<name>.asset`; a require names it
+                // without the extension, so try the stored spelling too.
+                AssetPath with_extension{project_path + ".asset"};
+                guid = asset_runtime.asset_database->GetGUID(with_extension);
+                if (guid.has_value()) {
+                    asset_path = with_extension;
+                }
+            }
             if (!guid.has_value()) {
                 ReportScriptError("require: '" + path + "' is not a registered asset (" + resolved + ")");
                 return false;
@@ -397,6 +428,9 @@ namespace Engine {
         // The VM is only created once the whole registry exists, this module's types
         // included: a script must never see a partial registry.
         RegisterScriptTypes();
+        // A script asset is a project asset, and the importer is in the framework:
+        // the module claims its extension at bootstrap instead.
+        ScriptImporter::Register();
         g_runtime = new ScriptRuntime();
     }
 

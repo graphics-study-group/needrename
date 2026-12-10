@@ -42,6 +42,7 @@
 #include <Rhi/Submission/EpochTracker.h>
 #include <Rhi/Texture/ImageUtils.h>
 #include <SDL3/SDL.h>
+#include <Script/ScriptRuntime.h>
 #include <glm.hpp>
 #include <gtc/quaternion.hpp>
 #include <imgui.h>
@@ -688,6 +689,11 @@ namespace AppPhysics {
         SDL_SetHint(SDL_HINT_MUTE_CONSOLE_KEYBOARD, "0");
 
         cmc->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_INFO);
+        // The VM comes up after the engine and this app registered their types, and
+        // before the project (and therefore a scene) loads.
+        if (!ScriptRuntime::IsInitialized()) {
+            ScriptRuntime::Initialize();
+        }
         cmc->LoadBuiltinAssets(BuiltinAssetsDir());
         cmc->LoadProject(ProjectsDir() / "empty_with_sky", &solver_config);
 
@@ -780,6 +786,14 @@ namespace AppPhysics {
         // Drain the GPU before destroying the render graph / resizable RTT...
         if (m_impl && m_impl->renderer) {
             m_impl->renderer->WaitForIdle();
+        }
+        if (m_impl && m_impl->scene != nullptr) {
+            // Scene teardown first, so a stop callback still runs against a live VM.
+            m_impl->scene->Clear();
+            m_impl->scene->FlushCmdQueue();
+        }
+        if (ScriptRuntime::IsInitialized()) {
+            ScriptRuntime::Shutdown();
         }
     }
 

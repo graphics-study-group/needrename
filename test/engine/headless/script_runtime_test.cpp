@@ -73,6 +73,11 @@ function Probe:OnUpdate()
     self.gameObject.m_name = string.format("%s|%d|%g", self.label, self.updates, self.speed)
 end
 
+function Probe:OnScriptCall(text)
+    self.called = (self.called or 0) + 1
+    self.gameObject.m_name = "called:" .. tostring(text)
+end
+
 function Probe:OnStop()
     self.gameObject.m_name = "stopped"
 end
@@ -194,6 +199,16 @@ int main() {
     scene.AddTickEvent();
     scene.ProcessEvents();
     Check(game_object.m_name == "probe|6|10", "the healthy instance kept updating after the failure");
+
+    // --- C++ invokes scripts by class name ---
+    {
+        ScriptRuntime &runtime = ScriptRuntime::GetInstance();
+        const uint32_t invoked = runtime.InvokeByClassName("Probe", "OnScriptCall", {ScriptValue::MakeString("ping")});
+        Check(invoked == 1, "invoking a class name reaches its one live instance");
+        Check(game_object.m_name == "called:ping", "argument values reach the script faithfully");
+        const uint32_t missing = runtime.InvokeByClassName("NoSuchClass", "OnScriptCall", {});
+        Check(missing == 0, "an unknown class name reaches nothing");
+    }
 
     // --- stale handle: a destroyed object is inert, not a crash ---
     ScriptAsset *observer_asset = MakeScript(asset_manager, "observer", "Observer", OBSERVER_SOURCE);
