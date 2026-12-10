@@ -13,7 +13,15 @@ hand into its own `build/` directory when you want to check an installation.
 | Target | Proves |
 | --- | --- |
 | `sdk_consumer_minimal` | `find_package(needrename)` and `needrename::Engine` link and run; the runtime data locator resolves `share/needrename` from the executable's own location, with no environment variable; `builtin_assets/`, `projects/` and `assets/` exist; prints the installed shader form (`baked SPIR-V` for a Release install, `GLSL` for a Debug one) |
-| `sdk_consumer_reflection` | `needrename_add_reflection()` runs the shipped parser and `.pkl` type lists over a consumer header; the component derives from `Engine::Transform` and round-trips through the archive format |
+| `sdk_consumer_reflection` | `needrename_add_reflection()` runs the shipped parser and `.pkl` type lists over a consumer header; the component derives from `Engine::Transform` and round-trips through the archive format; the same pass writes `__generated__/sdk_consumer_reflection/meta_sdk_consumer_reflection/meta_sdk_consumer_reflection.d.luau` — the consumer's Luau type declarations, with `Engine_Transform` resolved from the shipped type lists, so `luau-analyze` can check scripts against the consumer's types |
+
+The declaration path is available to the build as the
+`NEEDRENAME_REFLECTION_DECLARATION` property of the target that called
+`needrename_add_reflection()`, e.g.
+
+```cmake
+get_target_property(declaration sdk_consumer_reflection NEEDRENAME_REFLECTION_DECLARATION)
+```
 
 ## Defaults
 

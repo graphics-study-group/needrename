@@ -17,6 +17,13 @@
 # The generated code is written into the consumer's tree: the per-header wrappers
 # next to the headers (as the in-tree examples do) and the generated archive code
 # under GENERATED_DIR.
+#
+# Luau type declarations for the reflected types are written alongside the
+# registration code, at
+# <GENERATED_DIR>/meta_<target>/meta_<target>.d.luau, and the <target> carries that
+# path in its NEEDRENAME_REFLECTION_DECLARATION property. Passing those files (and
+# the engine's declarations) to `luau-analyze` type-checks scripts against the
+# consumer's reflected surface.
 
 include_guard(GLOBAL)
 
@@ -69,4 +76,14 @@ function(needrename_add_reflection target)
     )
     add_dependencies(${target} ${meta_target})
     target_link_libraries(${target} PRIVATE ${meta_target})
+
+    # The same parser pass also writes this project's Luau type declarations, so
+    # editors and `luau-analyze` can check scripts against the consumer's types
+    # the way they check them against the engine's. Engine base types resolve from
+    # the shipped type lists, exactly as they do for the registration code.
+    set_property(
+        TARGET ${target}
+        PROPERTY NEEDRENAME_REFLECTION_DECLARATION
+        "${ARG_GENERATED_DIR}/${meta_target}/${meta_target}.d.luau"
+    )
 endfunction()
