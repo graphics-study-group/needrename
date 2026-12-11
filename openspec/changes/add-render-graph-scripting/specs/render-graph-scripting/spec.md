@@ -34,17 +34,17 @@ A pipeline script SHALL build one complete frame graph and install it through th
 
 ### Requirement: Levels select their pipeline script
 
-`LevelAsset` SHALL carry an optional pipeline-script asset reference. A level carrying the reference SHALL have that script's graph installed when loaded; a level without it SHALL keep the existing C++ default builder behavior.
+`LevelAsset` SHALL carry an optional pipeline-script asset reference. A level carrying the reference SHALL have that script's graph installed when loaded; a level without it SHALL leave the frame to the host, which installs the engine's default pipeline (itself a builtin script asset — see the `builtin-default-pipeline` change).
 
 #### Scenario: Script pipeline on load
 
 - **WHEN** a level declaring a pipeline script loads
 - **THEN** the script-built graph is installed and renders the level
 
-#### Scenario: Absent reference falls back
+#### Scenario: Absent reference leaves the host in charge
 
 - **WHEN** a level without a pipeline-script reference loads
-- **THEN** the C++ default builder's graph is installed exactly as before
+- **THEN** nothing is installed by the level, `MainClass::HasRenderGraph()` is false, and the host installs its own pipeline (the engine default, or its own graph)
 
 ### Requirement: Pass callbacks run per frame with contained errors
 
@@ -57,7 +57,7 @@ Each script pass callback SHALL be invoked once per frame per pass while its gra
 
 ### Requirement: The default pipeline ports to a script with defined acceptance
 
-The engine's default pipeline (shadow-cascade passes sharing a reusable script module, main lit pass, bloom compute pass, optional GUI overlay pass, diagnostic-skip toggles) SHALL be ported to a shipped pipeline script. Acceptance SHALL require all of: a feature-parity checklist (every pass and toggle present), a clean Vulkan validation run including resize, a structural equivalence assertion (the script-built compiled graph's pass names and declared accesses match the C++ default builder's), and a recorded manual A/B comparison. Pixel-identity is explicitly not required. The C++ default builder SHALL remain the fallback during the pilot and carry deprecation notes; its removal is a follow-up change after the pilot holds.
+The engine's default pipeline (shadow-cascade passes sharing a reusable script module, main lit pass, bloom compute pass, optional GUI overlay pass, diagnostic-skip toggles) SHALL be ported to a shipped pipeline script. Acceptance SHALL require all of: a feature-parity checklist (every pass and toggle present), a clean Vulkan validation run including resize, a structural equivalence assertion (the script-built compiled graph's pass names and declared accesses match the C++ default builder's), and a recorded manual A/B comparison. Pixel-identity is explicitly not required. The C++ default builder SHALL stay in place during this change as the fallback and carry deprecation notes; its removal, which makes the script the only default, is the follow-up change `builtin-default-pipeline`.
 
 #### Scenario: Pilot feature parity
 
