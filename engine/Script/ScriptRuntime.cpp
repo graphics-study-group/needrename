@@ -438,15 +438,26 @@ namespace Engine {
         // The framework's level loader asks this factory for a pipeline script's
         // graph; the framework cannot link the module that builds it.
         MainClass::SetPipelineScriptFactory(
-            [](RenderSystem &system, AssetRef pipeline_script, RGTextureHandle &present_handle) -> std::unique_ptr<RenderGraph> {
+            [](RenderSystem &system,
+               AssetRef pipeline_script,
+               RGTextureHandle &present_handle,
+               const MainClass::PipelineBuildOptions &build_options) -> std::unique_ptr<RenderGraph> {
                 auto *asset = pipeline_script.as<ScriptAsset>();
                 if (asset == nullptr) {
                     return nullptr;
                 }
                 auto gui = MainClass::GetInstance()->GetGUISystem();
+                // The script reads host configuration as ordinary fields; the framework's
+                // option struct is the only place that knows how this frame is configured.
+                PipelineScriptOptions options{};
+                options.background_r = build_options.background_r;
+                options.background_g = build_options.background_g;
+                options.background_b = build_options.background_b;
+                options.diagnostic_skip = build_options.diagnostic_skip;
+                options.gui_overlay = build_options.gui_overlay;
                 std::string error{};
                 std::unique_ptr<RenderGraph> graph = RenderPipelineScript::BuildFromAsset(
-                    system, *asset, gui.get(), present_handle, error
+                    system, *asset, build_options.gui_overlay ? gui.get() : nullptr, present_handle, error, options
                 );
                 if (graph == nullptr) {
                     SDL_LogCritical(SDL_LOG_CATEGORY_RENDER, "[script] pipeline build failed: %s", error.c_str());

@@ -1,9 +1,10 @@
 -- The engine's default frame pipeline, authored as a script.
 --
--- This is the pilot port of `ComplexRenderGraphBuilder::BuildDefaultRenderGraph`:
--- shadow cascades, the main lit pass, bloom, and the optional GUI overlay, with the
--- same diagnostic toggles. The C++ builder stays the fallback while this soaks (a
--- level that names no pipeline script keeps using it).
+-- The script is the asset `builtin://pipeline/default_pipeline.asset`; this file is
+-- its readable source sidecar. It builds what the engine used to build in C++
+-- (`ComplexRenderGraphBuilder`, deleted): shadow cascades, the main lit pass, bloom,
+-- and the optional GUI overlay, with the same diagnostic toggles. A host installs it
+-- with `MainClass::InstallDefaultPipeline()`; a level can name its own instead.
 --
 -- The script only declares topology and records high-level commands. Barrier
 -- synthesis, transient lifetimes and the present texture's final access stay with

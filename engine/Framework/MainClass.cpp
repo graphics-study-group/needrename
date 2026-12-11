@@ -248,12 +248,33 @@ namespace Engine {
         return this->render_graph != nullptr;
     }
 
+    RenderGraph *MainClass::GetRenderGraph() const noexcept {
+        return this->render_graph.get();
+    }
+
+    RGTextureHandle MainClass::GetFinalColorAttachmentId() const noexcept {
+        return this->m_final_color_attachment_id;
+    }
+
+    void MainClass::SetPipelineBackgroundColor(float r, float g, float b) noexcept {
+        this->m_pipeline_background[0] = r;
+        this->m_pipeline_background[1] = g;
+        this->m_pipeline_background[2] = b;
+    }
+
+    void MainClass::SetPipelineGuiOverlay(bool has_overlay) noexcept {
+        this->m_pipeline_gui_overlay = has_overlay;
+    }
+
     namespace {
         /// @brief The pipeline-script factory, registered by the script module.
         MainClass::PipelineScriptFactory &PipelineFactory() {
             static MainClass::PipelineScriptFactory factory{};
             return factory;
         }
+
+        /// @brief The engine's default frame pipeline, as a shipped asset.
+        constexpr const char *DEFAULT_PIPELINE_ASSET_PATH = "pipeline/default_pipeline.asset";
     } // namespace
 
     void MainClass::SetPipelineScriptFactory(PipelineScriptFactory factory) {
@@ -266,9 +287,32 @@ namespace Engine {
             SDL_LogCritical(SDL_LOG_CATEGORY_RENDER, "No pipeline-script factory is registered.");
             return false;
         }
+        if (!pipeline_script.IsValid()) {
+            SDL_LogCritical(SDL_LOG_CATEGORY_RENDER, "The pipeline script reference is not valid.");
+            return false;
+        }
+
+        PipelineBuildOptions options{};
+        options.background_r = this->m_pipeline_background[0];
+        options.background_g = this->m_pipeline_background[1];
+        options.background_b = this->m_pipeline_background[2];
+        options.diagnostic_skip = diagnostic_skip;
+        // A GUI system existing is not enough: the overlay pass records ImGui draw data
+        // the host prepared and a backend it created, so the host states whether it has
+        // both. Without that statement the graph is the headless one, which is also what
+        // a windowed run without a GUI backend needs.
+        options.gui_overlay = this->m_pipeline_gui_overlay;
 
         RGTextureHandle present_handle{};
-        std::unique_ptr<RenderGraph> graph = factory(*this->renderer, pipeline_script, present_handle);
+        std::unique_ptr<RenderGraph> graph;
+        try {
+            graph = factory(*this->renderer, pipeline_script, present_handle, options);
+        } catch (const std::exception &exception) {
+            // Loading the script asset happens inside the factory, so a bad asset is a
+            // build failure like any other: the installed graph keeps rendering.
+            SDL_LogCritical(SDL_LOG_CATEGORY_RENDER, "The pipeline script failed to load: %s", exception.what());
+            return false;
+        }
         if (graph == nullptr) {
             // Atomic by construction: the old graph keeps rendering, and the failure
             // is not silent.
@@ -279,6 +323,27 @@ namespace Engine {
         }
         this->SetRenderGraph(std::move(graph), present_handle);
         return true;
+    }
+
+    bool MainClass::InstallDefaultPipeline() {
+        auto *database = dynamic_cast<FileSystemDatabase *>(this->asset_database.get());
+        if (database == nullptr) {
+            SDL_LogCritical(SDL_LOG_CATEGORY_RENDER, "The default pipeline needs the file-system asset database.");
+            return false;
+        }
+
+        const AssetPath path{AssetPath::k_scheme_builtin, DEFAULT_PIPELINE_ASSET_PATH};
+        if (!database->GetGUID(path).has_value()) {
+            // The default pipeline is a builtin asset: without the builtin mount nothing
+            // can be installed, and saying so beats rendering black frames silently.
+            SDL_LogCritical(
+                SDL_LOG_CATEGORY_RENDER,
+                "The default pipeline asset is not registered: builtin://%s",
+                DEFAULT_PIPELINE_ASSET_PATH
+            );
+            return false;
+        }
+        return this->InstallPipelineScript(database->GetNewAssetRef(path));
     }
 
     void MainClass::SetDiagnosticSkip(DiagnosticSkip skip) noexcept {
@@ -341,6 +406,21 @@ namespace Engine {
                     static_cast<float>(present_extent.width) / static_cast<float>(present_extent.height)
                 );
             }
+        }
+
+        if (!this->render_graph) {
+            // Nothing to record means nothing to present: the frame completion below
+            // reads the graph it is presenting from. A host that wants frames installs
+            // the default pipeline (`InstallDefaultPipeline`) or a level's script.
+            static bool logged_missing_graph = false;
+            if (!logged_missing_graph) {
+                logged_missing_graph = true;
+                SDL_LogCritical(
+                    SDL_LOG_CATEGORY_RENDER,
+                    "No render graph is installed; frames are skipped. Call InstallDefaultPipeline()."
+                );
+            }
+            return;
         }
 
         if (this->renderer->StartFrame() == std::numeric_limits<uint32_t>::max()) {

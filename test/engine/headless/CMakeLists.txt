@@ -76,14 +76,17 @@ anro_add_test(script_pcall_test LINK "Engine" FOLDER tests/engine/headless)
 # A pipeline script builds a frame graph; a C++ twin builds the same one. The test
 # also covers atomic installation and pass-error containment.
 anro_add_test(script_pipeline_test LINK "Engine" FOLDER tests/engine/headless)
-# The pilot: the shipped pipeline script against the C++ default builder, compared
-# structurally. Vulkan-only because it builds the render stack's default graph.
+# The engine's default frame pipeline is a builtin script asset: it registers in the
+# builtin mount, loads, builds the shipped pass structure, and answers the host options
+# it is given. Vulkan-only because it builds the render stack's graph.
 if (ENGINE_RHI_BACKEND_VULKAN)
-    anro_add_test(script_pipeline_pilot_test LINK "Engine" FOLDER tests/engine/headless)
+    anro_add_test(default_pipeline_test LINK "Engine" FOLDER tests/engine/headless)
 endif()
 # The shipped pipeline scripts are type-checked against the engine and facade
 # declarations on every native test run, so a script that stops matching the
-# registry (or the facade) fails the suite instead of the frame loop.
+# registry (or the facade) fails the suite instead of the frame loop. The default
+# pipeline's source is its asset's sidecar, named after the asset and the extra-data
+# slot it occupies.
 if (NOT EMSCRIPTEN AND TARGET luau_analyze)
     add_test(
         NAME luau_analyze_pipeline_scripts
@@ -98,7 +101,7 @@ if (NOT EMSCRIPTEN AND TARGET luau_analyze)
             "${ENGINE_SOURCE_DIR}/Script/luau/ScriptBehaviour.d.luau"
             "${ENGINE_SOURCE_DIR}/Script/luau/Engine.d.luau"
             "${ENGINE_SOURCE_DIR}/Script/luau/RenderPipeline.d.luau"
-            "${CMAKE_SOURCE_DIR}/builtin_assets/pipeline/default_pipeline.luau"
+            "${CMAKE_SOURCE_DIR}/builtin_assets/pipeline/default_pipeline.0.luau"
     )
     set_tests_properties(luau_analyze_pipeline_scripts PROPERTIES FOLDER tests/engine/headless)
 endif()

@@ -1,9 +1,9 @@
 # Render pipelines as scripts
 
-A level can own its frame graph. Instead of the hardcoded
-`ComplexRenderGraphBuilder` choosing the passes, a script asset declares the
-textures, buffers, passes and per-pass commands, and the compiled graph is
-installed through the same seam the C++ builder used.
+A level can own its frame graph, and so does the engine's default one: instead of
+a hardcoded builder choosing the passes, a script asset declares the textures,
+buffers, passes and per-pass commands, and the compiled graph is installed
+through `MainClass::SetRenderGraph`.
 
 The graph compiler keeps every hard part: topological ordering, barrier
 synthesis, transient materialization and lifetime, and the present texture's
@@ -15,8 +15,9 @@ final access. A script never authors synchronization.
 | --- | --- |
 | Builder and command facade | `engine/Script/Render/RenderGraphFacade.{h,cpp}` |
 | Pipeline-script kind | `RenderPipelineScript::BuildFromAsset` (same files) |
-| Shipped default pipeline | `builtin_assets/pipeline/default_pipeline.luau` |
+| Shipped default pipeline | `builtin_assets/pipeline/default_pipeline.asset` (source: `default_pipeline.0.luau`) |
 | Facade declarations | `engine/Script/luau/RenderPipeline.d.luau` |
+| Default install | `MainClass::InstallDefaultPipeline` |
 | Level opt-in | `LevelAsset::m_pipeline_script` |
 
 ## What a pipeline script looks like
@@ -59,6 +60,23 @@ return Pipeline
 install anything: the engine compiles the graph after the script returns and
 installs it only if that succeeds.
 
+## What the host gives a script
+
+The script reads host configuration as ordinary fields on `self`:
+
+| Field | Meaning |
+| --- | --- |
+| `self.background` | `{ r, g, b, a }` (linear) — `MainClass::SetPipelineBackgroundColor` |
+| `self.skip` | `MainClass::DiagnosticSkip` bits, for bisecting a frame |
+| `self.gui_overlay` | whether the host draws an ImGui overlay — `MainClass::SetPipelineGuiOverlay` |
+
+A script may ignore all three; the shipped default pipeline honours them, which
+is why a diagnostic run and the ImGui overlay behave the same whichever pipeline
+is installed. `gui_overlay` is a host statement, not "a GUI system exists": a
+windowed run that never creates the ImGui backend owns a `GUISystem` it cannot
+draw with, and such a host leaves the field false so the script declares no
+overlay pass.
+
 ## The facade surface
 
 Builder:
@@ -98,28 +116,49 @@ bound at all, which is why they cannot be typed against — see
   disabled from then on. The frame submits what was recorded; the other passes
   and the frame loop continue.
 
-## Enabling it for a level
+## Installing a pipeline
 
-Set `LevelAsset::pipeline_script` to a `ScriptAsset` whose class defines
-`BuildGraph`. On load, the level installs that graph; hosts that build a default
-graph (the physics app) check `MainClass::HasRenderGraph()` first, so a level
-with a pipeline script keeps it and a level without one gets the fallback.
+Three ways, all through the same seam:
 
-## Migration and deprecation
+1. **The default.** `MainClass::InstallDefaultPipeline()` builds the graph from
+   `builtin://pipeline/default_pipeline.asset` and installs it. An app calls this
+   once after the builtin assets load and the script runtime is up. It is the
+   engine default, and it is a script: there is no C++ default pipeline.
+2. **The level's choice.** Set `LevelAsset::pipeline_script` to a `ScriptAsset`
+   whose class defines `BuildGraph`; loading the level installs that graph.
+3. **Whatever the host built itself.** `MainClass::SetRenderGraph` still takes
+   any compiled graph.
 
-The pilot proved the port with an automated structural-equivalence test
-(`test/engine/headless/script_pipeline_pilot_test`): the script-built graph and
-the C++ builder's graph are compiled and compared pass by pass — names and
-declared access roles — and the shipped pipeline runs headless for several
-frames. A CI test also runs the engine's `luau-analyze` over the shipped
-pipeline scripts against the engine and facade declarations
-(`luau_analyze_pipeline_scripts`).
+Hosts install in that order of precedence: a level that named a script wins,
+otherwise the app installs the default. `MainClass::HasRenderGraph()` tells them
+which case they are in.
 
-`ComplexRenderGraphBuilder` is therefore on its way out, with its removal and
-the editor-graph migration deferred to a follow-up change until the pilot has
-held in real use. Until then it stays the fallback and must be kept working.
+The script runtime must be initialized before any of this, and a graph holding
+script callbacks must be destroyed before `ScriptRuntime::Shutdown()` — that is
+why `MainClass::SetRenderGraph(nullptr, {})` exists and why the physics app
+clears the graph in its destructor, before it shuts the VM down.
 
-Manual acceptance that a hosted run still needs: a windowed A/B of the script
-pipeline against the C++ default (visual comparison), and a Vulkan validation
-run across a window resize. The headless suite covers frame recording with
-validation enabled, but neither a window resize nor a human comparison.
+## Replacing the default with your own
+
+Import a `.luau` file (the importer creates a `ScriptAsset` from it), point a
+level's `pipeline_script` at it, and it replaces the engine default for that
+level. Use `builtin_assets/pipeline/default_pipeline.0.luau` as the reference
+implementation; `luau_analyze_pipeline_scripts` type-checks it on every native
+test run, and `test/engine/headless/default_pipeline_test` holds it to the pass
+structure the C++ default used to build.
+
+## Verification
+
+- `default_pipeline_test` (headless, Vulkan): the builtin asset registers and
+  loads, the graph it builds matches the recorded pass structure, the diagnostic
+  skip and GUI-overlay options change that structure as documented, and the
+  graph records and presents three frames.
+- `script_pipeline_test`: the facade itself — a script pipeline against a C++
+  twin, atomic installation, pass-error containment.
+- `luau_analyze_pipeline_scripts`: the shipped pipeline against the engine and
+  facade declarations, as a CI gate.
+
+A hosted run still owes manual acceptance: a windowed visual A/B of the script
+pipeline against a capture of the previous C++ default, and a Vulkan validation
+run across a window resize. The headless suite records frames with validation
+enabled, but neither a window resize nor a human comparison is automated.

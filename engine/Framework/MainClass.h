@@ -25,7 +25,6 @@ namespace Engine {
     class TimeSystem;
     class ShaderCompiler;
 
-    class ComplexRenderGraphBuilder;
     class RenderGraph;
     enum class RGTextureHandle : int32_t;
     struct XpbdConfig;
@@ -83,6 +82,42 @@ namespace Engine {
         [[nodiscard]]
         bool HasRenderGraph() const noexcept;
 
+        /// @brief The installed frame graph, or nullptr when none is installed.
+        [[nodiscard]]
+        RenderGraph *GetRenderGraph() const noexcept;
+
+        /// @brief The handle of the installed graph's present texture.
+        [[nodiscard]]
+        RGTextureHandle GetFinalColorAttachmentId() const noexcept;
+
+        /**
+         * @brief What the host tells a pipeline script about this frame's configuration.
+         *
+         * The framework names these fields itself so it never has to know the script
+         * module's own option type: the factory translates them.
+         */
+        struct PipelineBuildOptions {
+            /// @brief Linear clear colour the frame starts from.
+            float background_r{0.0f}, background_g{0.0f}, background_b{0.0f};
+            /// @brief `DiagnosticSkip` bits the script may honour.
+            uint32_t diagnostic_skip{0};
+            /// @brief Whether the host composes a GUI overlay pass this frame.
+            bool gui_overlay{false};
+        };
+
+        /// @brief The background colour the default and level pipelines clear to.
+        void SetPipelineBackgroundColor(float r, float g, float b) noexcept;
+
+        /**
+         * @brief State whether the host draws a GUI overlay into the frame.
+         *
+         * A `GUISystem` existing is not the same thing as "the host prepares an ImGui
+         * frame and has a backend to draw it": a windowed run that never creates the
+         * backend owns a GUI system it cannot draw with. The overlay pass is therefore
+         * declared only when the host says it composes one.
+         */
+        void SetPipelineGuiOverlay(bool has_overlay) noexcept;
+
         /**
          * @brief A factory that builds a pipeline-script asset's frame graph.
          *
@@ -90,7 +125,10 @@ namespace Engine {
          * Returning nullptr means the build failed and the installed graph must stay.
          */
         using PipelineScriptFactory = std::function<std::unique_ptr<RenderGraph>(
-            RenderSystem &system, AssetRef pipeline_script, RGTextureHandle &present_handle
+            RenderSystem &system,
+            AssetRef pipeline_script,
+            RGTextureHandle &present_handle,
+            const PipelineBuildOptions &options
         )>;
 
         /// @brief Install the factory pipeline scripts are built with.
@@ -105,6 +143,19 @@ namespace Engine {
          * @return True when a new graph is installed.
          */
         bool InstallPipelineScript(AssetRef pipeline_script);
+
+        /**
+         * @brief Build and install the engine's default pipeline, a built-in asset.
+         *
+         * The default frame pipeline is a script asset (`builtin://pipeline/
+         * default_pipeline.asset`), not engine C++. A host that wants a default
+         * frame installs this one when the level named no pipeline of its own.
+         * This requires the script runtime to be initialized and the builtin
+         * assets to be loaded.
+         *
+         * @return True when the default graph is installed.
+         */
+        bool InstallDefaultPipeline();
 
         /// @brief Parts of the frame a diagnostic run may leave out.
         enum class DiagnosticSkip : uint32_t {
@@ -165,6 +216,12 @@ namespace Engine {
 
         /// @brief The skips stated through @ref SetDiagnosticSkip, as a bit mask.
         static inline uint32_t diagnostic_skip{0};
+
+        /// @brief The linear clear colour pipeline scripts are given, in rgb.
+        float m_pipeline_background[3]{0.0f, 0.0f, 0.0f};
+
+        /// @brief Whether the host composes a GUI overlay pass.
+        bool m_pipeline_gui_overlay{false};
     };
 } // namespace Engine
 

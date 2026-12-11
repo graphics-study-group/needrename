@@ -6,6 +6,7 @@
 #include <fstream>
 #include <iostream>
 #include <nlohmann/json.hpp>
+#include <stdexcept>
 
 #include <Asset/AssetDatabase/FileSystemDatabase.h>
 #include <Asset/AssetManager/AssetManager.h>
@@ -18,10 +19,11 @@
 #include <Framework/Object/GameObject.h>
 #include <Framework/Scene/LevelAsset.h>
 #include <Framework/Scene/SceneAsset.h>
-#include <Framework/Tools/ComplexRenderGraphBuilder.h>
 #include <Framework/World/Scene.h>
 #include <Framework/World/WorldSystem.h>
 #include <Render/FullRenderSystem.h>
+#include <Render/Pipeline/RenderGraph/RenderGraph.h>
+#include <Script/ScriptRuntime.h>
 
 #include "../common/ExampleSupport.h"
 
@@ -99,14 +101,16 @@ int RunExample(int argc, char **argv) {
     cmc->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_VERBOSE);
     auto asys = cmc->GetAssetManager();
     auto adb = std::dynamic_pointer_cast<FileSystemDatabase>(cmc->GetAssetDatabase());
+    // The frame pipeline is a script asset, so the VM has to exist before any graph is
+    // installed; the builtin assets bring the default pipeline script with them.
+    ScriptRuntime::Initialize();
     cmc->LoadBuiltinAssets(BuiltinAssetsDir());
 
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Loading project");
     cmc->LoadProject(project_path);
-    auto rgb = std::make_unique<ComplexRenderGraphBuilder>(*cmc->GetRenderSystem());
-    RGTextureHandle final_color_id;
-    auto rg = rgb->BuildDefaultRenderGraph(final_color_id);
-    cmc->SetRenderGraph(std::move(rg), final_color_id);
+    if (!cmc->HasRenderGraph() && !cmc->InstallDefaultPipeline()) {
+        throw std::runtime_error("the default pipeline script did not install");
+    }
 
     std::filesystem::path path_in_project = "/imported_resources";
     const auto import_begin = std::chrono::steady_clock::now();
@@ -139,6 +143,10 @@ int RunExample(int argc, char **argv) {
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Entering main loop");
     cmc->LoopFinite(max_frame_count, 0.0f);
     std::filesystem::remove_all(project_path);
+
+    // The graph holds the pipeline script's callbacks: drop it before the VM goes away.
+    cmc->SetRenderGraph(nullptr, RGTextureHandle{});
+    ScriptRuntime::Shutdown();
 
     // cmc->LoopFinite(60, 0.0f);
     // auto level_asset = adb->GetNewAssetRef(AssetPath{*adb, path_in_project / "default_level.asset"}).as<LevelAsset>();
