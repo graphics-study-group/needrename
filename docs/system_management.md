@@ -17,4 +17,3 @@ SystemManager exclusively owns every registered object. Replace dedicated getter
 Register a system after everything its teardown needs. Use `Create<AssetDatabase, FileSystemDatabase>()` to register an implementation under an interface. Destruction always uses the concrete type. Supply a non-throwing third template argument only for work needed before removing the registration, such as clearing runtime bindings. Ordinary destructors can still query earlier dependencies. System references and registry keys are runtime context and never belong in a scene archive.
 
 This change retains the current host script bootstrap. Continue releasing script instances and pipeline graphs before closing that VM until the script migration lands.
-
