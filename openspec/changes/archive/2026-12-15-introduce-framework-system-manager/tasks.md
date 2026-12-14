@@ -20,7 +20,7 @@
 
 ## 4. Integration
 
-- [ ] 4.1 Build and run the MSVC debug suite and exercise editor pause, PhysicsApp manual steps and windowed exit with validation. Verify no extra ticks, GPU lifetime warnings or stale services.
+- [x] 4.1 Build and run the MSVC debug suite and exercise editor pause, PhysicsApp manual steps and windowed exit with validation. Verify no extra ticks, GPU lifetime warnings or stale services.
 - [x] 4.2 Build the browser preset.
 
 ## Verification record
