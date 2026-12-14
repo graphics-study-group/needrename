@@ -6,12 +6,17 @@ Defines script assets and script components as first-class project assets: the s
 
 ### Requirement: ScriptAsset stores source in a sidecar, source-only in v1
 
-`ScriptAsset` SHALL serialize as `%type` `"Engine::ScriptAsset"` (name final from day one) with its human-authored source in a numbered `.luau` extra-data sidecar, and loading SHALL compile the source through the VM. The v1 serialized form SHALL NOT carry a store-mode or bytecode field; a later bytecode mode, if introduced, SHALL be additive so previously saved assets load unchanged.
+`ScriptAsset` SHALL serialize as `%type` `"Engine::ScriptAsset"` (name final from day one) with its human-authored source in a numbered `.luau` extra-data sidecar, and loading in Framework SHALL compile the source through the owning VM. The v1 serialized form SHALL NOT carry a store-mode or bytecode field; a later bytecode mode, if introduced, SHALL be additive so previously saved assets load unchanged.
 
 #### Scenario: Import and reload round-trip
 
 - **WHEN** a `.luau` file is imported and the resulting asset is reloaded
 - **THEN** the source loads from the sidecar and compiles, and the GUID is stable across the round-trip
+
+#### Scenario: Asset loading before host binding
+- **WHEN** a tool reads the sidecar without a bound VM
+- **THEN** source and GUID are available without executing code
+- **AND** Framework resolves declarations in the destination VM before inspection or activation
 
 #### Scenario: Serialized form stays minimal
 

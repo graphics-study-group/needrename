@@ -29,14 +29,11 @@ requirement is documented where hosts install (`MainClass::InstallDefaultPipelin
 and in `docs/render_pipeline_scripts.md`, and failing it is a critical log plus no
 graph, not a crash (D5).
 
-### D2. The framework names the host options; the script module translates them
+### D2. Direct installation in Framework
 
-`MainClass` (Framework) cannot include the script module's `PipelineScriptOptions`,
-because the script module is built on top of the framework. The factory signature
-therefore carries `MainClass::PipelineBuildOptions` — plain floats, a bit mask and a
-bool — and `ScriptRuntime`'s factory copies them into the script-side struct it does
-own. The framework stays ignorant of the VM; the VM stays ignorant of who set the
-values.
+The first version registered a process-global pipeline factory to avoid a reverse link. The revised EngineScript provides execution independently. Framework owns the pipeline builder and calls it directly with its managed ScriptSystem, renderer, active camera query, optional GUI and a single set of build options. Remove `SetPipelineScriptFactory`, static factory storage and duplicate option translation. Keep the installed graph and present handle unchanged until asset loading, script execution and compilation all succeed.
+
+Framework initializes the VM after host reflection registration. Applications still mount builtin assets and choose when to install a graph. No application calls static VM APIs. If a build fails, discard candidate callbacks while the VM is live.
 
 ### D3. `MainClass` decides the skip field and the colour plumbing, the host states the overlay
 
@@ -61,8 +58,7 @@ one a level installed. The app then rendered *its* graph and ignored the level's
 which meant a level with a pipeline script produced a null graph and a crash in the
 readback path. With the default installed through `MainClass`, the app reads
 `GetRenderGraph()` / `GetFinalColorAttachmentId()` instead, so a level's choice
-actually renders — and there is one graph to clear before the VM shuts down (the
-destructor now does that explicitly, because the graph holds script callbacks).
+actually renders. The app releases its own dependent resources and borrowed views before Framework shutdown. MainClass drains GPU work, destroys its installed graph and then stops managed systems. The world releases scene components before ScriptSystem closes. The editor releases any separately owned graph before requesting shutdown.
 
 ### D5. No silent fallback when nothing is installed
 
@@ -106,10 +102,9 @@ sidecar and the export/staging rules carry both files unchanged.
 ## Verification
 
 - `cmake --build --preset msvc-debug`, `ctest --preset msvc-debug`: the full suite,
-  including the new `default_pipeline_test` and the unchanged `script_pipeline_test`
+  including the new `default_pipeline_test` and the migrated `script_pipeline_test`
   (facade twin) and `luau_analyze_pipeline_scripts`.
 - The default pipeline records three headless frames and presents them (the same
   path `RunOneFrame` uses), so a graph the compiler rejects fails the test.
 - `msvc-release` build and suite, for the option-plumbing path at optimization.
-- Not automated: a windowed visual A/B against a capture of the C++ default, and a
-  Vulkan validation run across a window resize (both need a window and a human).
+- Windowed verification is pending. Use the shared acceptance record in `add-render-graph-scripting/design.md` at the migrated revision, with C++ captures from `7716f467`. Check the visual comparison, pass checklist and resize validation there and reference that evidence here before closing task 6.4. Preserve the record with its change after archive.

@@ -1,12 +1,12 @@
-# default-render-pipeline
+## Purpose
 
-Delta spec for the engine's default frame pipeline being a builtin script asset. Change: `ComplexRenderGraphBuilder` is deleted; the default pipeline is `builtin://pipeline/default_pipeline.asset`, installed by the host through `MainClass::InstallDefaultPipeline`.
+Define the builtin scripted frame, its host options, graph ownership and behavior when installation fails.
 
 ## ADDED Requirements
 
 ### Requirement: The default frame pipeline ships as a builtin script asset
 
-The engine's default frame pipeline SHALL be a `ScriptAsset` registered in the builtin asset mount at `builtin://pipeline/default_pipeline.asset`, with its script source carried as a `.luau` extra-data sidecar. It SHALL build the frame the engine previously built in C++: the shadow-cascade passes, the main lit pass, the bloom compute pass, and a GUI overlay pass when the host has a GUI. The engine SHALL NOT ship a C++ implementation of the default pipeline.
+The engine's default frame pipeline SHALL be a `ScriptAsset` registered in the builtin asset mount at `builtin://pipeline/default_pipeline.asset`, with its script source carried as a `.luau` extra-data sidecar. It SHALL build the frame the engine previously built in C++: the shadow-cascade passes, the main lit pass, the bloom compute pass, and a GUI overlay pass when the host explicitly enables its overlay. The engine SHALL NOT ship a C++ implementation of the default pipeline.
 
 #### Scenario: The builtin mount registers the pipeline
 
@@ -30,11 +30,11 @@ The engine's default frame pipeline SHALL be a `ScriptAsset` registered in the b
 
 ### Requirement: Hosts install the default pipeline through one seam
 
-`MainClass` SHALL expose `InstallDefaultPipeline()`, which resolves the builtin pipeline asset and installs the graph its script builds, atomically: on any failure (asset not registered, script runtime not initialized, script error, compilation failure) it SHALL leave the previously installed graph untouched, report at critical level, and return false. The installed graph SHALL be readable through `MainClass::GetRenderGraph()` and `MainClass::GetFinalColorAttachmentId()`, and the host SHALL NOT need to hold a second ownership of it.
+`MainClass::InstallDefaultPipeline()` SHALL resolve and build the builtin asset using Framework's managed ScriptSystem. Missing asset or VM, load, script or compilation errors SHALL log at critical level, return false and preserve the installed graph and present handle. MainClass SHALL own the graph and expose `GetRenderGraph()` and `GetFinalColorAttachmentId()` for borrowed access.
 
 #### Scenario: A host installs the default
 
-- **WHEN** a host calls `InstallDefaultPipeline()` after loading the builtin assets with the script runtime initialized
+- **WHEN** a host calls `InstallDefaultPipeline()` after loading the builtin assets with Framework initialized
 - **THEN** the default pipeline's compiled graph is installed, `HasRenderGraph()` is true, and `GetRenderGraph()` returns it
 
 #### Scenario: Failure keeps the previous graph
@@ -52,14 +52,19 @@ The engine's default frame pipeline SHALL be a `ScriptAsset` registered in the b
 - **WHEN** the frame loop runs with no graph installed
 - **THEN** it reports at critical level that no render graph is installed and skips frames, without dereferencing a null graph
 
+### Requirement: Framework manages the graph lifetime
+
+Framework SHALL install pipeline scripts directly without a static factory or host VM lifecycle calls. Framework shutdown SHALL retire the installed graph after GPU work is drained and before the world, VM or renderer stops.
+
 #### Scenario: Graph outlives nobody
 
-- **WHEN** a host shuts the script runtime down
-- **THEN** it clears the installed graph first (the graph holds the pipeline script's callbacks), and `MainClass`'s own teardown clears it before the render system is destroyed
+- **WHEN** PhysicsApp or an example ends with a script graph installed
+- **THEN** Framework releases the graph callbacks once while the originating VM is live
+- **AND** the host performs no manual script or graph cleanup for the installed pipeline
 
 ### Requirement: A pipeline script is configured by the host
 
-The options a host supplies to a pipeline build SHALL reach the script as ordinary instance fields: the linear background colour (`self.background`), the `MainClass::DiagnosticSkip` bits (`self.skip`), and whether the host draws a GUI overlay (`self.gui_overlay`). The framework SHALL carry these as its own option struct, so it does not depend on the script module. The diagnostic bits SHALL be derived by `MainClass`; the background colour and the overlay statement SHALL be host-supplied, because only the host knows its clear colour and whether it created a GUI backend.
+Framework SHALL pass the host's linear clear colour (`self.background`), the `MainClass::DiagnosticSkip` flags derived by MainClass (`self.skip`) and the host's explicit GUI overlay decision (`self.gui_overlay`) as script instance fields. The presence of a GUI service alone SHALL NOT enable the overlay.
 
 #### Scenario: Skip bits reach the script
 

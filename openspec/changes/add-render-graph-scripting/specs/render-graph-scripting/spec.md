@@ -6,7 +6,11 @@ Defines script-authored render pipelines: the high-level declaration and command
 
 ### Requirement: The facade exposes declaration and high-level commands only
 
-Pipeline scripts SHALL author graphs through a facade covering: requesting transient textures (fixed and window-relative resizable forms), requesting transient buffers, importing external resources with a declared previous access, and declaring passes (name, affinity, per-resource access roles, color/depth attachments with load/store/clear). Pass execute callbacks SHALL receive a command-recording table exposing high-level commands (renderer-list drawing by material tag, single-mesh drawing, color blit, skybox and GUI composition one-liners, string-keyed compute dispatch). The facade SHALL NOT expose barrier placement, descriptor-set manipulation, frame lifecycle (acquire/submit/present), or present-access authoring to scripts.
+Framework SHALL expose transient textures with fixed or relative sizing, transient buffers, external imports with prior access, and passes with affinity, access roles, attachments and load/store actions. Scripts SHALL have no barrier, descriptor management, frame lifecycle or present-access APIs.
+
+#### Scenario: Commands available during pass recording
+- **WHEN** a script records a pass
+- **THEN** it receives renderer-list drawing by tag, single-mesh drawing, blit, skybox, GUI composition and compute dispatch with string keys
 
 #### Scenario: Script builds a multi-pass graph
 
@@ -17,6 +21,15 @@ Pipeline scripts SHALL author graphs through a facade covering: requesting trans
 
 - **WHEN** the facade's bound surface is enumerated
 - **THEN** no barrier, descriptor-set, frame-lifecycle, or present-access entry point exists for scripts
+
+### Requirement: Framework owns pipeline bindings
+
+Framework SHALL use its managed ScriptSystem for pipeline builds and callbacks. Graphs SHALL retain callbacks from their originating VM until retirement. No pass SHALL consult a process-wide VM or require an active GameObject.
+
+#### Scenario: Replacing a pipeline
+- **WHEN** an installed graph is replaced and retired
+- **THEN** its callback references are released once while the VM is alive and only the new graph records subsequent frames
+- **AND** a failed candidate releases its own references without invalidating the installed graph
 
 ### Requirement: A pipeline script owns the whole frame graph with atomic installation
 
@@ -34,7 +47,7 @@ A pipeline script SHALL build one complete frame graph and install it through th
 
 ### Requirement: Levels select their pipeline script
 
-`LevelAsset` SHALL carry an optional pipeline-script asset reference. A level carrying the reference SHALL have that script's graph installed when loaded; a level without it SHALL leave the frame to the host, which installs the engine's default pipeline (itself a builtin script asset — see the `builtin-default-pipeline` change).
+`LevelAsset` SHALL carry an optional pipeline-script asset reference. A level carrying the reference SHALL have that script's graph installed when loaded; a level without it SHALL leave the frame to the host for explicit installation.
 
 #### Scenario: Script pipeline on load
 
@@ -43,7 +56,7 @@ A pipeline script SHALL build one complete frame graph and install it through th
 
 #### Scenario: Absent reference leaves the host in charge
 
-- **WHEN** a level without a pipeline-script reference loads
+- **WHEN** a level without a pipeline-script reference loads into a host with no graph
 - **THEN** nothing is installed by the level, `MainClass::HasRenderGraph()` is false, and the host installs its own pipeline (the engine default, or its own graph)
 
 ### Requirement: Pass callbacks run per frame with contained errors
@@ -57,7 +70,11 @@ Each script pass callback SHALL be invoked once per frame per pass while its gra
 
 ### Requirement: The default pipeline ports to a script with defined acceptance
 
-The engine's default pipeline (shadow-cascade passes sharing a reusable script module, main lit pass, bloom compute pass, optional GUI overlay pass, diagnostic-skip toggles) SHALL be ported to a shipped pipeline script. Acceptance SHALL require all of: a feature-parity checklist (every pass and toggle present), a clean Vulkan validation run including resize, a structural equivalence assertion (the script-built compiled graph's pass names and declared accesses match the C++ default builder's), and a recorded manual A/B comparison. Pixel-identity is explicitly not required. The C++ default builder SHALL stay in place during this change as the fallback and carry deprecation notes; its removal, which makes the script the only default, is the follow-up change `builtin-default-pipeline`.
+The shipped port SHALL match the original C++ default's pass families, diagnostic switches, compiled pass names and declared accesses. Acceptance SHALL include an automated structural comparison, a feature checklist, recorded manual visual comparison and Vulkan validation across resize. Exact pixel identity is unnecessary.
+
+#### Scenario: Visual comparison is recorded
+- **WHEN** the same scene and camera run with the original C++ default and the current builtin script
+- **THEN** the record identifies both revisions and settings, captures both results and explains visible differences
 
 #### Scenario: Pilot feature parity
 
@@ -66,7 +83,7 @@ The engine's default pipeline (shadow-cascade passes sharing a reusable script m
 
 #### Scenario: Structural equivalence is asserted
 
-- **WHEN** both graphs are compiled and their pass lists (names and declared accesses) are compared programmatically
+- **WHEN** the compiled script pass list is checked against the recorded C++ pass names and declared accesses
 - **THEN** the comparison passes as an automated test
 
 #### Scenario: Validation stays clean under resize

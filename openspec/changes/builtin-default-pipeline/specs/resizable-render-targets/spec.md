@@ -1,7 +1,3 @@
-# resizable-render-targets
-
-Delta spec for resizable render targets. Change: the requirements about the default graph's sizes are stated on the default pipeline asset, now that the C++ builder is gone.
-
 ## MODIFIED Requirements
 
 ### Requirement: Presentable frame follows the swapchain size

@@ -1,12 +1,12 @@
 ## Context
 
-The graph compiler already owns every hard part (topological ordering, cycle detection, barrier synthesis, transient materialization and lifetime, cross-queue grouping — `engine/Render/Pipeline/RenderGraph/`), and transient buffers exist (`render-graph-transient-buffers`). The high-level command surface exists (`CommandBuffer::DrawRenderers` tag-dispatch, `BlitColorImage`, string-keyed `ComputeKernel::Dispatch`). Scripts install through `MainClass::SetRenderGraph`. See proposal.md for motivation; the script runtime and method metadata land in prerequisite changes.
+The graph compiler owns ordering, synchronization and resources. The original facade in `engine/Script/Render/` includes MainClass, WorldSystem and the Framework shadow helper. Moving only ScriptComponent would leave both a link cycle and render dependencies on the standalone VM. The archived reflection metadata supports the binding work.
 
 ## Goals / Non-Goals
 
 **Goals:**
 
-- A thin facade: one C closure per builder/command operation over the existing C++ API — no parallel scripting graph model.
+- A thin facade: one host binding per builder/command operation over the existing C++ API — no parallel scripting graph model.
 - Atomic graph swaps; scripts never author synchronization.
 - The pilot port as the proof, with an automated (not eyeball-only) equivalence check.
 
@@ -17,6 +17,13 @@ The graph compiler already owns every hard part (topological ordering, cycle det
 - Editor pipeline migration (the editor graph stays C++ for now).
 
 ## Decisions
+
+**D0. Framework owns both sides of a pipeline call**
+
+Place RenderGraphFacade and RenderPipelineScript under `engine/Framework/Script/` with Framework exports. Use the ScriptSystem binding API, with the current VM supplied explicitly, for module loading, callback references, argument conversion and protected calls. MainClass supplies renderer, a borrowed camera query, host options and optional GUI. Resolve the current camera at record time. Keep per-record command access valid only during that call. No reverse dependency or process-global callback registry is needed.
+
+A candidate graph owns its callback references until successful transfer or failure cleanup. Retire graphs only after relevant GPU work is safe. Release references through the originating VM, including on exceptions. Host shutdown drains the graph before the world and VM. Tests owning temporary graphs must release them before Framework shutdown.
+
 
 **D1: Imperative facade mirroring the C++ builder one-to-one.**
 Scripts call `rg:CreateTexture(desc, scaleX, scaleY)`, `rg:AddPass(...)`, etc. — direct closures over `RenderGraphBuilder`. A table-driven declarative schema was rejected: pass bodies are inherently imperative (record-time draw commands), so a declarative layer would wrap an imperative core without removing any concept, only adding one.
@@ -30,14 +37,17 @@ The facade simply never binds barrier, descriptor-set, frame-manager, or present
 **D4: Atomic install with engine-derived present access.**
 Build-and-compile happens entirely before `SetRenderGraph` is called; failures keep the old graph (already the shape of the seam — `SetRenderGraph` receives an owning `unique_ptr` only on success). Present last access comes from the compiled graph (the prerequisite direct fix) — with script pipelines varying their final pass (bloom on/off, GUI on/off), caller-side constants are provably wrong, so the derivation moves into the graph where the topology lives.
 
-**D5: `LevelAsset.pipeline_script` optional field; fallback preserved.**
-Absence keeps the C++ default builder — migration is per-level, one project at a time, and both builders produce the same `RenderGraph` type so the seam is indifferent to authorship. The editor app (which builds its own graph) is untouched.
+**D5. Optional level selection**
 
-**D6: Pilot acceptance via structural equivalence, not pixels.**
-The script drives the same builder calls, so compiled-graph structure (pass names, declared accesses) is the honest comparison; pixel-identity would only add float-order fragility. The check is an automated test compiling both graphs and diffing pass lists; feature-parity checklist, validation-clean (including resize — resizable RTTs and record-time extents mean no rebuild path is needed), and a recorded manual A/B complete acceptance.
+A level override attempts atomic installation. Absence requests no install. On fresh startup the host can choose the builtin script or a custom graph. An existing graph is unaffected by a failed build. The editor retains its separate graph.
 
-**D7: Shared sub-pipelines are plain script modules.**
-Shadow cascades port as a script module function mirroring the C++ `AddShadowCascadePasses` helper (slot importing stays: light slots are imported unconditionally so lights can appear without graph rebuilds). This validates the composition story without new engine surface.
+**D6. Acceptance evidence**
+
+Revision `7716f467` retains the C++ builder and `script_pipeline_pilot_test`. The current `default_pipeline_test` uses captured pass data and `script_pipeline_test` compares a small graph with a C++ twin. Keep both checks. Record the visual comparison and validation run once for both changes in the verification section below.
+
+**D7. Shadow integration**
+
+The shipped script calls `rg:AddShadowCascadePasses`. Framework binds its existing shared shadow helper, keeping slots imported regardless of active lights. Additional sub-pipelines can use ordinary modules.
 
 **D8: CI analyze as a ctest.**
 The test invokes the host `luau-analyze` over shipped pipeline scripts with engine declarations; native presets run it, the browser preset has tests disabled by design. Analyzer/VM same-version lockstep is inherited from the vendored pin.
@@ -45,22 +55,22 @@ The test invokes the host `luau-analyze` over shipped pipeline scripts with engi
 ## Risks / Trade-offs
 
 - [Partial-frame recording on pass errors] -> deliberately kept (a half-recorded declarative pass yields a visual gap, not a torn loop); the pass is disabled after first error, so the window is one frame.
-- [Facade/C++ builder drift] -> the pilot's structural-equivalence test pins the script to the C++ builder's shape; any C++ builder change that breaks parity fails the test.
-- [Present-access dependency ordering] -> the direct fix must land first; the facade task list enforces the ordering and the equivalence test would fail loudly otherwise.
+- A stale expected pass list can mask drift. Preserve the original revision and review any update to the captured structure.
 
 ## Migration Plan
 
-Facade and pipeline kind first (headless two-pass script graph), then level selection, then the pilot port with the equivalence test, then CI. The C++ default builder keeps working as fallback throughout; its removal (with editor-graph migration) is an explicit follow-up change after the pilot holds in real use.
-
-## Open Questions
-
-(none)
+Move the facade and its tests with the Script dependency reversal and direct MainClass installation. Verify clean native and browser builds before separating subsequent changes. Revert that coordinated migration together on failure.
 
 ## Verification notes
 
-- Structural equivalence is automated: `test/engine/headless/script_pipeline_pilot_test`
-  compiles the shipped script's graph and `ComplexRenderGraphBuilder`'s graph and
-  compares pass names and declared access roles pass by pass, then records three
+**Shared windowed acceptance record (pending).** For tasks 3.1, 3.3, 3.4 and builtin task 6.4, compare the C++ default at `7716f467` and the migrated revision. Record build, scene, camera, extent, toggles, capture locations, shadow/lit/bloom/overlay observations, resize sequence, validation messages and evidence of no rebuild. Record failures and retest after fixes. A headless pass alone leaves these tasks open.
+
+**Historical pilot evidence**
+
+
+- The original structural check at `7716f467` used `test/engine/headless/script_pipeline_pilot_test`
+  to compile the shipped script's graph and `ComplexRenderGraphBuilder`'s graph and
+  compare pass names and declared access roles pass by pass, then record three
   headless frames of the script graph. `RenderGraph::GetPassSummaries()` exists for
   exactly this comparison.
 - The facade's red lines are checked by the declaration shipped to tooling: no
@@ -73,4 +83,3 @@ Facade and pipeline kind first (headless two-pass script graph), then level sele
   than claimed: the windowed visual A/B against the C++ default, and a Vulkan
   validation run across a window resize. The headless frames already record under
   the validation layers.
-

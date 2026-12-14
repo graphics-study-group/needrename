@@ -1,7 +1,3 @@
-# headless-present-pipeline
-
-Delta spec for the headless present pipeline. Change: the default frame graph is built by a script asset, so the requirement that enumerated extent consumers is restated without the C++ builder it named.
-
 ## REMOVED Requirements
 
 ### Requirement: Extent and color format consumers use IPresentProvider

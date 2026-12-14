@@ -1,7 +1,3 @@
-# render-graph-model-matrix-input
-
-Delta spec for the default pipeline's model matrices input. Change: `ComplexRenderGraphBuilder` is deleted; the default pipeline is a script asset, so the requirement is restated on the script and the facade it uses.
-
 ## REMOVED Requirements
 
 ### Requirement: ComplexRenderGraphBuilder imports the render-owned model matrices buffer
@@ -14,12 +10,11 @@ Delta spec for the default pipeline's model matrices input. Change: `ComplexRend
 
 ### Requirement: The default pipeline imports the render-owned model matrices buffer
 
-The shipped default pipeline script (`builtin://pipeline/default_pipeline.asset`) SHALL take no model matrices input. It SHALL import the render system's model matrices buffer unconditionally through `rg:ImportModelMatrices()` and SHALL:
-1. Import the buffer with `prev_access = ShaderRandomWrite` (the facade's fixed import contract)
-2. Declare a read on the shadow cascade passes
-3. Declare a read on the main lit pass
+The builtin default SHALL take no model matrices argument. It SHALL always call `rg:ImportModelMatrices()` with the facade's fixed `prev_access = ShaderRandomWrite` and declare reads on every shadow cascade and the main lit pass. The graph SHALL keep the same render-owned buffer object across storage reallocations and require no rebuild when the producer starts writing.
 
-The import SHALL NOT depend on any build-time condition, and the built graph SHALL NOT need to be rebuilt when the producer starts writing. The graph SHALL hold a reference to the buffer object, which stays valid for the graph's lifetime because the object is never replaced — only its storage may be reallocated in place.
+#### Scenario: Lit pass consumes model matrices
+- **WHEN** the builtin graph is compiled
+- **THEN** the main lit pass declares a read of the buffer imported with previous access `ShaderRandomWrite`
 
 #### Scenario: Model matrices used in the shadow passes
 

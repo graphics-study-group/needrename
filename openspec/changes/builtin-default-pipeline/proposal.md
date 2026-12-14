@@ -1,16 +1,6 @@
 ## Why
 
-The engine now has two implementations of the same frame: `ComplexRenderGraphBuilder`
-in C++ and `builtin_assets/pipeline/default_pipeline.luau` as a script. They were
-kept side by side only while the script port soaked, and the cost of that is exactly
-what the pilot measured: every pipeline change has to be written twice, and the
-fallback silently lags the asset that is supposed to replace it. The pilot has held
-(structural equivalence, validation-clean headless frames, type-checked script), so
-the C++ default pipeline is now dead weight with a deprecation banner.
-
-The engine's default frame pipeline should be what every other pipeline already is:
-an asset. Builtin, versioned, inspectable, replaceable per level, and authored in
-the same language as the level that overrides it.
+The pilot duplicated the C++ default frame in Luau. A single builtin script lets levels override that frame while Framework owns loading, installation and teardown through its managed ScriptSystem.
 
 ## What Changes
 
@@ -22,8 +12,7 @@ the same language as the level that overrides it.
 - **`MainClass` owns the seam**: `InstallDefaultPipeline()` builds and installs the
   builtin asset's graph, `GetRenderGraph()` / `GetFinalColorAttachmentId()` let a
   host render the graph it installed, and `SetPipelineBackgroundColor` supplies the
-  clear colour. The pipeline-script factory gains the host options
-  (`PipelineBuildOptions`: background, diagnostic skips, GUI overlay).
+  clear colour. Framework passes background, diagnostic skips and overlay directly to its pipeline builder. **BREAKING** Remove the in-development static factory and all application VM lifecycle calls.
 - **All call sites install instead of build**: the physics app, the external-resource
   example and the windowed tests call `InstallDefaultPipeline()` when the level named
   no pipeline; the physics app stops keeping a second ownership of the graph, which
@@ -44,6 +33,9 @@ the same language as the level that overrides it.
 
 ### Modified Capabilities
 
+- `framework-module` updates layout and exports after the C++ builder is removed.
+- `physics-app` defines graph selection and ownership at commit.
+
 - `render-graph-model-matrix-input`: the requirement is now stated on the default
   pipeline script (it imports the render-owned buffer through the facade) instead of
   on a C++ builder that no longer exists.
@@ -54,8 +46,10 @@ the same language as the level that overrides it.
 
 ## Impact
 
+Depends on `introduce-framework-system-manager`, `add-engine-script-runtime` and `add-render-graph-scripting`. Ship the direct install path with the facade move to keep the library graph acyclic.
+
 - Code: `engine/Framework/MainClass.{h,cpp}` (install seam, accessors, options),
-  `engine/Script/ScriptRuntime.cpp` (factory option mapping), deletion of
+  `engine/Framework/Script/` (direct option mapping), deletion of
   `engine/Framework/Tools/ComplexRenderGraphBuilder.{h,cpp}`, `app/physics/PhysicsApp.cpp`,
   `example/external_resource_loading_example/main.cpp`, two windowed tests.
 - Data: `builtin_assets/pipeline/` gains an `.asset` and renames the script to its

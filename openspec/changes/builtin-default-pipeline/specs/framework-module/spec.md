@@ -1,22 +1,22 @@
-# framework-module
-
-Delta spec for the Framework module layout. Change: `ComplexRenderGraphBuilder` is deleted, so the module no longer carries a temporary C++ render-graph builder; `Tools/` keeps the shared shadow-resource helper.
-
 ## MODIFIED Requirements
 
 ### Requirement: Framework internal directory layout
 
-The Framework module SHALL organize its sources into PascalCase directories:
+Framework SHALL organize its sources into PascalCase directories and keep host integration and component types in Framework.
 
-- `Framework/` root: `MainClass.h`, `MainClass.cpp`
-- `World/`: Scene, WorldSystem, Handle, EventQueue (moved from `world/`)
-- `Object/`: GameObject (moved from `object/`)
-- `Component/`: component base + TransformComponent/RenderComponent/physics components (moved from `component/`)
-- `Scene/`: SceneAsset, LevelAsset
-- `Import/`: GltfLoader, ObjLoader, Importer, ImportSharedUtil, ImportTypes, MaterialUtils, TextureImportUtils, UrdfLoader, UrdfTypes
-- `Bridge/`: PhysicsAdaptor, PhysicsDescriptors, Internal (moved from `world/physics/`)
-- `Input/`: Input
-- `Tools/`: ShadowCascadeResources
+#### Scenario: Framework source ownership
+
+- **WHEN** the installed headers and source tree are inspected
+- **THEN** `Framework/` root contains `MainClass.h`, `MainClass.cpp`, SystemManager
+- **AND** `World/` contains Scene, WorldSystem, Handle, EventQueue
+- **AND** `Object/` contains GameObject
+- **AND** `Component/` contains component base + TransformComponent/RenderComponent/physics components and ScriptComponent
+- **AND** `Scene/` contains SceneAsset, LevelAsset
+- **AND** `Import/` contains GltfLoader, ObjLoader, Importer, ImportSharedUtil, ImportTypes, ScriptImporter, MaterialUtils, TextureImportUtils, UrdfLoader, UrdfTypes
+- **AND** `Bridge/` contains PhysicsAdaptor, PhysicsDescriptors, Internal
+- **AND** `Input/` contains Input
+- **AND** `Script/` contains behavior bindings and render-graph script facade
+- **AND** `Tools/` contains ShadowCascadeResources
 
 #### Scenario: PascalCase directories exist
 
@@ -30,7 +30,7 @@ The Framework module SHALL organize its sources into PascalCase directories:
 - **THEN** `GltfLoader`, `ObjLoader`, `Importer`, `UrdfLoader`, and the import utilities exist under `engine/Framework/Import/`
 - **AND** no loader or importer sources remain under `engine/Render/Loader/`
 
-#### Scenario: The Framework carries no render-graph builder of its own
+#### Scenario: Framework carries no C++ default frame builder
 
 - **WHEN** the source tree is inspected
 - **THEN** `engine/Framework/Tools/` contains no frame-pipeline builder
@@ -38,7 +38,7 @@ The Framework module SHALL organize its sources into PascalCase directories:
 
 ### Requirement: Framework export contract
 
-`Framework/framework_export.h` SHALL define `FRAMEWORK_API` keyed on `FRAMEWORK_DLL_EXPORTS` (dllexport when building the module, dllimport otherwise, empty on non-Windows). Every public class in the Framework module SHALL be annotated, including at minimum: `MainClass`, `WorldSystem`, `Scene`, `GameObject`, `Component`, all components, `SceneAsset`, `LevelAsset`, `Handle`, `EventQueue`, `Input`, `PhysicsAdaptor`, `GltfLoader`, `ObjLoader`, `Importer`, and the import utilities.
+`Framework/framework_export.h` SHALL define `FRAMEWORK_API` keyed on `FRAMEWORK_DLL_EXPORTS` (dllexport when building the module, dllimport otherwise, empty on non-Windows). Every public class in the Framework module SHALL be annotated, including at minimum: `MainClass`, `SystemManager`, `WorldSystem`, `Scene`, `GameObject`, `Component`, all components, `SceneAsset`, `LevelAsset`, `Handle`, `EventQueue`, `Input`, `PhysicsAdaptor`, `GltfLoader`, `ObjLoader`, `Importer`, and the import utilities.
 
 #### Scenario: Export macro exists and is applied
 

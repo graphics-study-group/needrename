@@ -1,19 +1,14 @@
-# physics-app
-
-Delta spec for the physics app. Change: the app installs the engine's default pipeline (a builtin script asset) instead of building a graph in C++, and renders the graph `MainClass` owns.
-
 ## MODIFIED Requirements
 
 ### Requirement: CommitScene performs one-way commit
 
-`CommitScene` SHALL, in order: flush the command queue; add and process init events (component Init/Awake, joint setup); flush physics (adaptor conversion + GPU buffer sync); ensure the render-owned model matrices buffer can hold the scene's rigid body slot count and produce model matrices into it once; install the frame pipeline — the level's own if it named a pipeline script, otherwise the engine's default via `MainClass::InstallDefaultPipeline()`; and set the freeze flag. After commit the simulation SHALL start paused.
-
-The app SHALL render the graph `MainClass` owns (read through `MainClass::GetRenderGraph()` and `GetFinalColorAttachmentId()`), not a second graph of its own. The model matrices buffer SHALL be obtained from the render system; `CommitScene` SHALL NOT forward a physics-owned buffer, and the pipeline install SHALL take no model matrices argument.
+`CommitScene` SHALL flush commands, process initialization events, flush physics, size and populate render-owned model matrices once, keep the level graph or install the builtin default, then freeze the scene and start paused. The app SHALL borrow the MainClass graph and present handle. No physics-owned buffer or model matrix argument SHALL be passed to installation.
 
 #### Scenario: Commit sequence freezes and pauses
 
 - **WHEN** `CommitScene` returns
 - **THEN** all pending scene work is flushed, model matrices have been produced once, a frame pipeline is installed, the scene is frozen, and the simulation is paused
+- **AND** the app reads `MainClass::GetRenderGraph()` and `GetFinalColorAttachmentId()` without owning a second graph
 
 #### Scenario: The default pipeline is installed when the level names none
 
