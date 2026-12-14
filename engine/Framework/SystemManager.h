@@ -4,6 +4,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <typeindex>
 #include <unordered_map>
 #include <utility>
@@ -32,20 +33,6 @@ namespace Engine {
          * @brief Disallow copy assignment to preserve ownership.
          */
         SystemManager &operator=(const SystemManager &) = delete;
-
-        /**
-         * @brief Construct and register a system owned by this manager.
-         *
-         * @tparam T System type to register.
-         * @tparam Args Constructor argument types.
-         * @param args Arguments forwarded to the constructor.
-         * @return A borrowed reference valid until the system is retired.
-         * @throws std::logic_error If registration is closed, nested, or duplicated.
-         */
-        template <class T, class... Args>
-        T &Create(Args &&...args) {
-            return *CreateShared<T>(nullptr, std::forward<Args>(args)...);
-        }
 
         /**
          * @brief Look up an optional system.
@@ -89,43 +76,55 @@ namespace Engine {
          */
         void Shutdown() noexcept;
 
-    private:
-        friend class MainClass;
-        using Stop = void (*)(void *) noexcept;
-        struct Entry {
-            std::type_index key;
-            std::shared_ptr<void> owner;
-            Stop stop;
-        };
-
         /**
          * @brief Register a concrete implementation under its exposed type.
          *
-         * The stop callback releases resources even if a legacy getter retains ownership.
+         * The optional callback runs while the service can still be queried.
          * @tparam T Exposed system type.
          * @tparam Concrete Implementation to construct.
+         * @tparam OnStop Non-throwing callback accepting T by reference, or nullptr.
          * @tparam Args Constructor argument types.
-         * @param stop Optional callback invoked before removing the registration.
          * @param args Arguments forwarded to the constructor.
-         * @return Shared ownership of the registered system.
+         * @return A reference valid until retirement.
+         * @throws std::logic_error If registration is closed, nested, or duplicated.
          */
-        template <class T, class Concrete = T, class... Args>
-        std::shared_ptr<T> CreateShared(Stop stop, Args &&...args) {
+        template <class T, class Concrete = T, auto OnStop = nullptr, class... Args>
+        T &Create(Args &&...args) {
             const std::type_index key(typeid(T));
             if (m_closed || m_creating || Contains<T>()) {
                 throw std::logic_error(std::string("Cannot register system: ") + key.name());
             }
             m_creating = true;
             try {
-                std::shared_ptr<T> object = std::make_shared<Concrete>(std::forward<Args>(args)...);
-                Publish({key, object, stop});
+                auto object = std::make_unique<Concrete>(std::forward<Args>(args)...);
+                T *service = object.get();
+                Stop stop = nullptr;
+                if constexpr (!std::is_same_v<decltype(OnStop), std::nullptr_t>) {
+                    static_assert(noexcept(OnStop(*service)));
+                    stop = [](void *ptr) noexcept { OnStop(*static_cast<T *>(ptr)); };
+                }
+                Publish(
+                    {key,
+                     {object.release(), [](void *ptr) noexcept { delete static_cast<Concrete *>(ptr); }},
+                     service,
+                     stop}
+                );
                 m_creating = false;
-                return object;
+                return *service;
             } catch (...) {
                 m_creating = false;
                 throw;
             }
         }
+
+    private:
+        using Stop = void (*)(void *) noexcept;
+        struct Entry {
+            std::type_index key;
+            std::unique_ptr<void, void (*)(void *) noexcept> owner;
+            void *service;
+            Stop stop;
+        };
 
         /**
          * @brief Append a registration and roll it back if indexing fails.
@@ -150,20 +149,9 @@ namespace Engine {
          */
         void *Find(std::type_index key) const noexcept {
             auto *entry = Lookup(key);
-            return entry ? entry->owner.get() : nullptr;
+            return entry ? entry->service : nullptr;
         }
 
-        /**
-         * @brief Support legacy getters that share ownership.
-         *
-         * @tparam T Registered system type.
-         * @return A shared pointer to the system, or nullptr if unavailable.
-         */
-        template <class T>
-        std::shared_ptr<T> Share() const noexcept {
-            auto *entry = Lookup(typeid(T));
-            return entry ? std::static_pointer_cast<T>(entry->owner) : nullptr;
-        }
         std::vector<Entry> m_entries;
         std::unordered_map<std::type_index, size_t> m_index;
         bool m_creating{};

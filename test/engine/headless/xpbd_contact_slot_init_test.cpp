@@ -18,9 +18,9 @@
 // shape or body index, a dead body, a kinematic pair, zero inverse mass, an invalid
 // normal, a separated contact and a zero impulse.
 
-#include "Render/RenderSystem.h"
 #include "Framework/MainClass.h"
 #include "Render/FullRenderSystem.h"
+#include "Render/RenderSystem.h"
 
 #include "Physics/PhysicsSpirvLoader.h"
 

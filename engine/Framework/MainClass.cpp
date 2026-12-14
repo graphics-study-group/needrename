@@ -1,6 +1,6 @@
+#include "Framework/MainClass.h"
 #include "Asset/AssetDatabase/AssetDatabase.h"
 #include "Render/RenderSystem.h"
-#include "Framework/MainClass.h"
 
 #include <Asset/AssetDatabase/FileSystemDatabase.h>
 #include <Asset/AssetManager/AssetManager.h>
@@ -120,7 +120,7 @@ namespace Engine {
         m_started = true;
         try {
             SDL_SetLogPriorities(sdl_logPrior);
-            std::shared_ptr<SDLWindow> window;
+            SDLWindow *window = nullptr;
 
             if (sdl_window_flags == 0) {
                 // The window flag names the presentation API the window is for. Asking
@@ -135,15 +135,9 @@ namespace Engine {
 
             const bool is_headless = opt->headless;
             if (!is_headless) {
-                window = m_systems.CreateShared<SDLWindow>(
-                    [](void *p) noexcept { static_cast<SDLWindow *>(p)->Shutdown(); },
-                    opt->title.c_str(),
-                    opt->resol_x,
-                    opt->resol_y,
-                    sdl_window_flags
-                );
+                window = &m_systems.Create<SDLWindow>(opt->title.c_str(), opt->resol_x, opt->resol_y, sdl_window_flags);
             }
-            m_systems.CreateShared<TimeSystem>(nullptr);
+            m_systems.Create<TimeSystem>();
             Rhi::DeviceInterface::DeviceConfiguration cfg{
                 .window = is_headless ? nullptr : window->GetWindow(),
                 .application_name = opt->title.c_str(),
@@ -153,32 +147,24 @@ namespace Engine {
             const Rhi::Extent2D render_extent =
                 is_headless ? Rhi::Extent2D{(uint32_t)opt->resol_x, (uint32_t)opt->resol_y}
                             : Rhi::Extent2D{0, 0}; // windowed: render system derives from SDL pixels
-            auto asset_database = m_systems.CreateShared<AssetDatabase, FileSystemDatabase>(nullptr);
-            auto asset_manager = m_systems.CreateShared<AssetManager>([](void *) noexcept { SetAssetRuntime({}); });
-            SetAssetRuntime({asset_manager.get(), asset_database.get()});
-            auto shader_compiler = m_systems.CreateShared<ShaderCompiler>(
-                nullptr, std::static_pointer_cast<FileSystemDatabase>(asset_database)->GetProjectAssetsPath()
+            auto &asset_database = m_systems.Create<AssetDatabase, FileSystemDatabase>();
+            auto &asset_manager =
+                m_systems.Create<AssetManager, AssetManager, [](AssetManager &) noexcept { SetAssetRuntime({}); }>();
+            SetAssetRuntime({&asset_manager, &asset_database});
+            auto &shader_compiler = m_systems.Create<ShaderCompiler>(
+                static_cast<FileSystemDatabase &>(asset_database).GetProjectAssetsPath()
             );
-            auto renderer = m_systems.CreateShared<RenderSystem>(
-                [](void *p) noexcept {
-                    SetRenderRuntime({});
-                    static_cast<RenderSystem *>(p)->Shutdown();
-                },
-                window,
-                *m_device_context,
-                render_extent
-            );
-            renderer->Create();
-            SetRenderRuntime({renderer.get(), shader_compiler.get()});
+            auto &renderer = m_systems.Create<RenderSystem, RenderSystem, [](RenderSystem &system) noexcept {
+                SetRenderRuntime({});
+                system.Shutdown();
+            }>(window, *m_device_context, render_extent);
+            renderer.Create();
+            SetRenderRuntime({&renderer, &shader_compiler});
             if (!is_headless) {
-                auto gui = m_systems.CreateShared<GUISystem>([](void *p) noexcept {
-                    static_cast<GUISystem *>(p)->Shutdown();
-                });
-                m_systems.CreateShared<Input>(nullptr);
+                m_systems.Create<GUISystem>();
+                m_systems.Create<Input>();
             }
-            m_systems.CreateShared<PhysicsSystem>([](void *p) noexcept {
-                static_cast<PhysicsSystem *>(p)->Shutdown();
-            });
+            m_systems.Create<PhysicsSystem>();
             if (!is_headless) {
                 GetSystem<GUISystem>().Create(window->GetWindow());
             }
@@ -190,8 +176,8 @@ namespace Engine {
             RegisterRenderTypes();
             RegisterFrameworkTypes();
 
-            m_systems.CreateShared<WorldSystem>(
-                [](void *p) noexcept { static_cast<WorldSystem *>(p)->Shutdown(); }, m_systems
+            m_systems.Create<WorldSystem, WorldSystem, [](WorldSystem &world) noexcept { world.Shutdown(); }>(
+                m_systems
             );
         } catch (...) {
             Shutdown();

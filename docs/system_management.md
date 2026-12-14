@@ -12,9 +12,9 @@ MainClass owns a SystemManager for one engine run. It creates dependencies first
 
 A manager accepts each public type once. Missing required services and duplicate registrations throw `std::logic_error`. A failed constructor publishes nothing. MainClass rolls back startup on an exception. A standalone manager also unwinds on scope exit.
 
-New accessors borrow the object. Legacy shared-pointer getters share the same allocation. They do not extend the engine run. Release dependent resources before calling `MainClass::Shutdown()`, then discard any retained system pointers without using them. Shutdown is idempotent and the destructor provides a fallback. Keep the MainClass owner alive through explicit shutdown when teardown needs global handle resolution.
+SystemManager exclusively owns every registered object. Replace dedicated getters such as `host->GetWorldSystem()->GetMainSceneRef()` with `host->GetSystem<WorldSystem>().GetMainSceneRef()`. Use `host->TryGetSystem<SDLWindow>()` for a nullable window. Rebuild SDK clients after migration. Release dependent resources before calling `MainClass::Shutdown()`, then discard any retained system pointers without using them. Shutdown is idempotent and the destructor provides a fallback. Keep the MainClass owner alive through explicit shutdown when teardown needs global handle resolution.
 
-Register a system after everything its teardown needs. Systems with legacy shared owners must release dependent resources in a non-throwing stop callback. Other systems may use ordinary destructors. System references and registry keys are runtime context and never belong in a scene archive.
+Register a system after everything its teardown needs. Use `Create<AssetDatabase, FileSystemDatabase>()` to register an implementation under an interface. Destruction always uses the concrete type. Supply a non-throwing third template argument only for work needed before removing the registration, such as clearing runtime bindings. Ordinary destructors can still query earlier dependencies. System references and registry keys are runtime context and never belong in a scene archive.
 
 This change retains the current host script bootstrap. Continue releasing script instances and pipeline graphs before closing that VM until the script migration lands.
 

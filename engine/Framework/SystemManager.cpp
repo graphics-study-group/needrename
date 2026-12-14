@@ -6,9 +6,10 @@ namespace Engine {
     }
 
     void SystemManager::Publish(Entry entry) {
-        m_entries.push_back(entry);
+        const auto key = entry.key;
+        m_entries.push_back(std::move(entry));
         try {
-            m_index.emplace(entry.key, m_entries.size() - 1);
+            m_index.emplace(key, m_entries.size() - 1);
         } catch (...) {
             m_entries.pop_back();
             throw;
@@ -25,7 +26,7 @@ namespace Engine {
         m_closed = true;
         while (!m_entries.empty()) {
             auto &entry = m_entries.back();
-            if (entry.stop) entry.stop(entry.owner.get());
+            if (entry.stop) entry.stop(entry.service);
             m_index.erase(entry.key);
             m_entries.pop_back();
         }

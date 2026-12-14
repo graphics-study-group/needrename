@@ -40,11 +40,6 @@ namespace Engine {
         ~PhysicsSystem();
 
         /**
-         * @brief Release per-scene solvers and clear scene registrations.
-         */
-        void Shutdown() noexcept;
-
-        /**
          * @brief Disable copy construction.
          */
         PhysicsSystem(const PhysicsSystem &) = delete;

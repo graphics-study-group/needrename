@@ -1,5 +1,4 @@
 #include "Asset/AssetDatabase/AssetDatabase.h"
-#include "Render/RenderSystem.h"
 #include "Asset/AssetDatabase/FileSystemDatabase.h"
 #include "Core/Functional/SDLWindow.h"
 #include "Framework/Component/RenderComponent/CameraComponent.h"
@@ -19,6 +18,7 @@
 #include "Render/Pipeline/RenderGraph/RenderGraph.h"
 #include "Render/Pipeline/RenderGraph/RenderGraphBuilder.h"
 #include "Render/Pipeline/RenderGraph/RenderGraphPass.h"
+#include "Render/RenderSystem.h"
 #include "cmake_config.h"
 #include <Core/FileSystem/DataRoot.h>
 

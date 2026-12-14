@@ -160,8 +160,8 @@ int main() {
             failed = true;
         }
         Check(
-            failed && !partial.TryGetSystem<RenderSystem>() && !partial.TryGetSystem<AssetManager>() && !GetAssetRuntime().asset_manager
-                && !GetRenderRuntime().render_system,
+            failed && !partial.TryGetSystem<RenderSystem>() && !partial.TryGetSystem<AssetManager>()
+                && !GetAssetRuntime().asset_manager && !GetRenderRuntime().render_system,
             "invalid headless extent unwinds a partially created renderer and its dependencies"
         );
     }

@@ -9,9 +9,9 @@
 // The test writes a recognisable pattern through the window, **never flushes**, copies the buffer
 // into a readback buffer on the device, and compares what comes back.
 
-#include "Render/RenderSystem.h"
 #include "Framework/MainClass.h"
 #include "Render/FullRenderSystem.h"
+#include "Render/RenderSystem.h"
 #include "Rhi/Buffer/DeviceBuffer.h"
 #include "Rhi/Command/CommandBuffer.h"
 #include "Rhi/Command/CommandEncoder.h"

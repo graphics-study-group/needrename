@@ -68,7 +68,7 @@ namespace Engine {
         /**
          * @brief Construct the render system (before Create()).
          *
-         * @param parent_window  The SDL window; pass an empty/null weak_ptr for
+         * @param parent_window  Borrowed window that must outlive rendering. Pass nullptr for
          *                       headless operation without a window.
          * @param device_context The Rhi device context.
          * @param extent         Reference extent for the offscreen/present
@@ -79,9 +79,7 @@ namespace Engine {
          *                       headless callers must pass a non-zero size
          *                       explicitly or Create() throws.
          */
-        RenderSystem(
-            std::weak_ptr<SDLWindow> parent_window, Rhi::DeviceContext &device_context, Rhi::Extent2D extent = {0, 0}
-        );
+        RenderSystem(SDLWindow *parent_window, Rhi::DeviceContext &device_context, Rhi::Extent2D extent = {0, 0});
 
         RenderSystem(const RenderSystem &) = delete;
         RenderSystem(RenderSystem &&) = delete;

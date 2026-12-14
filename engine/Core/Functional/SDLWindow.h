@@ -28,11 +28,6 @@ namespace Engine {
 
         virtual ~SDLWindow();
 
-        /**
-         * @brief Destroy the native window if it is still open.
-         */
-        void Shutdown() noexcept;
-
         /// Get the underlying pointer of this window
         SDL_Window *GetWindow();
 

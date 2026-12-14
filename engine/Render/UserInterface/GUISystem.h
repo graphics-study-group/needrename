@@ -26,11 +26,6 @@ namespace Engine {
         GUISystem();
         ~GUISystem();
 
-        /**
-         * @brief Release GUI backend resources before the renderer shuts down.
-         */
-        void Shutdown() noexcept;
-
         GUISystem(const GUISystem &) = delete;
         GUISystem(GUISystem &&) = delete;
         void operator=(const GUISystem &) = delete;

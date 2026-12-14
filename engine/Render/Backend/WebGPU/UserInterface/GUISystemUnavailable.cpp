@@ -51,12 +51,7 @@ namespace Engine {
     }
 
     GUISystem::~GUISystem() {
-        Shutdown();
-    }
-
-    void GUISystem::Shutdown() noexcept {
-        if (pimpl) pimpl->CleanUp();
-        pimpl.reset();
+        pimpl->CleanUp();
     }
 
     bool GUISystem::WantCaptureMouse() const {

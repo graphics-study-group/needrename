@@ -49,6 +49,29 @@ namespace {
 } // namespace
 
 int main() {
+    {
+        struct Base {
+            int value = 7;
+        };
+        struct Interface {
+            int id = 42;
+        };
+        struct Concrete : Base, Interface {
+            int &count;
+            explicit Concrete(int &counter) : count(counter) {
+            }
+            ~Concrete() {
+                ++count;
+            }
+        };
+        int destroyed = 0;
+        SystemManager registry;
+        auto &service = registry.Create<Interface, Concrete>(destroyed);
+        Check(service.id == 42 && &service == registry.TryGet<Interface>());
+        registry.Shutdown();
+        registry.Shutdown();
+        Check(destroyed == 1 && !registry.Contains<Interface>());
+    }
     std::vector<int> log;
     SystemManager first;
     SystemManager second;

@@ -140,7 +140,9 @@ int RunExample(int argc, char **argv) {
     camera_go.SetTransform(transform);
     auto &camera_comp = camera_go.AddComponent<CameraComponent>();
     camera_comp.m_camera->set_aspect_ratio(1.0f * opt.resol_x / opt.resol_y);
-    cmc->GetSystem<WorldSystem>().SetActiveCamera(camera_comp.GetHandle(), &cmc->GetSystem<RenderSystem>().GetCameraManager());
+    cmc->GetSystem<WorldSystem>().SetActiveCamera(
+        camera_comp.GetHandle(), &cmc->GetSystem<RenderSystem>().GetCameraManager()
+    );
 
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Entering main loop");
     cmc->LoopFinite(max_frame_count, 0.0f);

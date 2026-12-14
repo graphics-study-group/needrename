@@ -13,10 +13,6 @@ namespace Engine {
     }
 
     SDLWindow::~SDLWindow() {
-        Shutdown();
-    }
-
-    void SDLWindow::Shutdown() noexcept {
         if (m_window) {
             SDL_DestroyWindow(m_window);
             m_window = nullptr;

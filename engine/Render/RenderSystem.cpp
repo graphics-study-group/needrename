@@ -37,12 +37,7 @@
 
 namespace Engine {
     struct RenderSystem::impl {
-        impl(
-            RenderSystem &parent,
-            std::weak_ptr<SDLWindow> parent_window,
-            Rhi::DeviceContext &device_context,
-            Rhi::Extent2D extent
-        ) :
+        impl(RenderSystem &parent, SDLWindow *parent_window, Rhi::DeviceContext &device_context, Rhi::Extent2D extent) :
             m_window(parent_window), m_device_context(device_context), m_extent(extent.width, extent.height),
             m_frame_manager(parent), m_renderer_manager(parent), m_scene_data_manager(parent), m_camera_manager(parent),
             m_resizable_rtt_manger(parent), m_material_instance_provider(parent), m_material_library_provider(parent),
@@ -50,7 +45,7 @@ namespace Engine {
 
             };
 
-        std::weak_ptr<SDLWindow> m_window;
+        SDLWindow *m_window;
 
         Rhi::Extent2D m_extent{0, 0};
 
@@ -68,9 +63,7 @@ namespace Engine {
         RenderSystemState::StaticMeshResourceManager m_static_mesh_resource_provider;
     };
 
-    RenderSystem::RenderSystem(
-        std::weak_ptr<SDLWindow> parent_window, Rhi::DeviceContext &device_context, Rhi::Extent2D extent
-    ) :
+    RenderSystem::RenderSystem(SDLWindow *parent_window, Rhi::DeviceContext &device_context, Rhi::Extent2D extent) :
         pimpl(std::make_unique<RenderSystem::impl>(*this, parent_window, device_context, extent)),
         m_resource_managers{
             &pimpl->m_material_instance_provider,
@@ -80,8 +73,8 @@ namespace Engine {
     }
 
     void RenderSystem::Create() {
-        bool is_headless = pimpl->m_window.expired();
-        SDL_Window *sdl_window = is_headless ? nullptr : pimpl->m_window.lock()->GetWindow();
+        bool is_headless = pimpl->m_window == nullptr;
+        SDL_Window *sdl_window = is_headless ? nullptr : pimpl->m_window->GetWindow();
 
         Rhi::DeviceInterface &device_interface = pimpl->m_device_context.GetDeviceInterface();
 
@@ -200,7 +193,7 @@ namespace Engine {
         this->WaitForIdle();
         uint32_t width, height;
         int w, h;
-        SDL_GetWindowSizeInPixels(pimpl->m_window.lock()->GetWindow(), &w, &h);
+        SDL_GetWindowSizeInPixels(pimpl->m_window->GetWindow(), &w, &h);
         if (w <= 0 || h <= 0) {
             // Minimized window (0x0 pixels): skip recreation and keep the last
             // valid reference size. The subsequent acquire fails and the

@@ -1,5 +1,5 @@
-#include "Asset/AssetDatabase/AssetDatabase.h"
 #include "SceneWidget.h"
+#include "Asset/AssetDatabase/AssetDatabase.h"
 
 #include <Asset/AssetDatabase/FileSystemDatabase.h>
 #include <Core/Functional/SDLWindow.h>
@@ -21,7 +21,9 @@
 namespace Editor {
     SceneWidget::SceneWidget(const std::string &name) : Widget(name) {
         m_camera.m_camera->m_display_id = 15u;
-        Engine::MainClass::GetInstance()->GetSystem<Engine::RenderSystem>().GetCameraManager().RegisterCamera(m_camera.m_camera);
+        Engine::MainClass::GetInstance()->GetSystem<Engine::RenderSystem>().GetCameraManager().RegisterCamera(
+            m_camera.m_camera
+        );
     }
 
     SceneWidget::~SceneWidget() {
@@ -53,7 +55,8 @@ namespace Editor {
                             auto db = dynamic_cast<Engine::FileSystemDatabase *>(
                                 &Engine::MainClass::GetInstance()->GetSystem<Engine::AssetDatabase>()
                             );
-                            auto &scene = Engine::MainClass::GetInstance()->GetSystem<Engine::WorldSystem>().GetMainSceneRef();
+                            auto &scene =
+                                Engine::MainClass::GetInstance()->GetSystem<Engine::WorldSystem>().GetMainSceneRef();
                             auto asset_ref = db->GetNewAssetRef(Engine::AssetPath(raw));
                             auto *scene_asset = asset_ref.as<Engine::SceneAsset>();
                             scene_asset->AddToScene(scene);

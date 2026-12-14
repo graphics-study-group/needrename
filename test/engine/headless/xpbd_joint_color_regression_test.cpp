@@ -20,9 +20,9 @@
 // Recording goes through the RHI seam (command buffer, encoder, fence, submit), so
 // the same source runs on Vulkan and on desktop WebGPU.
 
-#include "Render/RenderSystem.h"
 #include "Framework/MainClass.h"
 #include "Render/FullRenderSystem.h"
+#include "Render/RenderSystem.h"
 
 #include <Physics/PhysicsScene.h>
 #include <Physics/PhysicsSystem.h>
