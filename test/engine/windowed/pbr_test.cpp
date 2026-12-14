@@ -1,3 +1,5 @@
+#include "Asset/AssetDatabase/AssetDatabase.h"
+#include "Render/RenderSystem.h"
 #include <Core/FileSystem/DataRoot.h>
 #include <SDL3/SDL.h>
 #include <cassert>
@@ -33,8 +35,8 @@ using namespace Engine;
 namespace sch = std::chrono;
 
 std::pair<MaterialLibraryAsset *, MaterialTemplateAsset *> ConstructMaterial() {
-    auto adb = std::dynamic_pointer_cast<FileSystemDatabase>(MainClass::GetInstance()->GetAssetDatabase());
-    auto am = MainClass::GetInstance()->GetAssetManager();
+    auto adb = dynamic_cast<FileSystemDatabase *>(&MainClass::GetInstance()->GetSystem<AssetDatabase>());
+    auto am = &MainClass::GetInstance()->GetSystem<AssetManager>();
     auto test_asset = am->CreateAsset<MaterialTemplateAsset>();
     auto lib_asset = am->CreateAsset<MaterialLibraryAsset>();
     auto vs_ref = adb->GetNewAssetRef(AssetPath{"builtin://shaders/pbr_base.vert.asset"});
@@ -83,8 +85,8 @@ public:
     ) {
         this->LoadMesh(mesh_file_name);
 
-        auto am = MainClass::GetInstance()->GetAssetManager();
-        auto rsys = MainClass::GetInstance()->GetRenderSystem();
+        auto am = &MainClass::GetInstance()->GetSystem<AssetManager>();
+        auto rsys = &MainClass::GetInstance()->GetSystem<RenderSystem>();
         auto *mi_mng = rsys->GetRenderResourceManager<RenderSystemState::MaterialInstanceManager>();
         auto masset = m_mesh_asset.as<MeshAsset>();
         this->m_material_assets.clear();
@@ -115,7 +117,7 @@ public:
         if (identity == 4) return;
         m_uniform_data = {.metalness = metalness, .roughness = roughness, .emissive = emissive, .albedo = albedo};
 
-        auto *rsys = MainClass::GetInstance()->GetRenderSystem().get();
+        auto *rsys = &MainClass::GetInstance()->GetSystem<RenderSystem>();
         auto *mat_mng = rsys->GetRenderResourceManager<RenderSystemState::MaterialInstanceManager>();
         for (auto guid : m_material_guids) {
             auto handle = mat_mng->CreateOrReuseFromAsset(guid);
@@ -172,7 +174,7 @@ void PrepareGui() {
     ImGui::End();
 }
 
-void SubmitSceneData(std::shared_ptr<RenderSystem> rsys) {
+void SubmitSceneData(RenderSystem *rsys) {
     rsys->GetSceneDataManager().SetLightDirectionalNonShadowCasting(
         0, GetCartesian(g_SceneData.zenith, g_SceneData.azimuth), glm::vec3{2.0, 2.0, 2.0}
     );
@@ -208,17 +210,17 @@ int main(int argc, char **argv) {
     auto cmc = MainClass::GetInstance();
     cmc->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_VERBOSE);
 
-    auto asys = cmc->GetAssetManager();
-    auto adb = std::dynamic_pointer_cast<FileSystemDatabase>(cmc->GetAssetDatabase());
+    auto asys = &cmc->GetSystem<AssetManager>();
+    auto adb = dynamic_cast<FileSystemDatabase *>(&cmc->GetSystem<AssetDatabase>());
     cmc->LoadBuiltinAssets(BuiltinAssetsDir());
 
-    auto rsys = cmc->GetRenderSystem();
+    auto rsys = &cmc->GetSystem<RenderSystem>();
     auto pbr_material_assets = ConstructMaterial();
     auto pbr_material_asset_ref = AssetRef(pbr_material_assets.first);
     auto pbr_material = std::make_shared<MaterialLibrary>(*rsys);
     pbr_material->Instantiate(*pbr_material_assets.first);
 
-    auto gsys = cmc->GetGUISystem();
+    auto gsys = cmc->TryGetSystem<GUISystem>();
     gsys->CreateBackend(*rsys, Engine::Rhi::ImageFormat::R8G8B8A8UNorm);
 
     RenderTargetTexture::RenderTargetTextureDesc desc{
@@ -272,7 +274,7 @@ int main(int argc, char **argv) {
     );
     rsys->GetFrameManager().GetSubmissionHelper().EnqueueTextureClear(*emissive_texture, {1.0f, 1.0f, 1.0f, 1.0f});
 
-    auto &scene = cmc->GetWorldSystem()->GetMainSceneRef();
+    auto &scene = cmc->GetSystem<WorldSystem>().GetMainSceneRef();
     // Setup mesh
     std::filesystem::path mesh_path{AssetsDir().string() + "/meshes/sphere.obj"};
     auto &go = scene.CreateGameObject();

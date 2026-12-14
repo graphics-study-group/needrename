@@ -1,3 +1,5 @@
+#include "Asset/AssetDatabase/AssetDatabase.h"
+#include "Render/RenderSystem.h"
 #include <Core/FileSystem/DataRoot.h>
 #include <SDL3/SDL.h>
 #include <cassert>
@@ -57,8 +59,8 @@ struct LowerPlaneMeshAsset : public PlaneMeshAsset {
 };
 
 std::pair<MaterialLibraryAsset *, MaterialTemplateAsset *> ConstructMaterial() {
-    auto adb = std::dynamic_pointer_cast<FileSystemDatabase>(MainClass::GetInstance()->GetAssetDatabase());
-    auto am = MainClass::GetInstance()->GetAssetManager();
+    auto adb = dynamic_cast<FileSystemDatabase *>(&MainClass::GetInstance()->GetSystem<AssetDatabase>());
+    auto am = &MainClass::GetInstance()->GetSystem<AssetManager>();
     auto test_asset = am->CreateAsset<MaterialTemplateAsset>();
     auto lib_asset = am->CreateAsset<MaterialLibraryAsset>();
     auto vs_ref = adb->GetNewAssetRef(AssetPath{"builtin://shaders/blinn_phong.vert.asset"});
@@ -219,8 +221,8 @@ int main(int argc, char **argv) {
     cmc->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_VERBOSE);
     cmc->LoadBuiltinAssets(BuiltinAssetsDir());
 
-    auto rsys = cmc->GetRenderSystem();
-    auto am = cmc->GetAssetManager();
+    auto rsys = &cmc->GetSystem<RenderSystem>();
+    auto am = &cmc->GetSystem<AssetManager>();
     // Prepare texture
     auto test_texture_asset = std::make_shared<Image2DTextureAsset>();
     Engine::detail::texture_import::LoadImage2DTextureAssetFromFile(
@@ -290,8 +292,8 @@ int main(int argc, char **argv) {
         rsys->GetDeviceContext(), desc, Rhi::Texture::SamplerDesc{}, "Depth Attachment"
     );
 
-    auto asys = cmc->GetAssetManager();
-    auto adb = std::dynamic_pointer_cast<FileSystemDatabase>(cmc->GetAssetDatabase());
+    auto asys = &cmc->GetSystem<AssetManager>();
+    auto adb = dynamic_cast<FileSystemDatabase *>(&cmc->GetSystem<AssetDatabase>());
     auto cs_ref = adb->GetNewAssetRef(AssetPath{"builtin://shaders/gaussian_blur.comp.asset"});
     Rhi::ComputeKernel &gaussian_blur_kernel =
         RequestComputeKernel(rsys->GetDeviceContext(), *cs_ref.as<ShaderAsset>());
@@ -303,7 +305,7 @@ int main(int argc, char **argv) {
     );
 
     auto nonblur{BuildRenderGraph(
-        rsys.get(),
+        rsys,
         color.get(),
         depth.get(),
         test_material_instance.get(),
@@ -313,7 +315,7 @@ int main(int argc, char **argv) {
         readback_buffer.get()
     )};
     auto blur{BuildRenderGraph(
-        rsys.get(),
+        rsys,
         color.get(),
         depth.get(),
         test_material_instance.get(),

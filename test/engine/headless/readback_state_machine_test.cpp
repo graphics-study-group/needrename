@@ -10,6 +10,7 @@
 // A state machine that only works for the first submission passes nothing here: the second copy
 // would target a buffer that is still mapped, and the device says so at submit.
 
+#include "Render/RenderSystem.h"
 #include "Framework/MainClass.h"
 #include "Render/FullRenderSystem.h"
 #include "Rhi/Buffer/DeviceBuffer.h"
@@ -93,7 +94,7 @@ int main(int, char **) {
     StartupOptions opt{.resol_x = 320, .resol_y = 240, .headless = true, .title = "Readback state machine test"};
     auto cmc = MainClass::GetInstance();
     cmc->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_ERROR);
-    auto rsys = cmc->GetRenderSystem();
+    auto rsys = &cmc->GetSystem<RenderSystem>();
     if (rsys == nullptr) {
         std::cerr << "Readback state machine FAILED: no render system." << std::endl;
         return 1;

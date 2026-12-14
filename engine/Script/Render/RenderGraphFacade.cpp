@@ -600,7 +600,7 @@ namespace Engine {
         /// @return Whether a camera exists; a pass with none should record nothing.
         int CommandUseActiveCamera(lua_State *L) {
             auto *context = GetRecordContext(L);
-            auto world = MainClass::GetInstance()->GetWorldSystem();
+            auto world = MainClass::GetInstance()->TryGetSystem<WorldSystem>();
             if (auto camera = world->GetActiveCamera()) {
                 context->system->GetCameraManager().SetActiveCameraIndex(camera->m_display_id);
                 lua_pushboolean(L, 1);

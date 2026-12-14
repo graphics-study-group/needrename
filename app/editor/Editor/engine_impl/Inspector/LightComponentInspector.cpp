@@ -25,7 +25,7 @@ namespace Editor {
          * @return The holder, or nullptr when no directional light casts shadows.
          */
         Engine::LightComponent *FindShadowHolder() {
-            auto world = Engine::MainClass::GetInstance()->GetWorldSystem();
+            auto world = &Engine::MainClass::GetInstance()->GetSystem<Engine::WorldSystem>();
             return world != nullptr ? world->GetShadowCastingLight() : nullptr;
         }
 

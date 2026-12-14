@@ -1,3 +1,5 @@
+#include "Render/RenderSystem.h"
+#include "Core/Functional/SDLWindow.h"
 #include "Framework/MainClass.h"
 #include "Render/Asset/Shader/ShaderCompiler.h"
 #include "Render/FullRenderSystem.h"
@@ -70,8 +72,8 @@ int main() {
     auto cmc = MainClass::GetInstance();
     cmc->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_INFO);
 
-    auto rsys = cmc->GetRenderSystem();
-    assert(cmc->GetWindow() == nullptr && "Headless test should not create a window.");
+    auto rsys = &cmc->GetSystem<RenderSystem>();
+    assert(cmc->TryGetSystem<SDLWindow>() == nullptr && "Headless test should not create a window.");
 
     std::shared_ptr compbuf1 =
         ComputeBufferTyped<float>::CreateUniqueTyped(rsys->GetAllocatorState(), BUFFER_SIZE, true, false, false, false);

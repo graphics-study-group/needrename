@@ -24,7 +24,7 @@ namespace Editor {
     }
 
     void InspectorWidget::Render() {
-        auto &scene = Engine::MainClass::GetInstance()->GetWorldSystem()->GetMainSceneRef();
+        auto &scene = Engine::MainClass::GetInstance()->GetSystem<Engine::WorldSystem>().GetMainSceneRef();
         if (ImGui::Begin(m_name.c_str())) {
             switch (m_inspector_mode) {
             case InspectorMode::kInspectorModeGameObject: {

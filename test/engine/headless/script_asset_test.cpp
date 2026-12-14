@@ -127,7 +127,7 @@ int main() {
         Check(probe_asset->GetDeclaredProperties().size() == 2, "the declarations survive the reload");
     }
 
-    Scene &scene = main_class->GetWorldSystem()->GetMainSceneRef();
+    Scene &scene = main_class->GetSystem<WorldSystem>().GetMainSceneRef();
 
     // --- scene save/load restores the reference and the tuned values ---
     GameObject &object = scene.CreateGameObject();

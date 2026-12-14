@@ -1,3 +1,5 @@
+#include "Asset/AssetDatabase/AssetDatabase.h"
+#include "Render/RenderSystem.h"
 #include <Core/FileSystem/DataRoot.h>
 #include <SDL3/SDL.h>
 #include <cassert>
@@ -99,8 +101,8 @@ int RunExample(int argc, char **argv) {
 
     auto cmc = MainClass::GetInstance();
     cmc->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_VERBOSE);
-    auto asys = cmc->GetAssetManager();
-    auto adb = std::dynamic_pointer_cast<FileSystemDatabase>(cmc->GetAssetDatabase());
+    auto asys = &cmc->GetSystem<AssetManager>();
+    auto adb = dynamic_cast<FileSystemDatabase *>(&cmc->GetSystem<AssetDatabase>());
     // The frame pipeline is a script asset, so the VM has to exist before any graph is
     // installed; the builtin assets bring the default pipeline script with them.
     ScriptRuntime::Initialize();
@@ -121,7 +123,7 @@ int RunExample(int argc, char **argv) {
         SDL_LOG_CATEGORY_APPLICATION, "ImportExternalResource took %lld ms.", static_cast<long long>(import_ms)
     );
 
-    auto &main_scene = cmc->GetWorldSystem()->GetMainSceneRef();
+    auto &main_scene = cmc->GetSystem<WorldSystem>().GetMainSceneRef();
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Loading the prefab which has just imported");
     AssetPath prefab_path(
         AssetPath::k_scheme_res, (path_in_project / ("GO_" + mesh_path.stem().string() + ".asset")).generic_string()
@@ -138,7 +140,7 @@ int RunExample(int argc, char **argv) {
     camera_go.SetTransform(transform);
     auto &camera_comp = camera_go.AddComponent<CameraComponent>();
     camera_comp.m_camera->set_aspect_ratio(1.0f * opt.resol_x / opt.resol_y);
-    cmc->GetWorldSystem()->SetActiveCamera(camera_comp.GetHandle(), &cmc->GetRenderSystem()->GetCameraManager());
+    cmc->GetSystem<WorldSystem>().SetActiveCamera(camera_comp.GetHandle(), &cmc->GetSystem<RenderSystem>().GetCameraManager());
 
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Entering main loop");
     cmc->LoopFinite(max_frame_count, 0.0f);
@@ -150,7 +152,7 @@ int RunExample(int argc, char **argv) {
 
     // cmc->LoopFinite(60, 0.0f);
     // auto level_asset = adb->GetNewAssetRef(AssetPath{*adb, path_in_project / "default_level.asset"}).as<LevelAsset>();
-    // cmc->GetWorldSystem()->SaveLevelToAsset(*level_asset);
+    // cmc->GetSystem<WorldSystem>().SaveLevelToAsset(*level_asset);
     // AnnoRefl::Archive archive;
     // archive.prepare_save();
     // level_asset->save_asset_to_archive(archive);

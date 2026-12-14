@@ -1,3 +1,5 @@
+#include "Asset/AssetDatabase/AssetDatabase.h"
+#include "Render/RenderSystem.h"
 #include "Asset/AssetDatabase/FileSystemDatabase.h"
 #include "Core/Functional/SDLWindow.h"
 #include "Framework/Component/RenderComponent/CameraComponent.h"
@@ -45,7 +47,7 @@ int main(int argc, char **argv) {
 
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Loading project");
     cmc->LoadProject(project_path);
-    auto &world_system = *cmc->GetWorldSystem();
+    auto &world_system = cmc->GetSystem<WorldSystem>();
     Scene &scene = world_system.GetMainSceneRef();
 
     GameObject &root = scene.CreateGameObject();
@@ -127,7 +129,7 @@ int main(int argc, char **argv) {
     cylinder_shape.m_feature = glm::vec3(1.0f, 0.5f, 0.0f); // radius = 1.0, half_height = 0.5
 
     // Add mesh components to all physics objects for visualization.
-    auto &adb = *std::dynamic_pointer_cast<FileSystemDatabase>(cmc->GetAssetDatabase());
+    auto &adb = *dynamic_cast<FileSystemDatabase *>(&cmc->GetSystem<AssetDatabase>());
     AssetRef sphere_mesh = adb.GetNewAssetRef(AssetPath{"res://Sphere.asset"});
     AssetRef pbr_material = adb.GetNewAssetRef(AssetPath{"res://red_brick.asset"});
 
@@ -152,7 +154,7 @@ int main(int argc, char **argv) {
     scene.AddInitEvent();
     scene.ProcessEvents();
 
-    scene.FlushPhysics(*cmc->GetRenderSystem());
+    scene.FlushPhysics(cmc->GetSystem<RenderSystem>());
     auto *physics_scene = scene.GetPhysicsScene();
     if (physics_scene) {
         physics_scene->DebugPrint();

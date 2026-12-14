@@ -498,7 +498,7 @@ namespace Engine {
 
             // Stage 6 (optional): recreate glTF node hierarchy into a temporary scene and save SceneAsset.
             if (create_scene_asset) {
-                auto &temp_scene = MainClass::GetInstance()->GetWorldSystem()->CreateScene();
+                auto &temp_scene = MainClass::GetInstance()->GetSystem<WorldSystem>().CreateScene();
 
                 // Determine scene roots from default scene; fall back to all nodes when scene metadata is absent.
                 std::vector<size_t> scene_roots;

@@ -9,6 +9,7 @@
 // The test writes a recognisable pattern through the window, **never flushes**, copies the buffer
 // into a readback buffer on the device, and compares what comes back.
 
+#include "Render/RenderSystem.h"
 #include "Framework/MainClass.h"
 #include "Render/FullRenderSystem.h"
 #include "Rhi/Buffer/DeviceBuffer.h"
@@ -38,7 +39,7 @@ int main(int, char **) {
     StartupOptions opt{.resol_x = 320, .resol_y = 240, .headless = true, .title = "Host write window test"};
     auto cmc = MainClass::GetInstance();
     cmc->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_ERROR);
-    auto rsys = cmc->GetRenderSystem();
+    auto rsys = &cmc->GetSystem<RenderSystem>();
     if (rsys == nullptr) {
         std::cerr << "Host write window test FAILED: no render system." << std::endl;
         return 1;

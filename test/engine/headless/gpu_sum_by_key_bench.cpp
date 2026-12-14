@@ -1,3 +1,4 @@
+#include "Render/RenderSystem.h"
 #include "Rhi/Backend/Vulkan/VulkanHandles.h"
 #include "Rhi/Backend/Vulkan/VulkanStructs.h"
 // gpu_sum_by_key_bench - isolated timing for SumByKey's block-internal
@@ -216,7 +217,7 @@ int main(int argc, char **argv) {
     StartupOptions opt{.resol_x = 1280, .resol_y = 720, .headless = true, .title = "SumByKey Bench"};
     auto cmc = MainClass::GetInstance();
     cmc->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_INFO);
-    auto rsys = cmc->GetRenderSystem();
+    auto rsys = &cmc->GetSystem<RenderSystem>();
 
     const BenchCase cases[] = {
         {"all distinct keys", Shape::Uniform, 1u},

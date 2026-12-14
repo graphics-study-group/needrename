@@ -1,3 +1,4 @@
+#include "Render/RenderSystem.h"
 #include "Framework/MainClass.h"
 #include "Render/FullRenderSystem.h"
 #include "Rhi/Buffer/DeviceBuffer.h"
@@ -15,7 +16,7 @@ int main() {
     auto cmc = MainClass::GetInstance();
     cmc->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_VERBOSE);
 
-    auto rgb = RenderGraphBuilder{*cmc->GetRenderSystem()};
+    auto rgb = RenderGraphBuilder{cmc->GetSystem<RenderSystem>()};
 
     auto rttd = RenderTargetTexture::RenderTargetTextureDesc{
         .dimensions = 2,
@@ -37,7 +38,7 @@ int main() {
     auto transient_a = rgb.RequestBuffer(storage_usage, TRANSIENT_BYTES, "Transient A");
     auto transient_b = rgb.RequestBuffer(storage_usage, TRANSIENT_BYTES, "Transient B");
     auto external = Rhi::DeviceBuffer::CreateUnique(
-        cmc->GetRenderSystem()->GetAllocatorState(), storage_usage, 1024, "Imported buffer"
+        cmc->GetSystem<RenderSystem>().GetAllocatorState(), storage_usage, 1024, "Imported buffer"
     );
     auto imported = rgb.ImportExternalResource(*external);
 
@@ -55,7 +56,7 @@ int main() {
     }
 
     rgb.AddPass(
-        RenderGraphPassBuilder{*cmc->GetRenderSystem()}
+        RenderGraphPassBuilder{cmc->GetSystem<RenderSystem>()}
             .SetName("Compute pass")
             .SetGlobalAccess({Rhi::MemoryAccessTypeBufferBits::ShaderRandomWrite})
             .UseBuffer(transient_a, {Rhi::MemoryAccessTypeBufferBits::ShaderRandomWrite})
@@ -67,7 +68,7 @@ int main() {
     );
 
     rgb.AddPass(
-        RenderGraphPassBuilder{*cmc->GetRenderSystem()}
+        RenderGraphPassBuilder{cmc->GetSystem<RenderSystem>()}
             .SetName("Main pass")
             .UseImage(gbuffer, Rhi::MemoryAccessTypeImageBits::ShaderSampledRead)
             .AppendColorAttachment(
@@ -79,7 +80,7 @@ int main() {
     );
 
     rgb.AddPass(
-        RenderGraphPassBuilder{*cmc->GetRenderSystem()}
+        RenderGraphPassBuilder{cmc->GetSystem<RenderSystem>()}
             .SetName("GBuffer pass")
             .SetGlobalAccess({Rhi::MemoryAccessTypeBufferBits::IndexRead, Rhi::MemoryAccessTypeBufferBits::VertexRead})
             .AppendColorAttachment(
@@ -91,7 +92,7 @@ int main() {
     );
 
     rgb.AddPass(
-        RenderGraphPassBuilder{*cmc->GetRenderSystem()}
+        RenderGraphPassBuilder{cmc->GetSystem<RenderSystem>()}
             .SetName("Post processing compute")
             .UseImage(fbuffer, Rhi::MemoryAccessTypeImageBits::ShaderRandomRead)
             .UseBuffer(transient_a, {Rhi::MemoryAccessTypeBufferBits::ShaderRandomRead})

@@ -44,7 +44,7 @@ namespace Engine {
     ObjectHandle::ObjectHandle(uint32_t sceneID, uint32_t ID) : detail::HandleBase(sceneID, ID) {
     }
     GameObject *ObjectHandle::GetGameObject() const {
-        auto scene = MainClass::GetInstance()->GetWorldSystem()->GetScenePtr(m_sceneID);
+        auto scene = MainClass::GetInstance()->GetSystem<WorldSystem>().GetScenePtr(m_sceneID);
         if (scene) {
             return scene->GetGameObject(*this);
         }
@@ -62,7 +62,7 @@ namespace Engine {
     ComponentHandle::ComponentHandle(uint32_t sceneID, uint32_t ID) : detail::HandleBase(sceneID, ID) {
     }
     Component *ComponentHandle::GetComponent() const {
-        auto scene = MainClass::GetInstance()->GetWorldSystem()->GetScenePtr(m_sceneID);
+        auto scene = MainClass::GetInstance()->GetSystem<WorldSystem>().GetScenePtr(m_sceneID);
         if (scene) {
             return scene->GetComponent(*this);
         }

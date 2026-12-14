@@ -1,3 +1,4 @@
+#include "Asset/AssetDatabase/AssetDatabase.h"
 #include "HierarchyWidget.h"
 
 #include "Asset/AssetDatabase/FileSystemDatabase.h"
@@ -56,10 +57,10 @@ namespace Editor {
     }
 
     void HierarchyWidget::Render() {
-        auto &adb = *std::dynamic_pointer_cast<Engine::FileSystemDatabase>(
-            Engine::MainClass::GetInstance()->GetAssetDatabase()
+        auto &adb = *dynamic_cast<Engine::FileSystemDatabase *>(
+            &Engine::MainClass::GetInstance()->GetSystem<Engine::AssetDatabase>()
         );
-        auto &scene = Engine::MainClass::GetInstance()->GetWorldSystem()->GetMainSceneRef();
+        auto &scene = Engine::MainClass::GetInstance()->GetSystem<Engine::WorldSystem>().GetMainSceneRef();
         bool selected_changed = false;
         ObjectHandle need_remove_go;
         ObjectHandle need_rename_go;
@@ -124,9 +125,9 @@ namespace Editor {
                     auto &go = scene.CreateGameObject();
                     go.m_name = "Camera";
                     auto &camera_comp = go.AddComponent<Engine::CameraComponent>();
-                    Engine::MainClass::GetInstance()->GetWorldSystem()->SetActiveCamera(
+                    Engine::MainClass::GetInstance()->GetSystem<Engine::WorldSystem>().SetActiveCamera(
                         camera_comp.GetHandle(),
-                        &Engine::MainClass::GetInstance()->GetRenderSystem()->GetCameraManager()
+                        &Engine::MainClass::GetInstance()->GetSystem<Engine::RenderSystem>().GetCameraManager()
                     );
                 }
                 if (ImGui::BeginMenu("Create Mesh")) {

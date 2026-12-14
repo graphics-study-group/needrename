@@ -1,3 +1,5 @@
+#include "Asset/AssetDatabase/AssetDatabase.h"
+#include "Render/RenderSystem.h"
 #include <Core/FileSystem/DataRoot.h>
 #include <SDL3/SDL.h>
 #include <cassert>
@@ -157,8 +159,8 @@ struct LowerPlaneMeshAsset : public PlaneMeshAsset {
 };
 
 std::pair<MaterialLibraryAsset *, MaterialTemplateAsset *> ConstructMaterial() {
-    auto adb = std::dynamic_pointer_cast<FileSystemDatabase>(MainClass::GetInstance()->GetAssetDatabase());
-    auto am = MainClass::GetInstance()->GetAssetManager();
+    auto adb = dynamic_cast<FileSystemDatabase *>(&MainClass::GetInstance()->GetSystem<AssetDatabase>());
+    auto am = &MainClass::GetInstance()->GetSystem<AssetManager>();
     auto test_asset = am->CreateAsset<MaterialTemplateAsset>();
     auto test_lib_asset = am->CreateAsset<MaterialLibraryAsset>();
     auto vs_ref = adb->GetNewAssetRef(AssetPath{"builtin://shaders/debug_writethrough.vert.asset"});
@@ -315,8 +317,8 @@ int main(int argc, char **argv) {
     cmc->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_VERBOSE);
     cmc->LoadBuiltinAssets(BuiltinAssetsDir());
 
-    auto rsys = cmc->GetRenderSystem();
-    auto amg = cmc->GetAssetManager();
+    auto rsys = &cmc->GetSystem<RenderSystem>();
+    auto amg = &cmc->GetSystem<AssetManager>();
 
     // Prepare material
     auto [test_library_asset, test_template_asset] = ConstructMaterial();
@@ -375,10 +377,10 @@ int main(int argc, char **argv) {
         colors[0]->CalculateStagingBufferSizeNoMipmap()
     );
 
-    auto asys = cmc->GetAssetManager();
+    auto asys = &cmc->GetSystem<AssetManager>();
 
     auto rg{BuildRenderGraph(
-        rsys.get(),
+        rsys,
         readback_buffer.get(),
         colors[0].get(),
         colors[1].get(),

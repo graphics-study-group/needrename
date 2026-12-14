@@ -1,3 +1,5 @@
+#include "Render/RenderSystem.h"
+#include "Core/Functional/SDLWindow.h"
 #include "Rhi/Backend/Vulkan/VulkanHandles.h"
 #include "Rhi/Backend/Vulkan/VulkanStructs.h"
 #include <SDL3/SDL.h>
@@ -38,9 +40,9 @@ int main() {
     StartupOptions opt{.resol_x = 1280, .resol_y = 720, .headless = true, .title = "Headless Offscreen Test"};
     auto cmc = MainClass::GetInstance();
     cmc->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_INFO);
-    assert(cmc->GetWindow() == nullptr && "Headless test should not create a window.");
+    assert(cmc->TryGetSystem<SDLWindow>() == nullptr && "Headless test should not create a window.");
 
-    auto rsys = cmc->GetRenderSystem();
+    auto rsys = &cmc->GetSystem<RenderSystem>();
 
     // Prepare attachments
     RenderTargetTexture::RenderTargetTextureDesc desc{

@@ -1,3 +1,4 @@
+#include "Render/RenderSystem.h"
 #include "Framework/MainClass.h"
 #include "Render/FullRenderSystem.h"
 #include "Rhi/Backend/Vulkan/VulkanHandles.h"
@@ -176,7 +177,7 @@ int main() {
     StartupOptions opt{.resol_x = 1280, .resol_y = 720, .headless = true, .title = "Radix Multi-Block Test"};
     auto cmc = MainClass::GetInstance();
     cmc->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_INFO);
-    auto rsys = cmc->GetRenderSystem();
+    auto rsys = &cmc->GetSystem<RenderSystem>();
 
     // ── The spec's stability scenario, verbatim ───────────────────────────
     // keys [3,1,3,1,3,1] with payloads equal to their input indices, over a

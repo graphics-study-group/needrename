@@ -27,8 +27,8 @@ namespace Engine {
     }
 
     void LevelAsset::LoadToWorld() {
-        auto world = MainClass::GetInstance()->GetWorldSystem();
-        auto rsys = MainClass::GetInstance()->GetRenderSystem();
+        auto world = &MainClass::GetInstance()->GetSystem<WorldSystem>();
+        auto rsys = &MainClass::GetInstance()->GetSystem<RenderSystem>();
 
         world->GetMainSceneRef().Clear();
         this->AddToScene(world->GetMainSceneRef());

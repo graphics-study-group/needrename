@@ -1,3 +1,5 @@
+#include "Asset/AssetDatabase/AssetDatabase.h"
+#include "Render/RenderSystem.h"
 #include "Framework/MainClass.h"
 
 #include <Asset/AssetDatabase/FileSystemDatabase.h>
@@ -79,11 +81,11 @@ namespace Engine {
 
     void MainClass::LoadBuiltinAssets(const std::filesystem::path &path) {
         // XXX: Modify here when multiple AssetDatabase types are supported
-        std::dynamic_pointer_cast<FileSystemDatabase>(GetAssetDatabase())->LoadBuiltinAssets(path);
+        dynamic_cast<FileSystemDatabase *>(&GetSystem<AssetDatabase>())->LoadBuiltinAssets(path);
     }
 
     void MainClass::LoadProject(const std::filesystem::path &path, const XpbdConfig *solver_config) {
-        std::dynamic_pointer_cast<FileSystemDatabase>(GetAssetDatabase())->LoadProjectAssets(path / "assets");
+        dynamic_cast<FileSystemDatabase *>(&GetSystem<AssetDatabase>())->LoadProjectAssets(path / "assets");
 
         nlohmann::json project_config;
         std::ifstream file(path / "project.config");
@@ -217,46 +219,6 @@ namespace Engine {
         GetSystem<RenderSystem>().WaitForIdle();
     }
 
-    std::shared_ptr<SDLWindow> MainClass::GetWindow() const {
-        return m_systems.Share<SDLWindow>();
-    }
-
-    std::shared_ptr<TimeSystem> MainClass::GetTimeSystem() const {
-        return m_systems.Share<TimeSystem>();
-    }
-
-    std::shared_ptr<AssetDatabase> MainClass::GetAssetDatabase() const {
-        return m_systems.Share<AssetDatabase>();
-    }
-
-    std::shared_ptr<AssetManager> MainClass::GetAssetManager() const {
-        return m_systems.Share<AssetManager>();
-    }
-
-    std::shared_ptr<WorldSystem> MainClass::GetWorldSystem() const {
-        return m_systems.Share<WorldSystem>();
-    }
-
-    std::shared_ptr<PhysicsSystem> MainClass::GetPhysicsSystem() const {
-        return m_systems.Share<PhysicsSystem>();
-    }
-
-    std::shared_ptr<GUISystem> MainClass::GetGUISystem() const {
-        return m_systems.Share<GUISystem>();
-    }
-
-    std::shared_ptr<RenderSystem> MainClass::GetRenderSystem() const {
-        return m_systems.Share<RenderSystem>();
-    }
-
-    std::shared_ptr<Input> MainClass::GetInputSystem() const {
-        return m_systems.Share<Input>();
-    }
-
-    std::shared_ptr<ShaderCompiler> MainClass::GetShaderCompiler() const {
-        return m_systems.Share<ShaderCompiler>();
-    }
-
     void MainClass::SetRenderGraph(std::unique_ptr<RenderGraph> graph, RGTextureHandle final_color_attachment_id) {
         this->render_graph = std::move(graph);
         this->m_final_color_attachment_id = final_color_attachment_id;
@@ -344,7 +306,7 @@ namespace Engine {
     }
 
     bool MainClass::InstallDefaultPipeline() {
-        auto *database = dynamic_cast<FileSystemDatabase *>(GetAssetDatabase().get());
+        auto *database = dynamic_cast<FileSystemDatabase *>(&GetSystem<AssetDatabase>());
         if (database == nullptr) {
             SDL_LogCritical(SDL_LOG_CATEGORY_RENDER, "The default pipeline needs the file-system asset database.");
             return false;

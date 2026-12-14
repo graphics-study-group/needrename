@@ -96,8 +96,8 @@ int main() {
     main_class->Initialize(&options, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_INFO);
     ScriptRuntime::Initialize();
 
-    Scene &scene = main_class->GetWorldSystem()->GetMainSceneRef();
-    AssetManager &asset_manager = *main_class->GetAssetManager();
+    Scene &scene = main_class->GetSystem<WorldSystem>().GetMainSceneRef();
+    AssetManager &asset_manager = main_class->GetSystem<AssetManager>();
 
     ScriptAsset *catching_asset = MakeScript(asset_manager, "catching", "Catching", CATCHING_SOURCE);
     GameObject &catching_object = scene.CreateGameObject();

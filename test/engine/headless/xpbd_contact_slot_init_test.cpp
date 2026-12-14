@@ -18,6 +18,7 @@
 // shape or body index, a dead body, a kinematic pair, zero inverse mass, an invalid
 // normal, a separated contact and a zero impulse.
 
+#include "Render/RenderSystem.h"
 #include "Framework/MainClass.h"
 #include "Render/FullRenderSystem.h"
 
@@ -443,7 +444,7 @@ int main() {
     StartupOptions opt{.resol_x = 320, .resol_y = 240, .headless = true, .title = "XPBD contact slot init"};
     auto cmc = MainClass::GetInstance();
     cmc->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_ERROR);
-    auto rsys = cmc->GetRenderSystem();
+    auto rsys = &cmc->GetSystem<RenderSystem>();
     if (rsys == nullptr) {
         std::cerr << "XPBD contact slot init test FAILED: no render system." << std::endl;
         return 1;

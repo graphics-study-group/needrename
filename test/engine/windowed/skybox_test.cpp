@@ -1,3 +1,5 @@
+#include "Asset/AssetDatabase/AssetDatabase.h"
+#include "Render/RenderSystem.h"
 #include <Core/FileSystem/DataRoot.h>
 #include <SDL3/SDL.h>
 #include <cassert>
@@ -50,8 +52,8 @@ const std::array<std::filesystem::path, 6> CUBEMAP_FACES = {
 };
 
 std::pair<MaterialLibraryAsset *, MaterialTemplateAsset *> ConstructMaterial() {
-    auto adb = std::dynamic_pointer_cast<FileSystemDatabase>(MainClass::GetInstance()->GetAssetDatabase());
-    auto am = MainClass::GetInstance()->GetAssetManager();
+    auto adb = dynamic_cast<FileSystemDatabase *>(&MainClass::GetInstance()->GetSystem<AssetDatabase>());
+    auto am = &MainClass::GetInstance()->GetSystem<AssetManager>();
     auto test_asset = am->CreateAsset<MaterialTemplateAsset>();
     auto lib_asset = am->CreateAsset<MaterialLibraryAsset>();
     auto vs_ref = adb->GetNewAssetRef(AssetPath{"builtin://shaders/skybox.vert.asset"});
@@ -93,7 +95,7 @@ int main(int argc, char **argv) {
     auto cmc = MainClass::GetInstance();
     cmc->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_VERBOSE);
     cmc->LoadBuiltinAssets(BuiltinAssetsDir());
-    auto rsys = cmc->GetRenderSystem();
+    auto rsys = &cmc->GetSystem<RenderSystem>();
     auto *mi_mng = rsys->GetRenderResourceManager<RenderSystemState::MaterialInstanceManager>();
 
     auto camera = std::make_shared<Camera>();
@@ -126,7 +128,7 @@ int main(int argc, char **argv) {
         "Skybox"
     );
 
-    auto skybox_material_asset = MainClass::GetInstance()->GetAssetManager()->CreateAsset<MaterialAsset>();
+    auto skybox_material_asset = MainClass::GetInstance()->GetSystem<AssetManager>().CreateAsset<MaterialAsset>();
     skybox_material_asset->m_library = lib_asset_ref;
     AssetRef skybox_material_asset_ref(skybox_material_asset);
     auto skybox_material_handle = mi_mng->CreateOrReuseFromAsset(skybox_material_asset_ref.GetGUID());
@@ -136,7 +138,7 @@ int main(int argc, char **argv) {
 
     {
         // Load skybox cubemap
-        auto cubemap = MainClass::GetInstance()->GetAssetManager()->CreateAsset<ImageCubemapAsset>();
+        auto cubemap = MainClass::GetInstance()->GetSystem<AssetManager>().CreateAsset<ImageCubemapAsset>();
         Engine::detail::texture_import::LoadImageCubemapAssetFromEquirectangularFile(
             *cubemap, AssetsDir() / "skybox" / "sky_cloudy.png", width, height
         );

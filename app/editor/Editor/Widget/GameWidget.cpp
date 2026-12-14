@@ -26,7 +26,7 @@ namespace Editor {
     void GameWidget::SetDisplayTexture(const Engine::RenderTargetTexture &texture) {
         // The GUI system owns what an image id means on the selected backend, so the widget does
         // not name a texture API itself: it asks for an id and releases the previous one.
-        auto gui = Engine::MainClass::GetInstance()->GetGUISystem();
+        auto gui = Engine::MainClass::GetInstance()->TryGetSystem<Engine::GUISystem>();
         if (m_color_att_id != ImTextureID_Invalid) {
             gui->RemoveTexture(m_color_att_id);
             m_color_att_id = ImTextureID_Invalid;

@@ -1,3 +1,4 @@
+#include "Asset/AssetDatabase/AssetDatabase.h"
 #include "MainWindow.h"
 #include <Asset/AssetDatabase/FileSystemDatabase.h>
 #include <Editor/Widget/HierarchyWidget.h>
@@ -12,7 +13,7 @@ namespace Editor {
         auto hierachy_widget = std::make_shared<HierarchyWidget>(k_hierarchy_widget_name);
         AddWidget(hierachy_widget);
         auto database =
-            std::dynamic_pointer_cast<Engine::FileSystemDatabase>(Engine::MainClass::GetInstance()->GetAssetDatabase());
+            dynamic_cast<Engine::FileSystemDatabase *>(&Engine::MainClass::GetInstance()->GetSystem<Engine::AssetDatabase>());
         auto project_widget = std::make_shared<ProjectWidget>(k_project_widget_name, *database);
         AddWidget(project_widget);
         auto inspector_widget = std::make_shared<InspectorWidget>(k_inspector_widget_name);

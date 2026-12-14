@@ -1,3 +1,4 @@
+#include "Render/RenderSystem.h"
 #include <Core/FileSystem/DataRoot.h>
 #include <SDL3/SDL.h>
 #include <cassert>
@@ -128,10 +129,10 @@ namespace {
     struct RunState {
         std::shared_ptr<MainClass> m_main_class{};
         std::shared_ptr<Editor::EditorMainClass> m_editor_main_class{};
-        std::shared_ptr<RenderSystem> m_render_system{};
-        std::shared_ptr<AssetManager> m_asset_manager{};
-        std::shared_ptr<WorldSystem> m_world_system{};
-        std::shared_ptr<GUISystem> m_gui_system{};
+        RenderSystem *m_render_system{};
+        AssetManager *m_asset_manager{};
+        WorldSystem *m_world_system{};
+        GUISystem *m_gui_system{};
         // Created where the run always created it: the window's constructor builds the inspector,
         // which needs the reflection registry and the asset database startup fills in.
         std::unique_ptr<Editor::MainWindow> m_main_window{};
@@ -151,7 +152,7 @@ namespace {
 
 void Start() {
     auto cmc = MainClass::GetInstance();
-    auto &scene = cmc->GetWorldSystem()->GetMainSceneRef();
+    auto &scene = cmc->GetSystem<WorldSystem>().GetMainSceneRef();
     scene.ClearEventQueue();
     scene.AddInitEvent();
     scene.GetPhysicsAdaptor().SetPhysicsActive(true);
@@ -162,7 +163,7 @@ void Start() {
 
 void Stop() {
     auto cmc = MainClass::GetInstance();
-    auto &scene = cmc->GetWorldSystem()->GetMainSceneRef();
+    auto &scene = cmc->GetSystem<WorldSystem>().GetMainSceneRef();
     scene.GetPhysicsAdaptor().SetPhysicsActive(false);
     if (auto *ps = scene.GetPhysicsScene()) {
         ps->SetSimulationEnabled(false);
@@ -236,10 +237,10 @@ int RunExample(int argc, char **argv) {
     // The VM comes up after type registration and before any scene loads.
     ScriptRuntime::Initialize();
     state->m_main_class->LoadBuiltinAssets(BuiltinAssetsDir());
-    state->m_render_system = state->m_main_class->GetRenderSystem();
-    state->m_asset_manager = state->m_main_class->GetAssetManager();
-    state->m_world_system = state->m_main_class->GetWorldSystem();
-    state->m_gui_system = state->m_main_class->GetGUISystem();
+    state->m_render_system = &state->m_main_class->GetSystem<RenderSystem>();
+    state->m_asset_manager = &state->m_main_class->GetSystem<AssetManager>();
+    state->m_world_system = &state->m_main_class->GetSystem<WorldSystem>();
+    state->m_gui_system = state->m_main_class->TryGetSystem<GUISystem>();
     state->m_gui_system->CreateBackend(*state->m_render_system, Engine::Rhi::ImageFormat::R8G8B8A8UNorm);
 
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Loading project");
@@ -247,7 +248,7 @@ int RunExample(int argc, char **argv) {
     state->m_editor_main_class->Initialize();
 
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Add extra objects");
-    auto input = MainClass::GetInstance()->GetInputSystem();
+    auto input = MainClass::GetInstance()->TryGetSystem<Input>();
     input->AddAxis(Input::ButtonAxis("move forward", Input::AxisType::TypeKey, "w", "s"));
     input->AddAxis(Input::ButtonAxis("move right", Input::AxisType::TypeKey, "d", "a"));
     input->AddAxis(Input::ButtonAxis("move up", Input::AxisType::TypeKey, "space", "left shift"));
@@ -325,7 +326,7 @@ int RunExample(int argc, char **argv) {
                 return false;
             }
             ++state->m_frame_count;
-            state->m_main_class->GetTimeSystem()->NextFrame();
+            state->m_main_class->GetSystem<TimeSystem>().NextFrame();
 
             state->m_asset_manager->LoadAssetsInQueue();
 
@@ -360,16 +361,16 @@ int RunExample(int argc, char **argv) {
 
                 state->m_gui_system->ProcessEvent(&event);
                 if (state->m_game_widget->m_accept_input) {
-                    state->m_main_class->GetInputSystem()->ProcessEvent(&event);
+                    state->m_main_class->GetSystem<Input>().ProcessEvent(&event);
                 }
             }
 
             if (state->m_game_widget->m_accept_input) {
-                state->m_main_class->GetInputSystem()->Update(
-                    state->m_main_class->GetTimeSystem()->GetDeltaTimeInSeconds()
+                state->m_main_class->GetSystem<Input>().Update(
+                    state->m_main_class->GetSystem<TimeSystem>().GetDeltaTimeInSeconds()
                 );
             } else {
-                state->m_main_class->GetInputSystem()->ResetAxes();
+                state->m_main_class->GetSystem<Input>().ResetAxes();
             }
             state->m_world_system->GetMainSceneRef().FlushCmdQueue();
 
@@ -401,14 +402,14 @@ int RunExample(int argc, char **argv) {
             auto cb = state->m_render_system->GetFrameManager().BeginMainCommandBuffer();
 
             if (state->m_main_window->m_is_playing) {
-                state->m_main_class->GetPhysicsSystem()->GPUStep(cb.GetEncoder());
+                state->m_main_class->GetSystem<PhysicsSystem>().GPUStep(cb.GetEncoder());
             }
             // Model matrix production is NOT gated on the play state: the physics
             // driven renderers read their transforms from this buffer in both
             // states, so every rendered frame produces them, after the step and
             // before the render graph's passes.
             if (auto *phys_scene = state->m_world_system->GetMainSceneRef().GetPhysicsScene()) {
-                state->m_main_class->GetPhysicsSystem()->GPUCalcModelMatrices(
+                state->m_main_class->GetSystem<PhysicsSystem>().GPUCalcModelMatrices(
                     *phys_scene, cb.GetEncoder(), state->m_render_system->GetSceneDataManager().GetModelMatricesBuffer()
                 );
             }
@@ -425,7 +426,7 @@ int RunExample(int argc, char **argv) {
 
             // Scene teardown first (stop callbacks run against a live VM), then the VM.
             state->m_world_system->GetMainSceneRef().Clear();
-            state->m_main_class->GetWorldSystem()->GetMainSceneRef().FlushCmdQueue();
+            state->m_main_class->GetSystem<WorldSystem>().GetMainSceneRef().FlushCmdQueue();
             ScriptRuntime::Shutdown();
 
             SDL_LogVerbose(SDL_LOG_CATEGORY_APPLICATION, "Unloading Main-class");

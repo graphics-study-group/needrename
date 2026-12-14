@@ -10,6 +10,7 @@
 // It also resolves the three handle kinds a pass body can hold - transient, imported, and one the
 // graph never saw - because resolution is how a pass body reaches its buffer at all.
 
+#include "Render/RenderSystem.h"
 #include "Framework/MainClass.h"
 #include "Render/Asset/Shader/ShaderCompiler.h"
 #include "Render/FullRenderSystem.h"
@@ -71,7 +72,7 @@ int main() {
     auto cmc = MainClass::GetInstance();
     cmc->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_INFO);
 
-    auto rsys = cmc->GetRenderSystem();
+    auto rsys = &cmc->GetSystem<RenderSystem>();
     if (rsys == nullptr) {
         std::cerr << "RenderGraph transient buffer test FAILED: no render system." << std::endl;
         return 1;

@@ -1,3 +1,4 @@
+#include "Asset/AssetDatabase/AssetDatabase.h"
 #include "SceneWidget.h"
 
 #include <Asset/AssetDatabase/FileSystemDatabase.h>
@@ -20,7 +21,7 @@
 namespace Editor {
     SceneWidget::SceneWidget(const std::string &name) : Widget(name) {
         m_camera.m_camera->m_display_id = 15u;
-        Engine::MainClass::GetInstance()->GetRenderSystem()->GetCameraManager().RegisterCamera(m_camera.m_camera);
+        Engine::MainClass::GetInstance()->GetSystem<Engine::RenderSystem>().GetCameraManager().RegisterCamera(m_camera.m_camera);
     }
 
     SceneWidget::~SceneWidget() {
@@ -49,10 +50,10 @@ namespace Editor {
                     const char *raw = static_cast<const char *>(payload->Data);
                     if (raw && raw[0] != '\0') {
                         try {
-                            auto db = std::dynamic_pointer_cast<Engine::FileSystemDatabase>(
-                                Engine::MainClass::GetInstance()->GetAssetDatabase()
+                            auto db = dynamic_cast<Engine::FileSystemDatabase *>(
+                                &Engine::MainClass::GetInstance()->GetSystem<Engine::AssetDatabase>()
                             );
-                            auto &scene = Engine::MainClass::GetInstance()->GetWorldSystem()->GetMainSceneRef();
+                            auto &scene = Engine::MainClass::GetInstance()->GetSystem<Engine::WorldSystem>().GetMainSceneRef();
                             auto asset_ref = db->GetNewAssetRef(Engine::AssetPath(raw));
                             auto *scene_asset = asset_ref.as<Engine::SceneAsset>();
                             scene_asset->AddToScene(scene);
@@ -88,12 +89,12 @@ namespace Editor {
             }
 
             if (ImGui::IsWindowFocused() && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S)) {
-                auto &adb = *std::dynamic_pointer_cast<Engine::FileSystemDatabase>(
-                    Engine::MainClass::GetInstance()->GetAssetDatabase()
+                auto &adb = *dynamic_cast<Engine::FileSystemDatabase *>(
+                    &Engine::MainClass::GetInstance()->GetSystem<Engine::AssetDatabase>()
                 );
                 auto level_asset =
                     adb.GetNewAssetRef(Engine::AssetPath{"res://default_level.asset"}).as<Engine::LevelAsset>();
-                Engine::MainClass::GetInstance()->GetWorldSystem()->SaveLevelToAsset(*level_asset);
+                Engine::MainClass::GetInstance()->GetSystem<Engine::WorldSystem>().SaveLevelToAsset(*level_asset);
                 AnnoRefl::Archive archive;
                 archive.prepare_save();
                 level_asset->save_asset_to_archive(archive);
@@ -107,7 +108,7 @@ namespace Editor {
     void SceneWidget::SetDisplayTexture(const Engine::RenderTargetTexture &texture) {
         // The GUI system owns what an image id means on the selected backend, so the widget does
         // not name a texture API itself: it asks for an id and releases the previous one.
-        auto gui = Engine::MainClass::GetInstance()->GetGUISystem();
+        auto gui = Engine::MainClass::GetInstance()->TryGetSystem<Engine::GUISystem>();
         if (m_color_att_id != ImTextureID_Invalid) {
             gui->RemoveTexture(m_color_att_id);
             m_color_att_id = ImTextureID_Invalid;

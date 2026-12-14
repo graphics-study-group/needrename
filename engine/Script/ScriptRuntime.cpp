@@ -446,7 +446,7 @@ namespace Engine {
                 if (asset == nullptr) {
                     return nullptr;
                 }
-                auto gui = MainClass::GetInstance()->GetGUISystem();
+                auto gui = MainClass::GetInstance()->TryGetSystem<GUISystem>();
                 // The script reads host configuration as ordinary fields; the framework's
                 // option struct is the only place that knows how this frame is configured.
                 PipelineScriptOptions options{};
@@ -457,7 +457,7 @@ namespace Engine {
                 options.gui_overlay = build_options.gui_overlay;
                 std::string error{};
                 std::unique_ptr<RenderGraph> graph = RenderPipelineScript::BuildFromAsset(
-                    system, *asset, build_options.gui_overlay ? gui.get() : nullptr, present_handle, error, options
+                    system, *asset, build_options.gui_overlay ? gui : nullptr, present_handle, error, options
                 );
                 if (graph == nullptr) {
                     SDL_LogCritical(SDL_LOG_CATEGORY_RENDER, "[script] pipeline build failed: %s", error.c_str());
@@ -795,7 +795,7 @@ namespace Engine {
     uint32_t ScriptRuntime::InvokeByClassName(
         const std::string &class_name, const std::string &method, const std::vector<ScriptValue> &args
     ) {
-        auto world = MainClass::GetInstance()->GetWorldSystem();
+        auto world = MainClass::GetInstance()->TryGetSystem<WorldSystem>();
         if (world == nullptr) {
             return 0;
         }

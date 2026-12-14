@@ -94,16 +94,6 @@ namespace Engine {
         void MainLoop();
         void LoopFinite(uint64_t max_frame_count = 0u, float max_time_seconds = 0.0f);
 
-        std::shared_ptr<SDLWindow> GetWindow() const;
-        std::shared_ptr<TimeSystem> GetTimeSystem() const;
-        std::shared_ptr<RenderSystem> GetRenderSystem() const;
-        std::shared_ptr<WorldSystem> GetWorldSystem() const;
-        std::shared_ptr<PhysicsSystem> GetPhysicsSystem() const;
-        std::shared_ptr<AssetDatabase> GetAssetDatabase() const;
-        std::shared_ptr<AssetManager> GetAssetManager() const;
-        std::shared_ptr<GUISystem> GetGUISystem() const;
-        std::shared_ptr<Input> GetInputSystem() const;
-        std::shared_ptr<ShaderCompiler> GetShaderCompiler() const;
 
         void SetRenderGraph(std::unique_ptr<RenderGraph> render_graph, RGTextureHandle final_color_attachment_id);
 

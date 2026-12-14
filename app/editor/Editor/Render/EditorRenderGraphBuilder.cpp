@@ -1,3 +1,4 @@
+#include "Asset/AssetDatabase/AssetDatabase.h"
 #include "EditorRenderGraphBuilder.h"
 
 #include <Asset/AssetDatabase/FileSystemDatabase.h>
@@ -30,7 +31,7 @@ namespace Editor {
 
     EditorRenderGraphBuilder::EditorRenderGraphBuilder(RenderSystem &system) : m_system(system) {
         // XXX: Hardcoded bloom shader. Should use AssetManager to load shader when we have pipeline asset.
-        auto &adb = *std::dynamic_pointer_cast<FileSystemDatabase>(MainClass::GetInstance()->GetAssetDatabase());
+        auto &adb = *dynamic_cast<FileSystemDatabase *>(&MainClass::GetInstance()->GetSystem<AssetDatabase>());
         m_bloom_shader = adb.GetNewAssetRef(AssetPath{"builtin://shaders/bloom.comp.asset"});
     }
 
@@ -92,8 +93,8 @@ namespace Editor {
         const std::vector<RGTextureHandle> shadow_ids = AddShadowCascadePasses(rgb, m_system, mm_handle);
 
         auto &system = m_system;
-        auto world_system = MainClass::GetInstance()->GetWorldSystem().get();
-        auto gui_system = MainClass::GetInstance()->GetGUISystem().get();
+        auto world_system = &MainClass::GetInstance()->GetSystem<WorldSystem>();
+        auto gui_system = MainClass::GetInstance()->TryGetSystem<GUISystem>();
         auto &bloom_kernel = *m_bloom_kernel;
 
         using IAT = Rhi::MemoryAccessTypeImageBits;

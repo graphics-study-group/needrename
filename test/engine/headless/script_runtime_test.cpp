@@ -146,7 +146,7 @@ int main() {
         options.instantQuit = true;
         early.Initialize(&options, SDL_INIT_VIDEO);
         early.Shutdown();
-        Check(!early.GetWorldSystem(), "early quit creates no world");
+        Check(!early.TryGetSystem<WorldSystem>(), "early quit creates no world");
     }
     {
         MainClass partial;
@@ -160,7 +160,7 @@ int main() {
             failed = true;
         }
         Check(
-            failed && !partial.GetRenderSystem() && !partial.GetAssetManager() && !GetAssetRuntime().asset_manager
+            failed && !partial.TryGetSystem<RenderSystem>() && !partial.TryGetSystem<AssetManager>() && !GetAssetRuntime().asset_manager
                 && !GetRenderRuntime().render_system,
             "invalid headless extent unwinds a partially created renderer and its dependencies"
         );
@@ -181,18 +181,17 @@ int main() {
     ScriptRuntime::Initialize();
     Check(ScriptRuntime::IsInitialized(), "the runtime is initialized");
 
-    auto world = main_class->GetWorldSystem();
+    auto world = main_class->TryGetSystem<WorldSystem>();
     Scene &scene = world->GetMainSceneRef();
-    auto renderer = main_class->GetRenderSystem();
-    const auto scene_id = scene.GetID();
-    Check(&main_class->GetSystem<WorldSystem>() == world.get(), "typed and legacy world agree across DLLs");
+    auto renderer = &main_class->GetSystem<RenderSystem>();
+    Check(&main_class->GetSystem<WorldSystem>() == world, "required and optional world access agree across DLLs");
     auto &temporary = world->CreateScene();
     Check(
-        &temporary.GetSystem<RenderSystem>() == renderer.get() && !temporary.IsRenderingEnabled()
+        &temporary.GetSystem<RenderSystem>() == renderer && !temporary.IsRenderingEnabled()
             && !temporary.GetPhysicsScene(),
         "import scene borrows systems without enabling rendering or physics"
     );
-    AssetManager &asset_manager = *main_class->GetAssetManager();
+    AssetManager &asset_manager = main_class->GetSystem<AssetManager>();
 
     ScriptAsset *probe_asset = MakeScript(asset_manager, "probe", "Probe", PROBE_SOURCE);
     Check(probe_asset->GetDeclaredProperties().size() == 3, "the probe declares three properties");
@@ -204,7 +203,7 @@ int main() {
     const ComponentHandle probe_handle = probe->GetHandle();
     scene.FlushCmdQueue();
     Check(
-        !probe->TryGetSystem<Input>() && &probe->GetSystem<RenderSystem>() == renderer.get(),
+        !probe->TryGetSystem<Input>() && &probe->GetSystem<RenderSystem>() == renderer,
         "headless component resolves its scene services"
     );
     Check(probe->IsRunning(), "the script instance is live after activation");
@@ -308,7 +307,7 @@ int main() {
 
     main_class->Shutdown();
     main_class->Shutdown();
-    Check(!world->GetScenePtr(scene_id) && !main_class->TryGetSystem<WorldSystem>(), "retained world is stopped");
+    Check(!main_class->TryGetSystem<WorldSystem>() && !main_class->TryGetSystem<RenderSystem>(), "systems retired");
     Check(!GetRenderRuntime().render_system && !GetAssetRuntime().asset_manager, "runtime contexts retired");
 
     // The removed instances must not have left anything behind.

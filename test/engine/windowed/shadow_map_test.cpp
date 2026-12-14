@@ -29,6 +29,8 @@
  * cascade fit and the camera placement, and the same per frame checks keep
  * running so the window cannot hide a regression.
  */
+#include "Asset/AssetDatabase/AssetDatabase.h"
+#include "Render/RenderSystem.h"
 #include <Core/FileSystem/DataRoot.h>
 #include <SDL3/SDL.h>
 #include <atomic>
@@ -470,12 +472,12 @@ public:
 };
 
 std::array<MaterialTemplateAsset *, 2> ConstructMaterialTemplate() {
-    auto am = MainClass::GetInstance()->GetAssetManager();
+    auto am = &MainClass::GetInstance()->GetSystem<AssetManager>();
     std::array<MaterialTemplateAsset *, 2> templates{
         am->CreateAsset<MaterialTemplateAsset>(), am->CreateAsset<MaterialTemplateAsset>()
     };
 
-    auto adb = std::dynamic_pointer_cast<FileSystemDatabase>(MainClass::GetInstance()->GetAssetDatabase());
+    auto adb = dynamic_cast<FileSystemDatabase *>(&MainClass::GetInstance()->GetSystem<AssetDatabase>());
 
     auto shadow_map_vs_ref = adb->GetNewAssetRef(AssetPath{"builtin://shaders/shadowmap.vert.asset"});
     auto vs_ref = adb->GetNewAssetRef(AssetPath{"builtin://shaders/blinn_phong.vert.asset"});
@@ -504,7 +506,7 @@ std::array<MaterialTemplateAsset *, 2> ConstructMaterialTemplate() {
 }
 
 MaterialLibraryAsset *ConstructMaterialLibrary(std::array<MaterialTemplateAsset *, 2> &templates) {
-    auto am = MainClass::GetInstance()->GetAssetManager();
+    auto am = &MainClass::GetInstance()->GetSystem<AssetManager>();
     auto *lib = am->CreateAsset<MaterialLibraryAsset>();
     lib->m_name = "Blinn-Phong w. Shadowmap";
     MaterialLibraryAsset::MaterialTemplateReference ref;
@@ -539,9 +541,9 @@ int main(int argc, char **argv) {
     cmc->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_VERBOSE);
     cmc->LoadBuiltinAssets(BuiltinAssetsDir());
 
-    auto rsys = cmc->GetRenderSystem();
-    auto am = cmc->GetAssetManager();
-    auto world = cmc->GetWorldSystem();
+    auto rsys = &cmc->GetSystem<RenderSystem>();
+    auto am = &cmc->GetSystem<AssetManager>();
+    auto world = &cmc->GetSystem<WorldSystem>();
     auto *mi_mng = rsys->GetRenderResourceManager<RenderSystemState::MaterialInstanceManager>();
 
     auto test_template_assets = ConstructMaterialTemplate();
@@ -779,7 +781,7 @@ int main(int argc, char **argv) {
     // needs the GUI backend; the automatic mode touches nothing of it.
     GUISystem *gui_system = nullptr;
     if (interactive) {
-        gui_system = cmc->GetGUISystem().get();
+        gui_system = cmc->TryGetSystem<GUISystem>();
         gui_system->CreateBackend(*rsys, Rhi::ImageFormat::R8G8B8A8UNorm);
     }
 

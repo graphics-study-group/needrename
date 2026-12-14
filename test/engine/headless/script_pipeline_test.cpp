@@ -204,8 +204,8 @@ int main() {
     main_class->Initialize(&options, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_INFO);
     ScriptRuntime::Initialize();
 
-    auto system = main_class->GetRenderSystem();
-    AssetManager &asset_manager = *main_class->GetAssetManager();
+    auto system = &main_class->GetSystem<RenderSystem>();
+    AssetManager &asset_manager = main_class->GetSystem<AssetManager>();
 
     // --- a script-built graph, compared against a C++ twin ---
     ScriptAsset *pipeline_asset = MakeScript(asset_manager, "pipeline", PIPELINE_SOURCE);

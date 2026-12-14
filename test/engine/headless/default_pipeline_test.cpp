@@ -11,6 +11,7 @@
 // The comparison is structural on purpose: pass names and access roles are the honest
 // equivalence, while pixel identity would only add float-ordering fragility.
 
+#include "Asset/AssetDatabase/AssetDatabase.h"
 #include <SDL3/SDL.h>
 
 #include <Asset/AssetDatabase/AssetPath.h>
@@ -151,8 +152,8 @@ int main() {
     ScriptRuntime::Initialize();
     main_class->LoadBuiltinAssets(BuiltinAssetsDir());
 
-    auto system = main_class->GetRenderSystem();
-    auto *database = dynamic_cast<FileSystemDatabase *>(main_class->GetAssetDatabase().get());
+    auto system = &main_class->GetSystem<RenderSystem>();
+    auto *database = dynamic_cast<FileSystemDatabase *>(&main_class->GetSystem<AssetDatabase>());
     Check(database != nullptr, "the asset database is a file-system database");
 
     // --- the default pipeline is a registered builtin asset ---

@@ -89,8 +89,8 @@ int main() {
     main_class->Initialize(&options, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_WARN);
     ScriptRuntime::Initialize();
 
-    Scene &scene = main_class->GetWorldSystem()->GetMainSceneRef();
-    AssetManager &asset_manager = *main_class->GetAssetManager();
+    Scene &scene = main_class->GetSystem<WorldSystem>().GetMainSceneRef();
+    AssetManager &asset_manager = main_class->GetSystem<AssetManager>();
     ScriptAsset *counter_asset = MakeScript(asset_manager, "counter", "Counter", EMPTY_UPDATE_SOURCE);
 
     std::printf("# Script drive cost (headless)\n");

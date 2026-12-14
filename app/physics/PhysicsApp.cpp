@@ -1,3 +1,4 @@
+#include "Asset/AssetDatabase/AssetDatabase.h"
 #include "PhysicsApp.h"
 
 #include <Core/FileSystem/DataRoot.h>
@@ -705,19 +706,19 @@ namespace AppPhysics {
         // is created against the render graph's final color format, which the default
         // pipeline fixes at R8G8B8A8UNorm. This is the same condition the backend is
         // created under below, so it is decided here, before any pipeline is built.
-        const bool gui_overlay = impl.mode == AppMode::Windowed && cmc->GetGUISystem() != nullptr;
+        const bool gui_overlay = impl.mode == AppMode::Windowed && cmc->TryGetSystem<GUISystem>() != nullptr;
         cmc->SetPipelineGuiOverlay(gui_overlay);
         cmc->LoadProject(ProjectsDir() / "empty_with_sky", &solver_config);
 
         impl.main_class = cmc;
-        impl.world = cmc->GetWorldSystem().get();
-        impl.renderer = cmc->GetRenderSystem().get();
-        impl.physics = cmc->GetPhysicsSystem().get();
-        impl.input = cmc->GetInputSystem().get();
-        impl.time = cmc->GetTimeSystem().get();
+        impl.world = &cmc->GetSystem<WorldSystem>();
+        impl.renderer = &cmc->GetSystem<RenderSystem>();
+        impl.physics = &cmc->GetSystem<PhysicsSystem>();
+        impl.input = cmc->TryGetSystem<Input>();
+        impl.time = &cmc->GetSystem<TimeSystem>();
         impl.scene = &impl.world->GetMainSceneRef();
 
-        impl.gui = gui_overlay ? cmc->GetGUISystem().get() : nullptr;
+        impl.gui = gui_overlay ? cmc->TryGetSystem<GUISystem>() : nullptr;
         if (impl.gui != nullptr) {
             impl.gui->CreateBackend(*impl.renderer, Rhi::ImageFormat::R8G8B8A8UNorm);
         }
@@ -756,7 +757,7 @@ namespace AppPhysics {
         }
         impl.root = &root;
 
-        auto *adb = std::dynamic_pointer_cast<FileSystemDatabase>(cmc->GetAssetDatabase()).get();
+        auto *adb = dynamic_cast<FileSystemDatabase *>(&cmc->GetSystem<AssetDatabase>());
         const bool with_visuals = (impl.mode != AppMode::PhysicsOnly);
         impl.builder = std::make_unique<SceneBuilder>(*impl.scene, *adb, root, with_visuals);
 
