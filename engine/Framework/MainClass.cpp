@@ -1,6 +1,10 @@
 #include "Framework/MainClass.h"
 #include "Asset/AssetDatabase/AssetDatabase.h"
 #include "Render/RenderSystem.h"
+#include <Framework/Script/Import/ScriptImporter.h>
+#include <Framework/Script/Render/RenderGraphFacade.h>
+#include <Framework/Script/ScriptRuntime.h>
+#include <Script/Asset/ScriptAsset.h>
 
 #include <Asset/AssetDatabase/FileSystemDatabase.h>
 #include <Asset/AssetManager/AssetManager.h>
@@ -35,6 +39,7 @@ extern "C"
     void RegisterAssetCoreTypes();
     void RegisterPhysicsTypes();
     void RegisterRenderTypes();
+    void RegisterScriptTypes();
     void RegisterFrameworkTypes();
 }
 
@@ -113,7 +118,11 @@ namespace Engine {
     }
 
     void MainClass::Initialize(
-        const StartupOptions *opt, Uint32 sdl_init_flags, SDL_LogPriority sdl_logPrior, Uint32 sdl_window_flags
+        const StartupOptions *opt,
+        Uint32 sdl_init_flags,
+        SDL_LogPriority sdl_logPrior,
+        Uint32 sdl_window_flags,
+        std::function<void()> register_types
     ) {
         if (m_started || m_on_quit) throw std::logic_error("MainClass already started or stopped");
         if (!SDL_Init(sdl_init_flags)) throw std::runtime_error("Cannot initialize SDL systems.");
@@ -174,7 +183,12 @@ namespace Engine {
             RegisterAssetCoreTypes();
             RegisterPhysicsTypes();
             RegisterRenderTypes();
+            RegisterScriptTypes();
             RegisterFrameworkTypes();
+            if (register_types) register_types();
+            ScriptImporter::Register();
+            auto &scripts = m_systems.Create<ScriptSystem>();
+            m_systems.Create<ScriptRuntime>(scripts, m_systems);
 
             m_systems.Create<WorldSystem, WorldSystem, [](WorldSystem &world) noexcept { world.Shutdown(); }>(
                 m_systems
@@ -233,32 +247,17 @@ namespace Engine {
     }
 
     namespace {
-        /// @brief The pipeline-script factory, registered by the script module.
-        MainClass::PipelineScriptFactory &PipelineFactory() {
-            static MainClass::PipelineScriptFactory factory{};
-            return factory;
-        }
-
         /// @brief The engine's default frame pipeline, as a shipped asset.
         constexpr const char *DEFAULT_PIPELINE_ASSET_PATH = "pipeline/default_pipeline.asset";
     } // namespace
 
-    void MainClass::SetPipelineScriptFactory(PipelineScriptFactory factory) {
-        PipelineFactory() = std::move(factory);
-    }
-
     bool MainClass::InstallPipelineScript(AssetRef pipeline_script) {
-        auto &factory = PipelineFactory();
-        if (!factory) {
-            SDL_LogCritical(SDL_LOG_CATEGORY_RENDER, "No pipeline-script factory is registered.");
-            return false;
-        }
         if (!pipeline_script.IsValid()) {
             SDL_LogCritical(SDL_LOG_CATEGORY_RENDER, "The pipeline script reference is not valid.");
             return false;
         }
 
-        PipelineBuildOptions options{};
+        PipelineScriptOptions options{};
         options.background_r = this->m_pipeline_background[0];
         options.background_g = this->m_pipeline_background[1];
         options.background_b = this->m_pipeline_background[2];
@@ -272,9 +271,22 @@ namespace Engine {
         RGTextureHandle present_handle{};
         std::unique_ptr<RenderGraph> graph;
         try {
-            graph = factory(GetSystem<RenderSystem>(), pipeline_script, present_handle, options);
+            auto *asset = pipeline_script.as<ScriptAsset>();
+            if (!asset) throw std::runtime_error("Expected a pipeline ScriptAsset");
+            std::string error;
+            graph = RenderPipelineScript::BuildFromAsset(
+                GetSystem<ScriptRuntime>(),
+                GetSystem<WorldSystem>(),
+                GetSystem<RenderSystem>(),
+                *asset,
+                options.gui_overlay ? TryGetSystem<GUISystem>() : nullptr,
+                present_handle,
+                error,
+                options
+            );
+            if (!graph) throw std::runtime_error(error);
         } catch (const std::exception &exception) {
-            // Loading the script asset happens inside the factory, so a bad asset is a
+            // A bad asset is a
             // build failure like any other: the installed graph keeps rendering.
             SDL_LogCritical(SDL_LOG_CATEGORY_RENDER, "The pipeline script failed to load: %s", exception.what());
             return false;

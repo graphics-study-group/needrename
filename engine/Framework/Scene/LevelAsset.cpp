@@ -49,10 +49,7 @@ namespace Engine {
         auto active_camera = world->GetActiveCamera();
         if (active_camera) rsys->GetCameraManager().RegisterCamera(active_camera);
 
-        // A level that names a pipeline script owns its frame graph. The framework
-        // never links the script module, so the build happens through the factory the
-        // module registered; a failed build keeps what was installed and lets the host
-        // fall back to its default builder.
+        // A failed replacement leaves the installed graph and presentation handle intact.
         if (m_pipeline_script.IsValid()) {
             MainClass::GetInstance()->InstallPipelineScript(m_pipeline_script);
         }

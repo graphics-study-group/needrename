@@ -67,6 +67,7 @@ endif()
 
 # The script runtime is portable: it drives components through the existing tick
 # queue and names no backend type.
+anro_add_test(script_system_test LINK "EngineScript" FOLDER tests/engine/headless)
 anro_add_test(script_runtime_test LINK "Engine" FOLDER tests/engine/headless)
 # Script assets: importing, the database round-trip, scene save/load, and require.
 anro_add_test(script_asset_test LINK "Engine" FOLDER tests/engine/headless)
@@ -98,8 +99,8 @@ if (NOT EMSCRIPTEN AND TARGET luau_analyze)
             "${ENGINE_SOURCE_DIR}/Asset/__generated__/meta_asset_core/meta_asset_core.d.luau"
             "${ENGINE_SOURCE_DIR}/Physics/__generated__/meta_physics/meta_physics.d.luau"
             "${ENGINE_SOURCE_DIR}/Render/__generated__/meta_render/meta_render.d.luau"
-            "${ENGINE_SOURCE_DIR}/Framework/__generated__/meta_framework/meta_framework.d.luau"
             "${ENGINE_SOURCE_DIR}/Script/__generated__/meta_script/meta_script.d.luau"
+            "${ENGINE_SOURCE_DIR}/Framework/__generated__/meta_framework/meta_framework.d.luau"
             "${ENGINE_SOURCE_DIR}/Script/luau/ScriptBehaviour.d.luau"
             "${ENGINE_SOURCE_DIR}/Script/luau/Engine.d.luau"
             "${ENGINE_SOURCE_DIR}/Script/luau/RenderPipeline.d.luau"

@@ -1,6 +1,7 @@
 file(GLOB_RECURSE SOURCE "./*.cpp")
 
 add_library(EngineFramework ${SOURCE})
+target_include_directories(EngineFramework PRIVATE $<TARGET_PROPERTY:Luau.VM,INTERFACE_INCLUDE_DIRECTORIES>)
 target_compile_definitions(EngineFramework PRIVATE FRAMEWORK_DLL_EXPORTS)
 target_link_libraries(EngineFramework
     PUBLIC
@@ -8,6 +9,8 @@ target_link_libraries(EngineFramework
     AnnoRefl
     EngineDepGlm
     PRIVATE
+    EngineScript
+    Luau.Common
     EngineRender
     EnginePhysics
     EngineAssetCore
@@ -41,20 +44,17 @@ add_reflection_parser(
     reflection_search_files "${FRAMEWORK_REFLECTION_HEADERS}"
     generated_code_dir "${CMAKE_CURRENT_SOURCE_DIR}/__generated__"
     reflection_search_include_dirs "${framework_include_dirs}"
-    parent_projects meta_core_generation meta_rhi_generation meta_asset_core_generation meta_physics_generation meta_render_generation
+    parent_projects meta_core_generation meta_rhi_generation meta_asset_core_generation meta_physics_generation meta_render_generation meta_script_generation
 )
 add_dependencies(EngineFramework meta_framework)
 target_link_libraries(EngineFramework PRIVATE meta_framework)
 
-# Engine modules already share the global output directory. Only SDL3 and
-# libktx need copying from their own dependency output locations.
 if (NOT EMSCRIPTEN)
     add_custom_command(TARGET EngineFramework POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            $<TARGET_FILE:SDL3::SDL3-shared>
             $<TARGET_FILE:ktx>
             $<TARGET_FILE_DIR:EngineFramework>
-        COMMENT "Copying SDL3 and libktx to the runtime output directory"
+        COMMENT "Copying libktx to the runtime output directory"
     )
 endif()
 

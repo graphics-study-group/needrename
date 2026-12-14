@@ -1,6 +1,7 @@
 #include "ScriptImporter.h"
 
 #include "Script/Asset/ScriptAsset.h"
+#include <Script/ScriptSystem.h>
 
 #include <Asset/AssetDatabase/FileSystemDatabase.h>
 #include <Asset/AssetManager/AssetManager.h>
@@ -49,7 +50,8 @@ namespace Engine::ScriptImporter {
         detail::import_shared::SaveAsset(*database, *asset, path_in_project, name);
 
         // Then compile through the VM, so a broken script is reported at import time.
-        if (!asset->RefreshDeclarations()) {
+        std::string error;
+        if (!CompileScriptSource(asset->GetSource(), name, error)) {
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "[script] imported script %s does not compile", name.c_str());
         }
     }

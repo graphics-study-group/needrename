@@ -1,7 +1,7 @@
 #ifndef SCRIPT_IMPORT_SCRIPTIMPORTER_INCLUDED
 #define SCRIPT_IMPORT_SCRIPTIMPORTER_INCLUDED
 
-#include "Script/script_export.h"
+#include "Framework/framework_export.h"
 
 #include <filesystem>
 
@@ -12,7 +12,7 @@ namespace Engine::ScriptImporter {
      * Registered by the runtime's bootstrap: a script asset is a project asset, and
      * the importer lives in the framework, which does not link this module.
      */
-    SCRIPT_API void Register();
+    FRAMEWORK_API void Register();
 
     /**
      * @brief Import one `.luau` file as a `ScriptAsset` in the project.
@@ -23,7 +23,7 @@ namespace Engine::ScriptImporter {
      * @param resource_path The script file to import.
      * @param path_in_project The project folder the asset belongs in.
      */
-    SCRIPT_API void ImportScriptResource(
+    FRAMEWORK_API void ImportScriptResource(
         const std::filesystem::path &resource_path, const std::filesystem::path &path_in_project
     );
 } // namespace Engine::ScriptImporter

@@ -13,11 +13,11 @@
 #include <Asset/AssetManager/AssetManager.h>
 #include <Framework/MainClass.h>
 #include <Framework/Object/GameObject.h>
+#include <Framework/Script/Component/ScriptComponent.h>
+#include <Framework/Script/ScriptRuntime.h>
 #include <Framework/World/Scene.h>
 #include <Framework/World/WorldSystem.h>
 #include <Script/Asset/ScriptAsset.h>
-#include <Script/Component/ScriptComponent.h>
-#include <Script/ScriptRuntime.h>
 
 #include <chrono>
 #include <cstdio>
@@ -67,7 +67,6 @@ return Reader
         asset->m_name = name;
         asset->m_class_name = class_name;
         asset->SetSource(source);
-        asset->RefreshDeclarations();
         return asset;
     }
 
@@ -87,7 +86,6 @@ int main() {
     };
     auto main_class = MainClass::GetInstance();
     main_class->Initialize(&options, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_WARN);
-    ScriptRuntime::Initialize();
 
     Scene &scene = main_class->GetSystem<WorldSystem>().GetMainSceneRef();
     AssetManager &asset_manager = main_class->GetSystem<AssetManager>();
@@ -141,7 +139,7 @@ int main() {
         scene.FlushCmdQueue();
         scene.ProcessEvents();
 
-        ScriptRuntime &runtime = ScriptRuntime::GetInstance();
+        ScriptRuntime &runtime = main_class->GetSystem<ScriptRuntime>();
         runtime.ResetProxyCrossingCount();
         const auto start = std::chrono::steady_clock::now();
         scene.AddTickEvent();
@@ -154,7 +152,6 @@ int main() {
 
     scene.Clear();
     scene.FlushCmdQueue();
-    ScriptRuntime::Shutdown();
     std::printf("\nscript_benchmark_test done\n");
     return 0;
 }

@@ -8,11 +8,12 @@ It is **not** part of the engine build: [`example/CMakeLists.txt`](../CMakeLists
 does not add it, so a normal build never configures or compiles it. Build it by
 hand into its own `build/` directory when you want to check an installation.
 
-## What the two programs check
+## What the three programs check
 
 | Target | Proves |
 | --- | --- |
 | `sdk_consumer_minimal` | `find_package(needrename)` and `needrename::Engine` link and run; the runtime data locator resolves `share/needrename` from the executable's own location, with no environment variable; `builtin_assets/`, `projects/` and `assets/` exist; prints the installed shader form (`baked SPIR-V` for a Release install, `GLSL` for a Debug one) |
+| `sdk_consumer_script` | Links only `needrename::EngineScript`, loads a Luau module and checks 1 + 2 without a scene or GPU |
 | `sdk_consumer_reflection` | `needrename_add_reflection()` runs the shipped parser and `.pkl` type lists over a consumer header; the component derives from `Engine::Transform` and round-trips through the archive format; the same pass writes `__generated__/sdk_consumer_reflection/meta_sdk_consumer_reflection/meta_sdk_consumer_reflection.d.luau` — the consumer's Luau type declarations, with `Engine_Transform` resolved from the shipped type lists, so `luau-analyze` can check scripts against the consumer's types |
 
 The declaration path is available to the build as the
@@ -60,6 +61,7 @@ Copy-Item .\example\sdk_consumer\build\Release\sdk_consumer_minimal.exe .\instal
 Remove-Item .\install\bin\sdk_consumer_minimal.exe
 
 .\example\sdk_consumer\build\Release\sdk_consumer_reflection.exe
+.\example\sdk_consumer\build\Release\sdk_consumer_script.exe
 ```
 
 ## Linux
@@ -78,6 +80,7 @@ cp example/sdk_consumer/build/sdk_consumer_minimal "$prefix/bin/"
 rm "$prefix/bin/sdk_consumer_minimal"
 
 example/sdk_consumer/build/sdk_consumer_reflection
+example/sdk_consumer/build/sdk_consumer_script
 ```
 
 Use `-DCMAKE_BUILD_TYPE=Debug` when the prefix was installed from a Debug build.
@@ -108,3 +111,16 @@ self-sufficient.
 Reflection generation writes its per-header wrapper to `src/__generated__/`, next
 to the header, as it does for the in-tree examples; that directory is
 git-ignored.
+
+## Script integration
+
+Include `<Script/ScriptSystem.h>` in standalone tools. Bind functions, resolvers
+and reflected objects before the first Load. A module belongs to its VM and
+its name identifies the cached table. Use Instantiate for separate receivers,
+Call to obtain a value, and Release to drop each receiver.
+
+Framework hosts include `<Framework/Script/Component/ScriptComponent.h>`.
+Pass custom reflection registration to MainClass::Initialize as the final
+argument. Framework owns the VM, asset bindings and component lifecycle.
+The reflection sample registers Script types before Framework types when
+inspecting metadata without starting a host.

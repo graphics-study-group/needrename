@@ -13,7 +13,7 @@ final access. A script never authors synchronization.
 
 | Piece | File |
 | --- | --- |
-| Builder and command facade | `engine/Script/Render/RenderGraphFacade.{h,cpp}` |
+| Builder and command facade | `engine/Framework/Script/Render/RenderGraphFacade.{h,cpp}` |
 | Pipeline-script kind | `RenderPipelineScript::BuildFromAsset` (same files) |
 | Shipped default pipeline | `builtin_assets/pipeline/default_pipeline.asset` (source: `default_pipeline.0.luau`) |
 | Facade declarations | `engine/Script/luau/RenderPipeline.d.luau` |
@@ -133,10 +133,14 @@ Hosts install in that order of precedence: a level that named a script wins,
 otherwise the app installs the default. `MainClass::HasRenderGraph()` tells them
 which case they are in.
 
-The script runtime must be initialized before any of this, and a graph holding
-script callbacks must be destroyed before `ScriptRuntime::Shutdown()` — that is
-why `MainClass::SetRenderGraph(nullptr, {})` exists and why the physics app
-clears the graph in its destructor, before it shuts the VM down.
+MainClass::Initialize registers engine types, calls the optional application type
+registration callback, then starts ScriptSystem and its Framework bindings. Load
+builtin assets and set the background and GUI options before LoadProject. A level
+can install its own script during loading. InstallDefaultPipeline only when no
+graph is installed. A failed replacement preserves both graph and present handle.
+
+Drain the GPU and release host-owned graphs and widgets before MainClass::Shutdown.
+Framework retires the installed graph and all scenes before it closes the VM.
 
 ## Replacing the default with your own
 

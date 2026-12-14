@@ -1,8 +1,8 @@
 #ifndef SCRIPT_ASSET_SCRIPTPROPERTYBAG_INCLUDED
 #define SCRIPT_ASSET_SCRIPTPROPERTYBAG_INCLUDED
 
-#include "Script/ScriptValue.h"
-#include "Script/script_export.h"
+#include "Framework/Script/ScriptValue.h"
+#include "Framework/framework_export.h"
 
 #include <AnnoRefl/macros.h>
 
@@ -25,7 +25,7 @@ namespace Engine {
      * The declared property metadata (name, kind, default) lives on the script class;
      * this bag only holds what a scene overrides.
      */
-    class SCRIPT_API REFL_SER_CLASS(REFL_WHITELIST) ScriptPropertyBag final {
+    class FRAMEWORK_API REFL_SER_CLASS(REFL_WHITELIST) ScriptPropertyBag final {
         REFL_SER_BODY_FINAL(ScriptPropertyBag)
     public:
         REFL_ENABLE ScriptPropertyBag() = default;

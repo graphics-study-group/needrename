@@ -1,8 +1,9 @@
 #ifndef SCRIPT_SCRIPTRUNTIME_INCLUDED
 #define SCRIPT_SCRIPTRUNTIME_INCLUDED
 
+#include "Framework/framework_export.h"
 #include "ScriptValue.h"
-#include "script_export.h"
+#include <Script/ScriptSystem.h>
 
 #include <cstdint>
 #include <memory>
@@ -17,6 +18,7 @@ namespace AnnoRefl {
 } // namespace AnnoRefl
 
 namespace Engine {
+    class SystemManager;
     class ScriptAsset;
     class ScriptComponent;
     class ScriptPropertyBag;
@@ -27,50 +29,24 @@ namespace Engine {
     /// @brief The value of an invalid instance handle.
     constexpr ScriptInstanceHandle k_invalid_script_instance = 0;
 
-    /**
-     * @brief The engine's single Luau VM, and every script instance that lives in it.
-     *
-     * One VM per engine instance. It is created *after* reflection type registration
-     * (so the proxy sees the whole registry) and before any scene loads, and it is
-     * destroyed after the world and its scenes, so a component destructor's stop
-     * callback still sees a live VM.
-     *
-     * The runtime owns the VM's safe stdlib subset, the reflection proxy's metatable
-     * cache, the `engine://` preloaded modules, the per-VM require cache, and error
-     * reporting. Nothing here is per-frame: lifecycle calls arrive through the
-     * existing component virtuals.
-     */
-    class SCRIPT_API ScriptRuntime {
+    /// @brief Scene, asset and reflection bindings for one ScriptSystem.
+    class FRAMEWORK_API ScriptRuntime {
     public:
-        /// @brief Create the VM. Call after the engine's type registration, before loading a scene.
-        static void Initialize();
-        /// @brief Destroy the VM. Call after the world and its scenes are destroyed.
-        static void Shutdown();
-        static bool IsInitialized() noexcept;
-        /// @brief Get the runtime. Throws when it was not initialized.
-        static ScriptRuntime &GetInstance();
-        /// @brief Get the runtime, or nullptr when it was not initialized.
-        static ScriptRuntime *TryGetInstance() noexcept;
-
-        ScriptRuntime();
+        /// @brief Bind this host before the VM is sandboxed.
+        ScriptRuntime(ScriptSystem &system, SystemManager &systems);
+        /// @brief Track the lifetime of this binding without extending VM ownership.
+        std::weak_ptr<void> Lifetime() const noexcept {
+            return m_lifetime;
+        }
+        /// @brief Resolve the bindings of the calling VM.
+        static ScriptRuntime *FromState(lua_State *state) noexcept;
+        /// @brief Decode declarations on first use within this VM.
+        const std::vector<ScriptPropertyDeclaration> &Properties(const ScriptAsset &asset);
         ~ScriptRuntime();
         ScriptRuntime(const ScriptRuntime &) = delete;
         ScriptRuntime &operator=(const ScriptRuntime &) = delete;
 
         lua_State *GetState() const noexcept;
-
-        /**
-         * @brief Compile a chunk and return a registry reference to its function.
-         *
-         * @param source The Luau source.
-         * @param chunk_name The name errors and traces show for the chunk.
-         * @return A registry reference, or 0 when compilation failed (the error is
-         *         reported through the log sink).
-         */
-        int CompileChunk(const std::string &source, const std::string &chunk_name);
-
-        /// @brief Release a registry reference obtained from this runtime.
-        void ReleaseReference(int reference) noexcept;
 
         /**
          * @brief Create a script instance for a component.
@@ -107,7 +83,7 @@ namespace Engine {
          *
          * @return False when the source does not compile; the error has been logged.
          */
-        bool ReadPropertyDeclarations(ScriptAsset &asset, std::vector<ScriptPropertyDeclaration> &out);
+        bool ReadPropertyDeclarations(const ScriptAsset &asset, std::vector<ScriptPropertyDeclaration> &out);
 
         /**
          * @brief Push an asset's class table onto the VM stack.
@@ -153,19 +129,12 @@ namespace Engine {
         void ReportError(const std::string &message) const;
 
     private:
+        SystemManager &m_systems;
+        std::shared_ptr<void> m_lifetime = std::make_shared<int>();
         struct impl;
         std::unique_ptr<impl> pimpl;
     };
 
-    /**
-     * @brief Compile a Luau chunk without an engine runtime, for tools and tests.
-     *
-     * Used by the runtime and by the property-declaration reader; it validates a
-     * source through the same compiler settings the VM uses.
-     *
-     * @return True when the source compiles; `error` carries the message otherwise.
-     */
-    SCRIPT_API bool CompileScriptSource(const std::string &source, const std::string &chunk_name, std::string &error);
 } // namespace Engine
 
 #endif // SCRIPT_SCRIPTRUNTIME_INCLUDED

@@ -1,9 +1,9 @@
 #include "ScriptRuntime.h"
 
-#include "Asset/ScriptAsset.h"
 #include "Component/ScriptComponent.h"
 #include "Import/ScriptImporter.h"
 #include "Render/RenderGraphFacade.h"
+#include "Script/Asset/ScriptAsset.h"
 #include "ScriptBaseModule.h"
 #include "ScriptBridge.h"
 
@@ -13,8 +13,8 @@
 #include <Asset/AssetManager/AssetManager.h>
 #include <Asset/AssetRuntime.h>
 #include <Framework/Component/Component.h>
-#include <Framework/MainClass.h>
 #include <Framework/Object/GameObject.h>
+#include <Framework/SystemManager.h>
 #include <Framework/World/Scene.h>
 #include <Framework/World/WorldSystem.h>
 #include <Render/FullRenderSystem.h>
@@ -24,7 +24,6 @@
 #include <SDL3/SDL.h>
 
 #include "lua.h"
-#include "luacode.h"
 #include "lualib.h"
 
 #include <algorithm>
@@ -37,11 +36,8 @@
 #include <vector>
 
 namespace Engine {
-    // Registered by ScriptReflectionRegistration.cpp: this module's own types.
-    extern "C" void RegisterScriptTypes();
 
     namespace {
-        ScriptRuntime *g_runtime{nullptr};
 
         /// @brief Message handler that appends a traceback, so an error names its source.
         int ScriptErrorHandler(lua_State *L) {
@@ -84,29 +80,13 @@ namespace Engine {
             return directory.empty() ? relative : directory + "/" + relative;
         }
 
-        /// @brief Compile a source into a registry reference to its function.
-        int CompileToReference(lua_State *L, const std::string &source, const std::string &chunk_name) {
-            size_t bytecode_size = 0;
-            char *bytecode = luau_compile(source.data(), source.size(), nullptr, &bytecode_size);
-            if (bytecode == nullptr || bytecode_size == 0) {
-                ReportScriptError("cannot compile " + chunk_name);
-                return 0;
-            }
-            const int status = luau_load(L, chunk_name.c_str(), bytecode, bytecode_size, 0);
-            std::free(bytecode);
-            if (status != 0) {
-                ReportScriptError(std::string{"cannot compile "} + chunk_name + ": " + lua_tostring(L, -1));
-                lua_pop(L, 1);
-                return 0;
-            }
-            const int reference = lua_ref(L, -1);
-            lua_pop(L, 1);
-            return reference;
-        }
     } // namespace
 
     struct ScriptRuntime::impl {
-        lua_State *state{nullptr};
+        ScriptSystem &system;
+        lua_State *state;
+        explicit impl(ScriptSystem &scripts) : system(scripts), state(scripts.GetState()) {
+        }
 
         /// @brief A live instance: its class name and the asset it came from.
         struct InstanceInfo {
@@ -121,6 +101,7 @@ namespace Engine {
         /// @brief Engine-preloaded module tables by their `engine://` name.
         std::unordered_map<std::string, int> engine_module_refs{};
 
+        std::unordered_map<GUID, std::vector<ScriptPropertyDeclaration>> properties;
         uint64_t proxy_crossings{0};
 
         /**
@@ -181,7 +162,7 @@ namespace Engine {
          * @return False with nothing pushed when the source does not compile or does
          *         not return a table.
          */
-        bool PushAssetModule(ScriptAsset &asset) {
+        bool PushAssetModule(const ScriptAsset &asset) {
             const GUID guid = asset.GetGUID();
             const auto cached = module_refs.find(guid);
             if (cached != module_refs.end()) {
@@ -207,13 +188,10 @@ namespace Engine {
                 }
             }
 
-            const int function_ref = CompileToReference(state, asset.GetSource(), chunk_name);
-            if (function_ref == 0) {
+            if (!system.PushChunk(chunk_name, asset.GetSource())) {
+                ReportScriptError(system.LastError());
                 return false;
             }
-
-            lua_getref(state, function_ref);
-            lua_unref(state, function_ref);
             if (!Call(0, 1, chunk_name.c_str())) {
                 return false;
             }
@@ -223,7 +201,6 @@ namespace Engine {
                 return false;
             }
 
-            ChainToBaseClass();
             // lua_ref does not pop: the class table stays for the caller.
             const int reference = lua_ref(state, -1);
             module_refs[guid] = reference;
@@ -283,12 +260,6 @@ namespace Engine {
             return PushAssetModule(*script_asset);
         }
 
-        void OpenLibrary(lua_CFunction open_function, const char *name) {
-            lua_pushcfunction(state, open_function, name);
-            lua_pushstring(state, name);
-            lua_call(state, 1, 0);
-        }
-
         void RegisterFacade();
         void RegisterEngineModules();
         void InstallRequire();
@@ -314,13 +285,12 @@ namespace Engine {
         lua_pushcfunction(
             state,
             [](lua_State *L) -> int {
-                auto *game_object_ref = static_cast<ScriptBridge::ScriptObjectRef *>(lua_touserdata(L, 1));
-                if (game_object_ref == nullptr
-                    || game_object_ref->root_kind != ScriptBridge::ScriptObjectRef::RootKind::GameObject) {
+                auto *game_object_ref = ScriptBridge::GetRef(L, 1);
+                if (game_object_ref == nullptr || !std::any_cast<ObjectHandle>(&game_object_ref->identity)) {
                     luaL_errorL(L, "Engine.GetComponent expects a game object");
                 }
                 const char *class_name = luaL_checkstring(L, 2);
-                GameObject *game_object = game_object_ref->object.GetGameObject();
+                GameObject *game_object = std::any_cast<ObjectHandle>(game_object_ref->identity).GetGameObject();
                 if (game_object == nullptr) {
                     lua_pushnil(L);
                     return 1;
@@ -354,13 +324,12 @@ namespace Engine {
         lua_pushcfunction(
             state,
             [](lua_State *L) -> int {
-                auto *component_ref = static_cast<ScriptBridge::ScriptObjectRef *>(lua_touserdata(L, 1));
-                if (component_ref == nullptr
-                    || component_ref->root_kind != ScriptBridge::ScriptObjectRef::RootKind::Component) {
+                auto *component_ref = ScriptBridge::GetRef(L, 1);
+                if (component_ref == nullptr || !std::any_cast<ComponentHandle>(&component_ref->identity)) {
                     lua_pushnil(L);
                     return 1;
                 }
-                Component *component = component_ref->component.GetComponent();
+                Component *component = std::any_cast<ComponentHandle>(component_ref->identity).GetComponent();
                 if (component == nullptr) {
                     lua_pushnil(L);
                     return 1;
@@ -378,18 +347,13 @@ namespace Engine {
     }
 
     void ScriptRuntime::impl::RegisterEngineModules() {
-        const int function_ref = CompileToReference(
-            state, detail::SCRIPT_BEHAVIOUR_SOURCE, std::string{"@"} + detail::SCRIPT_BEHAVIOUR_MODULE
-        );
-        if (function_ref == 0) {
-            return;
+        if (!system.PushChunk(std::string{"@"} + detail::SCRIPT_BEHAVIOUR_MODULE, detail::SCRIPT_BEHAVIOUR_SOURCE)) {
+            throw std::runtime_error(system.LastError());
         }
-        lua_getref(state, function_ref);
-        lua_unref(state, function_ref);
         if (!Call(0, 1, detail::SCRIPT_BEHAVIOUR_MODULE) || !lua_istable(state, -1)) {
             ReportScriptError("the engine base module did not return a table");
             lua_settop(state, 0);
-            return;
+            throw std::runtime_error("Cannot bind ScriptBehaviour");
         }
         const int reference = lua_ref(state, -1);
         lua_pop(state, 1);
@@ -401,7 +365,7 @@ namespace Engine {
             state,
             [](lua_State *L) -> int {
                 const char *path = luaL_checkstring(L, 1);
-                auto *runtime = ScriptRuntime::TryGetInstance();
+                auto *runtime = ScriptRuntime::FromState(L);
                 if (runtime == nullptr) {
                     luaL_errorL(L, "require: the script runtime is gone");
                 }
@@ -425,88 +389,14 @@ namespace Engine {
 
     // --- runtime ---------------------------------------------------------
 
-    void ScriptRuntime::Initialize() {
-        if (g_runtime != nullptr) {
-            throw std::logic_error("ScriptRuntime::Initialize called twice");
-        }
-        // The VM is only created once the whole registry exists, this module's types
-        // included: a script must never see a partial registry.
-        RegisterScriptTypes();
-        // A script asset is a project asset, and the importer is in the framework:
-        // the module claims its extension at bootstrap instead.
-        ScriptImporter::Register();
-        // The framework's level loader asks this factory for a pipeline script's
-        // graph; the framework cannot link the module that builds it.
-        MainClass::SetPipelineScriptFactory(
-            [](RenderSystem &system,
-               AssetRef pipeline_script,
-               RGTextureHandle &present_handle,
-               const MainClass::PipelineBuildOptions &build_options) -> std::unique_ptr<RenderGraph> {
-                auto *asset = pipeline_script.as<ScriptAsset>();
-                if (asset == nullptr) {
-                    return nullptr;
-                }
-                auto gui = MainClass::GetInstance()->TryGetSystem<GUISystem>();
-                // The script reads host configuration as ordinary fields; the framework's
-                // option struct is the only place that knows how this frame is configured.
-                PipelineScriptOptions options{};
-                options.background_r = build_options.background_r;
-                options.background_g = build_options.background_g;
-                options.background_b = build_options.background_b;
-                options.diagnostic_skip = build_options.diagnostic_skip;
-                options.gui_overlay = build_options.gui_overlay;
-                std::string error{};
-                std::unique_ptr<RenderGraph> graph = RenderPipelineScript::BuildFromAsset(
-                    system, *asset, build_options.gui_overlay ? gui : nullptr, present_handle, error, options
-                );
-                if (graph == nullptr) {
-                    SDL_LogCritical(SDL_LOG_CATEGORY_RENDER, "[script] pipeline build failed: %s", error.c_str());
-                }
-                return graph;
-            }
-        );
-        g_runtime = new ScriptRuntime();
+    ScriptRuntime *ScriptRuntime::FromState(lua_State *state) noexcept {
+        return static_cast<ScriptRuntime *>(lua_callbacks(state)->userdata);
     }
 
-    void ScriptRuntime::Shutdown() {
-        delete g_runtime;
-        g_runtime = nullptr;
-    }
-
-    bool ScriptRuntime::IsInitialized() noexcept {
-        return g_runtime != nullptr;
-    }
-
-    ScriptRuntime &ScriptRuntime::GetInstance() {
-        if (g_runtime == nullptr) {
-            throw std::logic_error("ScriptRuntime is not initialized");
-        }
-        return *g_runtime;
-    }
-
-    ScriptRuntime *ScriptRuntime::TryGetInstance() noexcept {
-        return g_runtime;
-    }
-
-    ScriptRuntime::ScriptRuntime() : pimpl(std::make_unique<impl>()) {
-        pimpl->state = luaL_newstate();
-        if (pimpl->state == nullptr) {
-            throw std::runtime_error("ScriptRuntime: cannot create the Luau state");
-        }
-
-        // A safe stdlib subset: the language, its tables, math, strings and the native
-        // vector type. No `debug` (it reaches into the VM's internals) and no `os`.
+    ScriptRuntime::ScriptRuntime(ScriptSystem &system, SystemManager &systems) :
+        m_systems(systems), pimpl(std::make_unique<impl>(system)) {
         lua_State *L = pimpl->state;
-        pimpl->OpenLibrary(luaopen_base, "");
-        pimpl->OpenLibrary(luaopen_coroutine, LUA_COLIBNAME);
-        pimpl->OpenLibrary(luaopen_table, LUA_TABLIBNAME);
-        pimpl->OpenLibrary(luaopen_string, LUA_STRLIBNAME);
-        pimpl->OpenLibrary(luaopen_bit32, LUA_BITLIBNAME);
-        pimpl->OpenLibrary(luaopen_math, LUA_MATHLIBNAME);
-        pimpl->OpenLibrary(luaopen_utf8, LUA_UTF8LIBNAME);
-        pimpl->OpenLibrary(luaopen_vector, LUA_VECLIBNAME);
-
-        ScriptBridge::InitializeProxy(L);
+        ScriptBridge::BindHandles(L);
         pimpl->RegisterFacade();
         pimpl->RegisterEngineModules();
         pimpl->InstallRequire();
@@ -515,7 +405,8 @@ namespace Engine {
         // and the facade), so the engine's own globals have to be in place first. From
         // here a script cannot retune the standard library or the engine surface it
         // shares with every other instance in the VM.
-        luaL_sandbox(L);
+        system.Seal();
+        lua_callbacks(L)->userdata = this;
     }
 
     ScriptRuntime::~ScriptRuntime() {
@@ -535,49 +426,12 @@ namespace Engine {
         }
         pimpl->engine_module_refs.clear();
 
-        ScriptBridge::ShutdownProxy();
-        lua_close(pimpl->state);
+        lua_callbacks(pimpl->state)->userdata = nullptr;
         pimpl->state = nullptr;
     }
 
     lua_State *ScriptRuntime::GetState() const noexcept {
         return pimpl->state;
-    }
-
-    int ScriptRuntime::CompileChunk(const std::string &source, const std::string &chunk_name) {
-        return CompileToReference(pimpl->state, source, chunk_name);
-    }
-
-    void ScriptRuntime::ReleaseReference(int reference) noexcept {
-        if (reference != 0 && pimpl != nullptr && pimpl->state != nullptr) {
-            lua_unref(pimpl->state, reference);
-        }
-    }
-
-    bool CompileScriptSource(const std::string &source, const std::string &chunk_name, std::string &error) {
-        lua_State *L = luaL_newstate();
-        if (L == nullptr) {
-            error = "cannot create a Luau state";
-            return false;
-        }
-        size_t bytecode_size = 0;
-        char *bytecode = luau_compile(source.data(), source.size(), nullptr, &bytecode_size);
-        if (bytecode == nullptr || bytecode_size == 0) {
-            std::free(bytecode);
-            lua_close(L);
-            error = "the compiler rejected the source";
-            return false;
-        }
-        const int status = luau_load(L, chunk_name.c_str(), bytecode, bytecode_size, 0);
-        std::free(bytecode);
-        if (status != 0) {
-            const char *message = lua_tostring(L, -1);
-            error = message != nullptr ? message : "loading the chunk failed";
-            lua_close(L);
-            return false;
-        }
-        lua_close(L);
-        return true;
     }
 
     void ScriptRuntime::ReportError(const std::string &message) const {
@@ -596,7 +450,9 @@ namespace Engine {
         pimpl->proxy_crossings = 0;
     }
 
-    bool ScriptRuntime::ReadPropertyDeclarations(ScriptAsset &asset, std::vector<ScriptPropertyDeclaration> &out) {
+    bool ScriptRuntime::ReadPropertyDeclarations(
+        const ScriptAsset &asset, std::vector<ScriptPropertyDeclaration> &out
+    ) {
         out.clear();
         lua_State *L = pimpl->state;
         const int base = lua_gettop(L);
@@ -667,6 +523,12 @@ namespace Engine {
         return true;
     }
 
+    const std::vector<ScriptPropertyDeclaration> &ScriptRuntime::Properties(const ScriptAsset &asset) {
+        auto [it, inserted] = pimpl->properties.try_emplace(asset.GetGUID());
+        if (inserted) ReadPropertyDeclarations(asset, it->second);
+        return it->second;
+    }
+
     bool ScriptRuntime::PushAssetClass(ScriptAsset &asset) {
         return pimpl->PushAssetModule(asset);
     }
@@ -679,6 +541,7 @@ namespace Engine {
             lua_settop(L, base);
             return k_invalid_script_instance;
         }
+        pimpl->ChainToBaseClass();
         const int class_index = lua_gettop(L);
 
         lua_newtable(L); // instance
@@ -700,7 +563,7 @@ namespace Engine {
         lua_setfield(L, instance_index, "__class");
 
         // Declared properties: class defaults, overridden by what the scene stored.
-        for (const auto &declaration : asset.GetDeclaredProperties()) {
+        for (const auto &declaration : Properties(asset)) {
             const ScriptPropertyValue *stored = component.m_properties.Find(declaration.name);
             ScriptBridge::PushPropertyValue(L, stored != nullptr ? *stored : declaration.default_value);
             lua_setfield(L, instance_index, declaration.name.c_str());
@@ -795,7 +658,7 @@ namespace Engine {
     uint32_t ScriptRuntime::InvokeByClassName(
         const std::string &class_name, const std::string &method, const std::vector<ScriptValue> &args
     ) {
-        auto world = MainClass::GetInstance()->TryGetSystem<WorldSystem>();
+        auto world = m_systems.TryGet<WorldSystem>();
         if (world == nullptr) {
             return 0;
         }

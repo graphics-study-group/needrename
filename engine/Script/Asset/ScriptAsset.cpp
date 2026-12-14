@@ -1,6 +1,6 @@
 #include "ScriptAsset.h"
 
-#include "Script/ScriptRuntime.h"
+#include "Script/ScriptSystem.h"
 
 #include <AnnoRefl/serialization.h>
 #include <SDL3/SDL.h>
@@ -21,25 +21,6 @@ namespace Engine {
 
     const std::string &ScriptAsset::GetSource() const noexcept {
         return m_source;
-    }
-
-    const std::vector<ScriptPropertyDeclaration> &ScriptAsset::GetDeclaredProperties() const noexcept {
-        return m_declared_properties;
-    }
-
-    bool ScriptAsset::RefreshDeclarations() {
-        m_declared_properties.clear();
-        if (m_source.empty()) {
-            return true;
-        }
-
-        auto *runtime = ScriptRuntime::TryGetInstance();
-        if (runtime == nullptr) {
-            // No VM yet: nothing executes before the runtime is initialized, and the
-            // declarations are read again when the script is instantiated.
-            return true;
-        }
-        return runtime->ReadPropertyDeclarations(*this, m_declared_properties);
     }
 
     void ScriptAsset::save_asset_to_archive(AnnoRefl::Archive &archive) const {
@@ -73,10 +54,9 @@ namespace Engine {
             return;
         }
 
-        // Loading compiles: a script with a syntax error is reported at load time,
-        // which is where the rest of the asset's problems are reported.
-        if (!RefreshDeclarations()) {
-            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "[script] asset %s failed to compile", m_name.c_str());
+        std::string error;
+        if (!CompileScriptSource(m_source, m_name, error)) {
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "[script] %s", error.c_str());
         }
     }
 } // namespace Engine

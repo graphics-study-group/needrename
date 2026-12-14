@@ -25,7 +25,6 @@
 #include <Framework/World/WorldSystem.h>
 #include <Render/FullRenderSystem.h>
 #include <Render/Pipeline/RenderGraph/RenderGraph.h>
-#include <Script/ScriptRuntime.h>
 
 #include "../common/ExampleSupport.h"
 
@@ -105,7 +104,6 @@ int RunExample(int argc, char **argv) {
     auto adb = dynamic_cast<FileSystemDatabase *>(&cmc->GetSystem<AssetDatabase>());
     // The frame pipeline is a script asset, so the VM has to exist before any graph is
     // installed; the builtin assets bring the default pipeline script with them.
-    ScriptRuntime::Initialize();
     cmc->LoadBuiltinAssets(BuiltinAssetsDir());
 
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Loading project");
@@ -148,9 +146,7 @@ int RunExample(int argc, char **argv) {
     cmc->LoopFinite(max_frame_count, 0.0f);
     std::filesystem::remove_all(project_path);
 
-    // The graph holds the pipeline script's callbacks: drop it before the VM goes away.
-    cmc->SetRenderGraph(nullptr, RGTextureHandle{});
-    ScriptRuntime::Shutdown();
+    cmc->Shutdown();
 
     // cmc->LoopFinite(60, 0.0f);
     // auto level_asset = adb->GetNewAssetRef(AssetPath{*adb, path_in_project / "default_level.asset"}).as<LevelAsset>();

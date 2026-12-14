@@ -1,16 +1,9 @@
-#include "ScriptBridge.h"
-
-#include "ScriptRuntime.h"
-
-#include <AnnoRefl/reflection.h>
-#include <Framework/Component/Component.h>
-#include <Framework/Object/GameObject.h>
-#include <Framework/World/Scene.h>
-
-#include <SDL3/SDL.h>
-
+#include "ReflectionBridge.h"
 #include "lua.h"
 #include "lualib.h"
+#include <AnnoRefl/reflection.h>
+#include <Asset/AssetRef.h>
+#include <glm.hpp>
 
 #include <cstring>
 #include <memory>
@@ -30,7 +23,7 @@ namespace Engine::ScriptBridge {
         constexpr const char *METATABLES_REGISTRY_KEY = "Engine.ScriptProxy.Metatables";
 
         struct FieldBinding {
-            std::shared_ptr<const Type> owner{};
+            std::shared_ptr<const Field> field{};
             std::string name{};
             bool is_const{false};
         };
@@ -44,8 +37,6 @@ namespace Engine::ScriptBridge {
 
         // Bindings describe registry entries, which live for the process; proxy
         // closures hold them as upvalues.
-        std::vector<std::unique_ptr<FieldBinding>> g_field_bindings{};
-        std::vector<std::unique_ptr<MethodBinding>> g_method_bindings{};
 
         /// @brief How a registry type crosses the boundary.
         enum class Marshal {
@@ -60,22 +51,17 @@ namespace Engine::ScriptBridge {
             Vec3,
             Vec4,
             Enum,
-            ObjectHandle,
-            ComponentHandle,
+            HostValue,
             AssetRef,
             ReflectedClass
         };
 
-        Marshal MarshalOf(const Type &type) {
+        const ProxyHooks *Hooks(lua_State *L);
+        Marshal MarshalOf(lua_State *L, const Type &type) {
             if (type.GetTypeKind() == Type::TypeKind::Enum) {
                 return Marshal::Enum;
             }
-            if (type.GetName() == "Engine::ObjectHandle") {
-                return Marshal::ObjectHandle;
-            }
-            if (type.GetName() == "Engine::ComponentHandle") {
-                return Marshal::ComponentHandle;
-            }
+            if (auto *hooks = Hooks(L); hooks && hooks->handles(type)) return Marshal::HostValue;
             if (type.GetName() == "Engine::AssetRef") {
                 return Marshal::AssetRef;
             }
@@ -153,10 +139,11 @@ namespace Engine::ScriptBridge {
             static_cast<ScriptObjectRef *>(data)->~ScriptObjectRef();
         }
 
-        ScriptObjectRef *GetRef(lua_State *L, int index) {
-            if (lua_type(L, index) != LUA_TUSERDATA) {
+        ScriptObjectRef *InspectRef(lua_State *L, int index) {
+            if (lua_type(L, index) != LUA_TUSERDATA || !luaL_getmetafield(L, index, CLASS_KEY)) {
                 return nullptr;
             }
+            lua_pop(L, 1);
             return static_cast<ScriptObjectRef *>(lua_touserdata(L, index));
         }
 
@@ -199,61 +186,36 @@ namespace Engine::ScriptBridge {
             return {current.GetType(), current.GetDataPtr()};
         }
 
-        std::pair<std::shared_ptr<const Type>, void *> ResolveRoot(ScriptObjectRef &ref) {
-            switch (ref.root_kind) {
-            case ScriptObjectRef::RootKind::GameObject: {
-                GameObject *object = ref.object.GetGameObject();
-                if (object == nullptr) {
-                    return {nullptr, nullptr};
-                }
-                return ResolvePath(GetTypeFromObject(*object), object, ref.path);
-            }
-            case ScriptObjectRef::RootKind::Component: {
-                Component *component = ref.component.GetComponent();
-                if (component == nullptr) {
-                    return {nullptr, nullptr};
-                }
-                return ResolvePath(GetTypeFromObject(*component), component, ref.path);
-            }
-            case ScriptObjectRef::RootKind::Value:
-                break;
-            }
-            return {nullptr, nullptr};
+        const ProxyHooks *Hooks(lua_State *L) {
+            lua_getfield(L, LUA_REGISTRYINDEX, "Engine.ProxyHooks");
+            auto *hooks = static_cast<const ProxyHooks *>(lua_tolightuserdata(L, -1));
+            lua_pop(L, 1);
+            return hooks;
         }
     } // namespace
 
-    std::pair<std::shared_ptr<const Type>, void *> ScriptObjectRef::Resolve() {
-        if (root_kind != RootKind::Value) {
-            return ResolveRoot(*this);
-        }
-        if (owned_var.GetDataPtr() != nullptr) {
-            return {owned_var.GetType(), owned_var.GetDataPtr()};
-        }
-        // A borrowed value lives inside its root, so the root's liveness decides.
-        if (object.IsValid() && object.GetGameObject() == nullptr) {
-            return {nullptr, nullptr};
-        }
-        if (component.IsValid() && component.GetComponent() == nullptr) {
-            return {nullptr, nullptr};
+    ScriptObjectRef *GetRef(lua_State *L, int index) {
+        return InspectRef(L, index);
+    }
+    void PushObject(lua_State *L, ScriptObjectRef ref, const std::string &name) {
+        PushProxyUserdata(L, std::move(ref), name);
+    }
+    ScriptObjectRef::Target ScriptObjectRef::Resolve() {
+        if (resolve) {
+            auto [type, data] = resolve();
+            if (!data || !type) return {};
+            if (!pinned_value) return ResolvePath(type, data, path);
         }
         return {pinned_type, pinned_value};
     }
 
     bool ScriptObjectRef::IsDead() {
-        return Resolve().first == nullptr;
+        return !Resolve().first;
     }
-
     ScriptObjectRef ScriptObjectRef::Child(const std::string &name) const {
         ScriptObjectRef child{};
-        child.root_kind = root_kind;
-        child.object = object;
-        child.component = component;
-        if (root_kind == RootKind::Value) {
-            // A value cannot be walked by path once it is a copy: read it out and
-            // keep the member as part of this proxy's own root.
-            child.path = name;
-            return child;
-        }
+        child.resolve = resolve;
+        child.identity = identity;
         child.path = path.empty() ? name : path + "." + name;
         return child;
     }
@@ -394,33 +356,6 @@ namespace Engine::ScriptBridge {
             return true;
         }
 
-        /// @brief Read a proxy argument that must name the given handle kind.
-        template <typename THandle, typename TGetter>
-        bool WriteHandle(lua_State *L, int index, Var &target, TGetter getter) {
-            if (lua_isnil(L, index)) {
-                target.Set<THandle>(THandle{});
-                return true;
-            }
-            auto *ref = GetRef(L, index);
-            if (ref == nullptr) {
-                lua_pushfstring(
-                    L,
-                    "expected an engine object for %s, got %s",
-                    target.GetType()->GetName().c_str(),
-                    DescribeLuaValue(L, index).c_str()
-                );
-                return false;
-            }
-            const THandle handle = getter(*ref);
-            if (!handle.IsValid()) {
-                lua_pushfstring(
-                    L, "the engine object passed for %s refers to a different kind", target.GetType()->GetName().c_str()
-                );
-                return false;
-            }
-            target.Set<THandle>(handle);
-            return true;
-        }
     } // namespace
 
     void PushVar(lua_State *L, Var &var) {
@@ -442,13 +377,13 @@ namespace Engine::ScriptBridge {
 
         const auto peeled = PeelType(type);
         Var peeled_var{peeled, var.GetDataPtr()};
-        switch (MarshalOf(*peeled)) {
+        switch (MarshalOf(L, *peeled)) {
         case Marshal::Bool:
         case Marshal::Signed:
         case Marshal::Unsigned:
         case Marshal::Float:
         case Marshal::Double:
-            PushScalar(L, peeled_var, MarshalOf(*peeled));
+            PushScalar(L, peeled_var, MarshalOf(L, *peeled));
             return;
         case Marshal::String:
             lua_pushlstring(L, peeled_var.Get<std::string>().data(), peeled_var.Get<std::string>().size());
@@ -456,21 +391,14 @@ namespace Engine::ScriptBridge {
         case Marshal::Vec2:
         case Marshal::Vec3:
         case Marshal::Vec4:
-            PushVector(L, peeled_var, MarshalOf(*peeled));
+            PushVector(L, peeled_var, MarshalOf(L, *peeled));
             return;
         case Marshal::Enum:
             lua_pushstring(L, std::string(peeled_var.GetEnumString()).c_str());
             return;
-        case Marshal::ObjectHandle: {
-            const ObjectHandle handle = peeled_var.Get<ObjectHandle>();
-            PushGameObject(L, handle);
+        case Marshal::HostValue:
+            if (auto *hooks = Hooks(L); !hooks || !hooks->push(L, peeled_var)) lua_pushnil(L);
             return;
-        }
-        case Marshal::ComponentHandle: {
-            const ComponentHandle handle = peeled_var.Get<ComponentHandle>();
-            PushComponent(L, handle);
-            return;
-        }
         case Marshal::AssetRef: {
             const AssetRef &asset = peeled_var.Get<AssetRef>();
             lua_pushstring(L, asset.GetGUID().string().c_str());
@@ -499,13 +427,14 @@ namespace Engine::ScriptBridge {
 
         /// @brief Read a member of a proxy: a live proxy for a reflected member,
         /// its value otherwise.
-        void PushMember(lua_State *L, ScriptObjectRef &root, const std::string &name) {
+        void PushMember(lua_State *L, ScriptObjectRef &root, const FieldBinding &binding) {
+            const auto &name = binding.name;
             auto [type, data] = root.Resolve();
             if (!type || data == nullptr) {
                 lua_pushnil(L);
                 return;
             }
-            const auto field = type->GetField(name);
+            const auto &field = binding.field;
             if (!field) {
                 lua_pushnil(L);
                 return;
@@ -516,8 +445,7 @@ namespace Engine::ScriptBridge {
                 return;
             }
             const auto peeled = PeelType(member.GetType());
-            if (peeled && MarshalOf(*peeled) == Marshal::ReflectedClass
-                && root.root_kind != ScriptObjectRef::RootKind::Value) {
+            if (peeled && MarshalOf(L, *peeled) == Marshal::ReflectedClass && root.resolve && !root.pinned_value) {
                 PushProxyUserdata(L, root.Child(name), peeled->GetName());
                 return;
             }
@@ -532,7 +460,7 @@ namespace Engine::ScriptBridge {
             return false;
         }
         Var peeled_target{peeled, target.GetDataPtr()};
-        switch (MarshalOf(*peeled)) {
+        switch (MarshalOf(L, *peeled)) {
         case Marshal::Bool:
             if (!lua_isboolean(L, index)) {
                 lua_pushfstring(
@@ -546,7 +474,7 @@ namespace Engine::ScriptBridge {
         case Marshal::Unsigned:
         case Marshal::Float:
         case Marshal::Double:
-            return WriteScalar(L, index, peeled_target, MarshalOf(*peeled));
+            return WriteScalar(L, index, peeled_target, MarshalOf(L, *peeled));
         case Marshal::String: {
             size_t length = 0;
             const char *text = lua_tolstring(L, index, &length);
@@ -562,7 +490,7 @@ namespace Engine::ScriptBridge {
         case Marshal::Vec2:
         case Marshal::Vec3:
         case Marshal::Vec4:
-            return WriteVector(L, index, peeled_target, MarshalOf(*peeled));
+            return WriteVector(L, index, peeled_target, MarshalOf(L, *peeled));
         case Marshal::Enum: {
             size_t length = 0;
             const char *text = lua_tolstring(L, index, &length);
@@ -585,14 +513,10 @@ namespace Engine::ScriptBridge {
             peeled_target.SetEnumFromString(std::string_view{text, length});
             return true;
         }
-        case Marshal::ObjectHandle:
-            return WriteHandle<ObjectHandle>(L, index, peeled_target, [](const ScriptObjectRef &ref) {
-                return ref.root_kind == ScriptObjectRef::RootKind::GameObject ? ref.object : ObjectHandle{};
-            });
-        case Marshal::ComponentHandle:
-            return WriteHandle<ComponentHandle>(L, index, peeled_target, [](const ScriptObjectRef &ref) {
-                return ref.root_kind == ScriptObjectRef::RootKind::Component ? ref.component : ComponentHandle{};
-            });
+        case Marshal::HostValue:
+            if (auto *hooks = Hooks(L)) return hooks->read(L, index, peeled_target);
+            lua_pushliteral(L, "No host conversion registered");
+            return false;
         case Marshal::AssetRef: {
             size_t length = 0;
             const char *text = lua_tolstring(L, index, &length);
@@ -620,183 +544,6 @@ namespace Engine::ScriptBridge {
         }
     }
 
-    void PushPropertyValue(lua_State *L, const ScriptPropertyValue &value) {
-        switch (value.kind) {
-        case ScriptPropertyValue::Kind::Number:
-            lua_pushnumber(L, value.number);
-            return;
-        case ScriptPropertyValue::Kind::String:
-        case ScriptPropertyValue::Kind::Enum:
-            lua_pushlstring(L, value.text.data(), value.text.size());
-            return;
-        case ScriptPropertyValue::Kind::Bool:
-            lua_pushboolean(L, value.boolean ? 1 : 0);
-            return;
-        case ScriptPropertyValue::Kind::Vector:
-            lua_pushvector(L, value.vector.x, value.vector.y, value.vector.z);
-            return;
-        case ScriptPropertyValue::Kind::Asset:
-            lua_pushstring(L, value.asset.string().c_str());
-            return;
-        case ScriptPropertyValue::Kind::ObjectHandle:
-            PushGameObject(L, value.object);
-            return;
-        case ScriptPropertyValue::Kind::ComponentHandle:
-            PushComponent(L, value.component);
-            return;
-        case ScriptPropertyValue::Kind::None:
-        default:
-            lua_pushnil(L);
-            return;
-        }
-    }
-
-    bool ReadPropertyValue(lua_State *L, int index, ScriptPropertyValue::Kind kind, ScriptPropertyValue &out) {
-        // A nil default is the "unset" value for the kinds that name an engine
-        // object: the property exists and is empty until something assigns it.
-        if (lua_isnil(L, index)) {
-            switch (kind) {
-            case ScriptPropertyValue::Kind::ObjectHandle:
-                out = ScriptPropertyValue::MakeObjectHandle(ObjectHandle{});
-                return true;
-            case ScriptPropertyValue::Kind::ComponentHandle:
-                out = ScriptPropertyValue::MakeComponentHandle(ComponentHandle{});
-                return true;
-            case ScriptPropertyValue::Kind::Asset:
-                out = ScriptPropertyValue::MakeAsset(GUID::Nil());
-                return true;
-            default:
-                break;
-            }
-        }
-        switch (kind) {
-        case ScriptPropertyValue::Kind::Number:
-            if (!lua_isnumber(L, index)) {
-                lua_pushfstring(L, "expected number, got %s", DescribeLuaValue(L, index).c_str());
-                return false;
-            }
-            out = ScriptPropertyValue::MakeNumber(lua_tonumber(L, index));
-            return true;
-        case ScriptPropertyValue::Kind::String: {
-            size_t length = 0;
-            const char *text = lua_tolstring(L, index, &length);
-            if (text == nullptr) {
-                lua_pushfstring(L, "expected string, got %s", DescribeLuaValue(L, index).c_str());
-                return false;
-            }
-            out = ScriptPropertyValue::MakeString(std::string{text, length});
-            return true;
-        }
-        case ScriptPropertyValue::Kind::Enum: {
-            size_t length = 0;
-            const char *text = lua_tolstring(L, index, &length);
-            if (text == nullptr) {
-                lua_pushfstring(L, "expected an enum value name, got %s", DescribeLuaValue(L, index).c_str());
-                return false;
-            }
-            out = ScriptPropertyValue::MakeEnum(std::string{text, length});
-            return true;
-        }
-        case ScriptPropertyValue::Kind::Bool:
-            if (!lua_isboolean(L, index)) {
-                lua_pushfstring(L, "expected boolean, got %s", DescribeLuaValue(L, index).c_str());
-                return false;
-            }
-            out = ScriptPropertyValue::MakeBool(lua_toboolean(L, index) != 0);
-            return true;
-        case ScriptPropertyValue::Kind::Vector:
-            if (!lua_isvector(L, index)) {
-                lua_pushfstring(L, "expected vector, got %s", DescribeLuaValue(L, index).c_str());
-                return false;
-            }
-            out = ScriptPropertyValue::MakeVector(
-                glm::vec3{lua_tovector(L, index)[0], lua_tovector(L, index)[1], lua_tovector(L, index)[2]}
-            );
-            return true;
-        case ScriptPropertyValue::Kind::Asset: {
-            size_t length = 0;
-            const char *text = lua_tolstring(L, index, &length);
-            if (text == nullptr) {
-                lua_pushfstring(L, "expected an asset GUID, got %s", DescribeLuaValue(L, index).c_str());
-                return false;
-            }
-            out = ScriptPropertyValue::MakeAsset(GUID{std::string{text, length}});
-            return true;
-        }
-        case ScriptPropertyValue::Kind::ObjectHandle: {
-            auto *ref = GetRef(L, index);
-            if (ref == nullptr || ref->root_kind != ScriptObjectRef::RootKind::GameObject) {
-                lua_pushfstring(L, "expected a game object, got %s", DescribeLuaValue(L, index).c_str());
-                return false;
-            }
-            out = ScriptPropertyValue::MakeObjectHandle(ref->object);
-            return true;
-        }
-        case ScriptPropertyValue::Kind::ComponentHandle: {
-            auto *ref = GetRef(L, index);
-            if (ref == nullptr || ref->root_kind != ScriptObjectRef::RootKind::Component) {
-                lua_pushfstring(L, "expected a component, got %s", DescribeLuaValue(L, index).c_str());
-                return false;
-            }
-            out = ScriptPropertyValue::MakeComponentHandle(ref->component);
-            return true;
-        }
-        case ScriptPropertyValue::Kind::None:
-        default:
-            lua_pushliteral(L, "unsupported property kind");
-            return false;
-        }
-    }
-
-    void PushScriptValue(lua_State *L, const ScriptValue &value) {
-        switch (value.kind) {
-        case ScriptValue::Kind::Bool:
-            lua_pushboolean(L, value.boolean ? 1 : 0);
-            return;
-        case ScriptValue::Kind::Number:
-            lua_pushnumber(L, value.number);
-            return;
-        case ScriptValue::Kind::String:
-            lua_pushlstring(L, value.text.data(), value.text.size());
-            return;
-        case ScriptValue::Kind::Vector:
-            lua_pushvector(L, value.vector.x, value.vector.y, value.vector.z);
-            return;
-        case ScriptValue::Kind::None:
-        default:
-            lua_pushnil(L);
-            return;
-        }
-    }
-
-    bool ReadScriptValue(lua_State *L, int index, ScriptValue &out) {
-        switch (lua_type(L, index)) {
-        case LUA_TBOOLEAN:
-            out = ScriptValue::MakeBool(lua_toboolean(L, index) != 0);
-            return true;
-        case LUA_TNUMBER:
-            out = ScriptValue::MakeNumber(lua_tonumber(L, index));
-            return true;
-        case LUA_TSTRING: {
-            size_t length = 0;
-            const char *text = lua_tolstring(L, index, &length);
-            out = ScriptValue::MakeString(std::string{text, length});
-            return true;
-        }
-        case LUA_TVECTOR:
-            out = ScriptValue::MakeVector(
-                glm::vec3{lua_tovector(L, index)[0], lua_tovector(L, index)[1], lua_tovector(L, index)[2]}
-            );
-            return true;
-        case LUA_TNIL:
-            out = ScriptValue{};
-            return true;
-        default:
-            lua_pushfstring(L, "unsupported argument type %s", DescribeLuaValue(L, index).c_str());
-            return false;
-        }
-    }
-
     std::string DescribeLuaValue(lua_State *L, int index) {
         const char *type_name = luaL_typename(L, index);
         return type_name != nullptr ? type_name : "unknown";
@@ -804,46 +551,21 @@ namespace Engine::ScriptBridge {
 
     // --- proxy entry points ---------------------------------------------
 
-    void PushGameObject(lua_State *L, ObjectHandle handle) {
-        if (!handle.IsValid() || handle.GetGameObject() == nullptr) {
-            lua_pushnil(L);
-            return;
-        }
-        ScriptObjectRef ref{};
-        ref.root_kind = ScriptObjectRef::RootKind::GameObject;
-        ref.object = handle;
-        PushProxyUserdata(L, std::move(ref), "Engine::GameObject");
-    }
-
-    void PushComponent(lua_State *L, ComponentHandle handle) {
-        if (!handle.IsValid() || handle.GetComponent() == nullptr) {
-            lua_pushnil(L);
-            return;
-        }
-        ScriptObjectRef ref{};
-        ref.root_kind = ScriptObjectRef::RootKind::Component;
-        ref.component = handle;
-        PushProxyUserdata(L, std::move(ref), GetTypeFromObject(*handle.GetComponent())->GetName());
-    }
-
     void PushPinnedValue(lua_State *L, const ScriptObjectRef &origin, Var var) {
         ScriptObjectRef ref{};
-        ref.root_kind = ScriptObjectRef::RootKind::Value;
-        ref.object = origin.object;
-        ref.component = origin.component;
+        ref.resolve = origin.resolve;
         ref.pinned_type = var.GetType();
         ref.pinned_value = var.GetDataPtr();
         PushProxyUserdata(L, std::move(ref), var.GetType()->GetName());
     }
 
-    void InitializeProxy(lua_State *L) {
+    void InitializeProxy(lua_State *L, const ProxyHooks *hooks) {
+        if (hooks) {
+            lua_pushlightuserdata(L, const_cast<ProxyHooks *>(hooks));
+            lua_setfield(L, LUA_REGISTRYINDEX, "Engine.ProxyHooks");
+        }
         EnsureRegistryTable(L);
         lua_pop(L, 1);
-    }
-
-    void ShutdownProxy() {
-        g_field_bindings.clear();
-        g_method_bindings.clear();
     }
 
     namespace {
@@ -853,26 +575,26 @@ namespace Engine::ScriptBridge {
             const int fields_index = lua_gettop(L);
 
             for (const auto &[name, field] : type->GetAllFields()) {
-                auto binding = std::make_unique<FieldBinding>();
-                binding->owner = field->GetFieldType();
+                auto *binding = new (lua_newuserdatadtor(L, sizeof(FieldBinding), [](lua_State *, void *p) {
+                    static_cast<FieldBinding *>(p)->~FieldBinding();
+                })) FieldBinding{};
+                binding->field = field;
                 binding->name = name;
                 binding->is_const = IsConstType(field->GetFieldType());
-                lua_pushlightuserdata(L, binding.get());
                 lua_setfield(L, fields_index, name.c_str());
-                g_field_bindings.emplace_back(std::move(binding));
             }
 
             lua_newtable(L); // methods
             const int methods_index = lua_gettop(L);
             for (const auto &[name, overloads] : type->GetMethods()) {
-                auto binding = std::make_unique<MethodBinding>();
+                auto *binding = new (lua_newuserdatadtor(L, sizeof(MethodBinding), [](lua_State *, void *p) {
+                    static_cast<MethodBinding *>(p)->~MethodBinding();
+                })) MethodBinding{};
                 binding->owner = type;
                 binding->name = name;
                 binding->overloads = overloads;
-                lua_pushlightuserdata(L, binding.get());
                 lua_pushcclosure(L, MethodCall, name.c_str(), 1);
                 lua_setfield(L, methods_index, name.c_str());
-                g_method_bindings.emplace_back(std::move(binding));
             }
 
             // lua_setfield pops the value it stores, and the methods table is on top:
@@ -903,16 +625,16 @@ namespace Engine::ScriptBridge {
             const char *name = lua_tostring(L, 2);
 
             auto [type, data] = self->Resolve();
-            if (auto *runtime = ScriptRuntime::TryGetInstance()) {
-                runtime->IncrementProxyCrossingCount();
+            if (auto *hooks = Hooks(L)) {
+                hooks->crossing(L);
             }
             if (type && data != nullptr) {
                 luaL_getmetafield(L, 1, FIELDS_KEY);
                 if (lua_istable(L, -1)) {
                     lua_getfield(L, -1, name);
                     if (!lua_isnil(L, -1)) {
-                        lua_pop(L, 2);
-                        PushMember(L, *self, name);
+                        auto *field = static_cast<FieldBinding *>(lua_touserdata(L, -1));
+                        PushMember(L, *self, *field);
                         return 1;
                     }
                     lua_pop(L, 2);
@@ -950,7 +672,10 @@ namespace Engine::ScriptBridge {
                 luaL_errorL(L, "cannot write '%s': the engine object no longer exists", name);
             }
 
-            const auto field = type->GetField(name);
+            luaL_getmetafield(L, 1, FIELDS_KEY);
+            lua_getfield(L, -1, name);
+            auto *binding = static_cast<FieldBinding *>(lua_touserdata(L, -1));
+            auto field = binding ? binding->field : nullptr;
             if (!field) {
                 luaL_errorL(L, "'%s' is not a reflected member of %s", name, type->GetName().c_str());
             }
@@ -962,8 +687,8 @@ namespace Engine::ScriptBridge {
             if (!ReadVar(L, 3, member)) {
                 lua_error(L);
             }
-            if (auto *runtime = ScriptRuntime::TryGetInstance()) {
-                runtime->IncrementProxyCrossingCount();
+            if (auto *hooks = Hooks(L)) {
+                hooks->crossing(L);
             }
             return 0;
         }
@@ -1014,8 +739,8 @@ namespace Engine::ScriptBridge {
                 );
             }
 
-            if (auto *runtime = ScriptRuntime::TryGetInstance()) {
-                runtime->IncrementProxyCrossingCount();
+            if (auto *hooks = Hooks(L)) {
+                hooks->crossing(L);
             }
 
             // One storage slot per parameter, sized from the registry type, then
@@ -1044,7 +769,7 @@ namespace Engine::ScriptBridge {
                 return 1;
             }
             const auto peeled = PeelType(result.GetType());
-            if (peeled && MarshalOf(*peeled) == Marshal::ReflectedClass) {
+            if (peeled && MarshalOf(L, *peeled) == Marshal::ReflectedClass) {
                 if (chosen->ReturnValueNeedsFree()) {
                     PushSnapshot(L, peeled, result.GetDataPtr());
                 } else {
@@ -1080,6 +805,9 @@ namespace Engine::ScriptBridge {
             lua_setfield(L, metatable_index, "__tostring");
 
             BuildMembers(L, GetType(class_name), metatable_index);
+            lua_pushboolean(L, 0);
+            lua_setfield(L, metatable_index, "__metatable");
+            lua_setreadonly(L, metatable_index, true);
 
             // Cache under the class name, then leave the metatable alone on the stack.
             lua_pushvalue(L, metatable_index);

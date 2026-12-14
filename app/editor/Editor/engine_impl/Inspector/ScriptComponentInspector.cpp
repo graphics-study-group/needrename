@@ -1,7 +1,7 @@
 #include "ScriptComponentInspector.h"
 
 #include <Framework/Object/GameObject.h>
-#include <Script/Component/ScriptComponent.h>
+#include <Framework/Script/Component/ScriptComponent.h>
 
 #include <imgui.h>
 

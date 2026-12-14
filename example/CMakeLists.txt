@@ -39,3 +39,11 @@ endif()
 if (ENGINE_RHI_BACKEND_WEBGPU)
     add_subdirectory(webgpu_clear_example)
 endif()
+
+if (EMSCRIPTEN)
+    # Exercise VM exceptions independently of WebGPU support and project data.
+    add_executable(script_pcall_smoke script_pcall_smoke.cpp)
+    target_link_libraries(script_pcall_smoke PRIVATE EngineScript)
+    set_target_properties(script_pcall_smoke PROPERTIES SUFFIX ".html")
+    engine_configure_browser_shell(script_pcall_smoke)
+endif()

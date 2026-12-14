@@ -5,6 +5,8 @@
 #include <Asset/AssetManager/AssetManager.h>
 #include <Asset/AssetRuntime.h>
 #include <Framework/MainClass.h>
+#include <Framework/Script/ScriptBridge.h>
+#include <Framework/Script/ScriptRuntime.h>
 #include <Framework/Tools/ShadowCascadeResources.h>
 #include <Framework/World/WorldSystem.h>
 #include <Render/Asset/Shader/ShaderAsset.h>
@@ -25,8 +27,6 @@
 #include <Rhi/Buffer/ComputeBuffer.h>
 #include <Rhi/Pipeline/ComputeKernel.h>
 #include <Script/Asset/ScriptAsset.h>
-#include <Script/ScriptBridge.h>
-#include <Script/ScriptRuntime.h>
 
 #include <SDL3/SDL.h>
 
@@ -63,16 +63,12 @@ namespace Engine {
          * hook on `RenderGraph`.
          */
         struct LuaRefs {
+            std::weak_ptr<void> lifetime;
             lua_State *state{nullptr};
             std::vector<int> refs{};
 
             ~LuaRefs() {
-                // A graph can outlive the VM (teardown order is the host's): the
-                // references died with the state, so there is nothing to release.
-                auto *runtime = ScriptRuntime::TryGetInstance();
-                if (runtime == nullptr || state == nullptr || runtime->GetState() != state) {
-                    return;
-                }
+                if (lifetime.expired()) return;
                 for (const int ref : refs) {
                     lua_unref(state, ref);
                 }
@@ -87,6 +83,7 @@ namespace Engine {
 
         /// @brief One frame's command-recording context, valid during one pass call.
         struct RecordContext {
+            WorldSystem *world;
             CommandBuffer *command_buffer{nullptr};
             const RenderGraph *graph{nullptr};
             RenderSystem *system{nullptr};
@@ -98,6 +95,7 @@ namespace Engine {
 
         /// @brief State of one pipeline build.
         struct FacadeState {
+            WorldSystem &world;
             RenderSystem &system;
             GUISystem *gui{nullptr};
             RenderGraphBuilder builder;
@@ -110,9 +108,9 @@ namespace Engine {
             bool shadows_imported{false};
             std::string error{};
 
-            explicit FacadeState(RenderSystem &render_system) : system(render_system), builder(render_system) {
-                refs->state =
-                    ScriptRuntime::TryGetInstance() != nullptr ? ScriptRuntime::GetInstance().GetState() : nullptr;
+            FacadeState(lua_State *vm, WorldSystem &owner, RenderSystem &render_system) :
+                world(owner), system(render_system), builder(render_system) {
+                refs->state = vm;
             }
         };
 
@@ -510,6 +508,7 @@ namespace Engine {
                 lua_pop(L, 1);
                 state->refs->refs.push_back(function_ref);
 
+                auto *world = &state->world;
                 lua_State *vm = L;
                 RenderSystem *system = &state->system;
                 GUISystem *gui = state->gui;
@@ -518,8 +517,8 @@ namespace Engine {
                 std::shared_ptr<LuaRefs> refs = state->refs;
 
                 pass_builder.SetPassFunction(
-                    [vm, function_ref, system, gui, runtime, refs](CommandBuffer &cb, const RenderGraph &rg) {
-                        if (runtime->disabled) {
+                    [vm, world, function_ref, system, gui, runtime, refs](CommandBuffer &cb, const RenderGraph &rg) {
+                        if (refs->lifetime.expired() || runtime->disabled) {
                             // Disarmed by an earlier error: the frame keeps whatever
                             // the other passes recorded.
                             return;
@@ -533,7 +532,7 @@ namespace Engine {
                             return;
                         }
 
-                        RecordContext context{&cb, &rg, system, gui};
+                        RecordContext context{world, &cb, &rg, system, gui};
                         PushCommandTable(vm, &context);
 
                         const int status = lua_pcall(vm, 1, 0, base + 1);
@@ -600,7 +599,7 @@ namespace Engine {
         /// @return Whether a camera exists; a pass with none should record nothing.
         int CommandUseActiveCamera(lua_State *L) {
             auto *context = GetRecordContext(L);
-            auto &world = MainClass::GetInstance()->GetSystem<WorldSystem>();
+            auto &world = *context->world;
             if (auto camera = world.GetActiveCamera()) {
                 context->system->GetCameraManager().SetActiveCameraIndex(camera->m_display_id);
                 lua_pushboolean(L, 1);
@@ -813,6 +812,8 @@ namespace Engine {
     } // namespace
 
     std::unique_ptr<RenderGraph> RenderPipelineScript::BuildFromAsset(
+        ScriptRuntime &bindings,
+        WorldSystem &world,
         RenderSystem &system,
         ScriptAsset &asset,
         GUISystem *gui_overlay,
@@ -823,17 +824,12 @@ namespace Engine {
         error.clear();
         present_handle = RGTextureHandle{};
 
-        auto *runtime = ScriptRuntime::TryGetInstance();
-        if (runtime == nullptr) {
-            error = "the script runtime is not initialized";
-            return nullptr;
-        }
-        lua_State *L = runtime->GetState();
+        lua_State *L = bindings.GetState();
         const int base = lua_gettop(L);
 
         // The class table is the same one component instantiation uses: a pipeline
         // script is a script asset, not a second script mechanism.
-        if (!runtime->PushAssetClass(asset)) {
+        if (!bindings.PushAssetClass(asset)) {
             error = "the pipeline script does not compile";
             lua_settop(L, base);
             return nullptr;
@@ -858,7 +854,7 @@ namespace Engine {
         lua_pushvalue(L, class_index);
         lua_setfield(L, -2, "__index");
         lua_setmetatable(L, instance_index);
-        for (const auto &declaration : asset.GetDeclaredProperties()) {
+        for (const auto &declaration : bindings.Properties(asset)) {
             ScriptBridge::PushPropertyValue(L, declaration.default_value);
             lua_setfield(L, instance_index, declaration.name.c_str());
         }
@@ -880,7 +876,8 @@ namespace Engine {
         lua_pushboolean(L, options.gui_overlay ? 1 : 0);
         lua_setfield(L, instance_index, "gui_overlay");
 
-        FacadeState state{system};
+        FacadeState state{L, world, system};
+        state.refs->lifetime = bindings.Lifetime();
         state.gui = gui_overlay;
         state.refs->state = L;
         PushFacadeTable(L, &state);

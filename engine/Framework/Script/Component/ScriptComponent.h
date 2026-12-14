@@ -1,10 +1,10 @@
 #ifndef SCRIPT_COMPONENT_SCRIPTCOMPONENT_INCLUDED
 #define SCRIPT_COMPONENT_SCRIPTCOMPONENT_INCLUDED
 
+#include "Framework/Script/Asset/ScriptPropertyBag.h"
+#include "Framework/Script/ScriptRuntime.h"
+#include "Framework/framework_export.h"
 #include "Script/Asset/ScriptAsset.h"
-#include "Script/Asset/ScriptPropertyBag.h"
-#include "Script/ScriptRuntime.h"
-#include "Script/script_export.h"
 
 #include <AnnoRefl/macros.h>
 #include <Asset/AssetRef.h>
@@ -22,7 +22,7 @@ namespace Engine {
      * script's start callback, the per-frame tick maps to its update callback, and
      * destruction maps to its stop callback.
      */
-    class SCRIPT_API REFL_SER_CLASS(REFL_WHITELIST) ScriptComponent : public Component {
+    class FRAMEWORK_API REFL_SER_CLASS(REFL_WHITELIST) ScriptComponent : public Component {
         REFL_SER_BODY_OVERRIDE(ScriptComponent)
     public:
         REFL_ENABLE explicit ScriptComponent(const GameObject &parent);

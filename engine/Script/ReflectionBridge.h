@@ -1,14 +1,15 @@
-#ifndef SCRIPT_SCRIPTBRIDGE_INCLUDED
-#define SCRIPT_SCRIPTBRIDGE_INCLUDED
+#ifndef SCRIPT_REFLECTIONBRIDGE_INCLUDED
+#define SCRIPT_REFLECTIONBRIDGE_INCLUDED
 
 // Internal to the Script module: the reflection proxy and the value marshalling
 // between the reflection registry and the VM. Nothing here is part of the engine's
 // public surface.
 
-#include "ScriptValue.h"
+#include "script_export.h"
+#include <any>
+#include <functional>
 
 #include <AnnoRefl/Var.h>
-#include <Framework/World/Handle.h>
 
 #include <memory>
 #include <string>
@@ -21,6 +22,14 @@ namespace AnnoRefl {
 }
 
 namespace Engine::ScriptBridge {
+    /// @brief Host conversions and instrumentation installed per VM.
+    struct ProxyHooks {
+        bool (*handles)(const AnnoRefl::Type &);
+        bool (*push)(lua_State *, AnnoRefl::Var &);
+        bool (*read)(lua_State *, int, AnnoRefl::Var &);
+        void (*crossing)(lua_State *);
+    };
+
     /**
      * @brief What a script-side object proxy refers to.
      *
@@ -31,15 +40,9 @@ namespace Engine::ScriptBridge {
      * and a by-value return is owned by the proxy itself.
      */
     struct ScriptObjectRef {
-        enum class RootKind : uint8_t {
-            GameObject,
-            Component,
-            Value
-        };
-
-        RootKind root_kind{RootKind::GameObject};
-        ObjectHandle object{};
-        ComponentHandle component{};
+        using Target = std::pair<std::shared_ptr<const AnnoRefl::Type>, void *>;
+        std::function<Target()> resolve;
+        std::any identity;
         /// @brief Field path below the root value (empty means the root itself).
         std::string path{};
         /// @brief A by-value result this proxy owns (RootKind::Value only).
@@ -63,13 +66,11 @@ namespace Engine::ScriptBridge {
     };
 
     /// @brief Create the proxy metatable cache in the VM's registry.
-    void InitializeProxy(lua_State *L);
-    /// @brief Release the C-side bookkeeping the proxy accumulated.
-    void ShutdownProxy();
-
-    /// @brief Push a proxy for an engine object; pushes nil for a dead handle.
-    void PushGameObject(lua_State *L, ObjectHandle handle);
-    void PushComponent(lua_State *L, ComponentHandle handle);
+    SCRIPT_API void InitializeProxy(lua_State *L, const ProxyHooks *hooks = nullptr);
+    /// @brief Publish a dynamically resolved object on the stack.
+    SCRIPT_API void PushObject(lua_State *L, ScriptObjectRef ref, const std::string &name);
+    /// @brief Inspect the identity of a live proxy.
+    SCRIPT_API ScriptObjectRef *GetRef(lua_State *L, int index);
 
     /// @brief Push a proxy for a value borrowed from `origin` (a reference result).
     void PushPinnedValue(lua_State *L, const ScriptObjectRef &origin, AnnoRefl::Var var);
@@ -80,18 +81,8 @@ namespace Engine::ScriptBridge {
     /// @return False with an error string pushed when the value does not fit.
     bool ReadVar(lua_State *L, int index, AnnoRefl::Var &target);
 
-    /// @brief Push a property value.
-    void PushPropertyValue(lua_State *L, const ScriptPropertyValue &value);
-    /// @brief Read a property value of the given kind, coercing the Lua value.
-    bool ReadPropertyValue(lua_State *L, int index, ScriptPropertyValue::Kind kind, ScriptPropertyValue &out);
-
-    /// @brief Push a call-site value.
-    void PushScriptValue(lua_State *L, const ScriptValue &value);
-    /// @brief Read a call-site value.
-    bool ReadScriptValue(lua_State *L, int index, ScriptValue &out);
-
     /// @brief Describe a Lua value's type for error messages ("number", "table", ...).
-    std::string DescribeLuaValue(lua_State *L, int index);
+    SCRIPT_API std::string DescribeLuaValue(lua_State *L, int index);
 } // namespace Engine::ScriptBridge
 
-#endif // SCRIPT_SCRIPTBRIDGE_INCLUDED
+#endif // SCRIPT_REFLECTIONBRIDGE_INCLUDED

@@ -18,7 +18,6 @@
 #include <Framework/World/WorldSystem.h>
 #include <Render/FullRenderSystem.h>
 #include <Render/Pipeline/RenderGraph/RenderGraph.h>
-#include <Script/ScriptRuntime.h>
 
 using namespace Engine;
 
@@ -73,7 +72,6 @@ int main(int argc, char **argv) {
     cmc->Initialize(&opt, SDL_INIT_VIDEO | SDL_INIT_GAMEPAD, SDL_LOG_PRIORITY_VERBOSE);
     // The frame pipeline is a script asset: the VM comes up with the engine, before
     // anything (a level or this test) can install a graph.
-    ScriptRuntime::Initialize();
     cmc->LoadBuiltinAssets(BuiltinAssetsDir());
 
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Loading project");
@@ -196,8 +194,6 @@ int main(int argc, char **argv) {
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Entering main loop");
     cmc->LoopFinite(max_frame_count);
 
-    // The graph holds the pipeline script's callbacks: drop it before the VM.
-    cmc->SetRenderGraph(nullptr, RGTextureHandle{});
-    ScriptRuntime::Shutdown();
+    cmc->Shutdown();
     return 0;
 }

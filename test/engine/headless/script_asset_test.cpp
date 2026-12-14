@@ -12,11 +12,11 @@
 #include <Framework/MainClass.h>
 #include <Framework/Object/GameObject.h>
 #include <Framework/Scene/SceneAsset.h>
+#include <Framework/Script/Component/ScriptComponent.h>
+#include <Framework/Script/ScriptRuntime.h>
 #include <Framework/World/Scene.h>
 #include <Framework/World/WorldSystem.h>
 #include <Script/Asset/ScriptAsset.h>
-#include <Script/Component/ScriptComponent.h>
-#include <Script/ScriptRuntime.h>
 
 #include <cassert>
 #include <filesystem>
@@ -90,7 +90,6 @@ int main() {
     };
     auto main_class = MainClass::GetInstance();
     main_class->Initialize(&options, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_INFO);
-    ScriptRuntime::Initialize();
 
     // A scratch project: the importer persists into whatever database the runtime
     // names, so pointing that at a temp directory keeps the build tree clean.
@@ -124,7 +123,10 @@ int main() {
     if (probe_asset != nullptr) {
         Check(!probe_asset->GetSource().empty(), "the source restores from the sidecar");
         Check(probe_asset->m_class_name == "probe", "the class name defaults to the file stem");
-        Check(probe_asset->GetDeclaredProperties().size() == 2, "the declarations survive the reload");
+        Check(
+            main_class->GetSystem<ScriptRuntime>().Properties(*probe_asset).size() == 2,
+            "the declarations survive the reload"
+        );
     }
 
     Scene &scene = main_class->GetSystem<WorldSystem>().GetMainSceneRef();
@@ -186,7 +188,6 @@ int main() {
 
     scene.Clear();
     scene.FlushCmdQueue();
-    ScriptRuntime::Shutdown();
     std::filesystem::remove_all(project_dir);
 
     if (g_failures != 0) {

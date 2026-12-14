@@ -43,7 +43,6 @@
 #include <Editor/Widget/ProjectWidget.h>
 #include <Editor/Widget/SceneWidget.h>
 #include <Editor/Window/MainWindow.h>
-#include <Script/ScriptRuntime.h>
 
 #include "CustomComponent.h"
 #include "meta_editor_run_game_example/reflection_init.inc"
@@ -232,10 +231,7 @@ int RunExample(int argc, char **argv) {
     state->m_editor_main_class = Editor::EditorMainClass::GetInstance();
     state->m_main_class = MainClass::GetInstance();
 
-    state->m_main_class->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_VERBOSE);
-    RegisterAllTypes();
-    // The VM comes up after type registration and before any scene loads.
-    ScriptRuntime::Initialize();
+    state->m_main_class->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_VERBOSE, 0, RegisterAllTypes);
     state->m_main_class->LoadBuiltinAssets(BuiltinAssetsDir());
     state->m_render_system = &state->m_main_class->GetSystem<RenderSystem>();
     state->m_asset_manager = &state->m_main_class->GetSystem<AssetManager>();
@@ -424,10 +420,13 @@ int RunExample(int argc, char **argv) {
         [state]() {
             state->m_render_system->WaitForIdle();
 
-            // Scene teardown first (stop callbacks run against a live VM), then the VM.
-            state->m_world_system->GetMainSceneRef().Clear();
-            state->m_main_class->GetSystem<WorldSystem>().GetMainSceneRef().FlushCmdQueue();
-            ScriptRuntime::Shutdown();
+            state->m_render_graph.reset();
+            state->m_main_window.reset();
+            state->m_scene_widget.reset();
+            state->m_game_widget.reset();
+            state->m_project_widget.reset();
+            state->m_editor_main_class.reset();
+            state->m_main_class->Shutdown();
 
             SDL_LogVerbose(SDL_LOG_CATEGORY_APPLICATION, "Unloading Main-class");
             CleanupProject(state->m_project_path, state->m_keep_project);

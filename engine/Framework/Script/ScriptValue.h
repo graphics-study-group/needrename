@@ -1,7 +1,7 @@
 #ifndef SCRIPT_SCRIPTVALUE_INCLUDED
 #define SCRIPT_SCRIPTVALUE_INCLUDED
 
-#include "script_export.h"
+#include "Framework/framework_export.h"
 
 #include <Asset/AssetRef.h>
 #include <Framework/World/Handle.h>
@@ -18,7 +18,7 @@ namespace Engine {
      * signature can name without a proxy. A `glm::vec3` marshals to Luau's native
      * vector and back; anything that needs object identity travels as a proxy.
      */
-    class SCRIPT_API ScriptValue {
+    class FRAMEWORK_API ScriptValue {
     public:
         enum class Kind {
             None,
@@ -50,7 +50,7 @@ namespace Engine {
      * references, object and component handles, and enums stored as their value
      * name. Arrays and nested tables are deliberately absent.
      */
-    class SCRIPT_API ScriptPropertyValue {
+    class FRAMEWORK_API ScriptPropertyValue {
     public:
         enum class Kind {
             None,
@@ -91,7 +91,7 @@ namespace Engine {
     };
 
     /// @brief A property a script class declares: its name, kind, and default.
-    struct SCRIPT_API ScriptPropertyDeclaration {
+    struct FRAMEWORK_API ScriptPropertyDeclaration {
         std::string name{};
         ScriptPropertyValue::Kind kind{ScriptPropertyValue::Kind::None};
         ScriptPropertyValue default_value{};

@@ -77,7 +77,8 @@ namespace Engine {
             const StartupOptions *opt,
             Uint32 sdl_init_flags,
             SDL_LogPriority = SDL_LOG_PRIORITY_INFO,
-            Uint32 sdl_window_flags = 0
+            Uint32 sdl_window_flags = 0,
+            std::function<void()> register_types = {}
         );
 
         void LoadBuiltinAssets(const std::filesystem::path &path);
@@ -94,7 +95,6 @@ namespace Engine {
         void MainLoop();
         void LoopFinite(uint64_t max_frame_count = 0u, float max_time_seconds = 0.0f);
 
-
         void SetRenderGraph(std::unique_ptr<RenderGraph> render_graph, RGTextureHandle final_color_attachment_id);
 
         /// @brief Whether a render graph has been installed (by a host or by a level).
@@ -109,21 +109,6 @@ namespace Engine {
         [[nodiscard]]
         RGTextureHandle GetFinalColorAttachmentId() const noexcept;
 
-        /**
-         * @brief What the host tells a pipeline script about this frame's configuration.
-         *
-         * The framework names these fields itself so it never has to know the script
-         * module's own option type: the factory translates them.
-         */
-        struct PipelineBuildOptions {
-            /// @brief Linear clear colour the frame starts from.
-            float background_r{0.0f}, background_g{0.0f}, background_b{0.0f};
-            /// @brief `DiagnosticSkip` bits the script may honour.
-            uint32_t diagnostic_skip{0};
-            /// @brief Whether the host composes a GUI overlay pass this frame.
-            bool gui_overlay{false};
-        };
-
         /// @brief The background colour the default and level pipelines clear to.
         void SetPipelineBackgroundColor(float r, float g, float b) noexcept;
 
@@ -136,22 +121,6 @@ namespace Engine {
          * declared only when the host says it composes one.
          */
         void SetPipelineGuiOverlay(bool has_overlay) noexcept;
-
-        /**
-         * @brief A factory that builds a pipeline-script asset's frame graph.
-         *
-         * The script module registers one at bootstrap; the framework never links it.
-         * Returning nullptr means the build failed and the installed graph must stay.
-         */
-        using PipelineScriptFactory = std::function<std::unique_ptr<RenderGraph>(
-            RenderSystem &system,
-            AssetRef pipeline_script,
-            RGTextureHandle &present_handle,
-            const PipelineBuildOptions &options
-        )>;
-
-        /// @brief Install the factory pipeline scripts are built with.
-        static void SetPipelineScriptFactory(PipelineScriptFactory factory);
 
         /**
          * @brief Build and install a pipeline script's graph, atomically.

@@ -5,7 +5,6 @@
 #include <AnnoRefl/Type.h>
 #include <AnnoRefl/reflection.h>
 #include <AnnoRefl/serialization.h>
-#include <Script/ScriptRuntime.h>
 
 #include <cmath>
 #include <cstdio>
@@ -44,6 +43,7 @@ extern "C" void RegisterRhiTypes();
 extern "C" void RegisterAssetCoreTypes();
 extern "C" void RegisterPhysicsTypes();
 extern "C" void RegisterRenderTypes();
+extern "C" void RegisterScriptTypes();
 extern "C" void RegisterFrameworkTypes();
 
 int main() {
@@ -61,6 +61,7 @@ int main() {
     RegisterAssetCoreTypes();
     RegisterPhysicsTypes();
     RegisterRenderTypes();
+    RegisterScriptTypes();
     RegisterFrameworkTypes();
     RegisterAllTypes();
 
@@ -92,13 +93,9 @@ int main() {
         ok ? "PASSED" : "FAILED"
     );
 
-    // The SDK exports the script module too: booting its runtime registers the
-    // script types a consumer would put in a scene, and tearing it down again is
-    // all the VM needs in a program that never loads one.
-    Engine::ScriptRuntime::Initialize();
+    // Register metadata without opening a VM or mounting a project.
     const bool script_types =
         AnnoRefl::GetType("Engine::ScriptComponent") != nullptr && AnnoRefl::GetType("Engine::ScriptAsset") != nullptr;
-    Engine::ScriptRuntime::Shutdown();
     std::printf(
         "script module      : Engine::ScriptComponent/ScriptAsset %s\n", script_types ? "registered" : "MISSING"
     );

@@ -13,7 +13,7 @@ namespace Engine {
             return;
         }
         // The VM outlives the world on purpose, so the stop callback still runs.
-        if (auto *runtime = ScriptRuntime::TryGetInstance()) {
+        if (auto *runtime = TryGetSystem<ScriptRuntime>()) {
             runtime->DestroyInstance(m_instance);
         }
         m_instance = k_invalid_script_instance;
@@ -39,7 +39,7 @@ namespace Engine {
         if (m_instance == k_invalid_script_instance || m_failed) {
             return;
         }
-        auto *runtime = ScriptRuntime::TryGetInstance();
+        auto *runtime = TryGetSystem<ScriptRuntime>();
         if (runtime == nullptr) {
             return;
         }
@@ -54,7 +54,7 @@ namespace Engine {
         if (m_instance == k_invalid_script_instance || m_failed) {
             return;
         }
-        auto *runtime = ScriptRuntime::TryGetInstance();
+        auto *runtime = TryGetSystem<ScriptRuntime>();
         if (runtime == nullptr) {
             return;
         }
@@ -83,7 +83,7 @@ namespace Engine {
         if (asset == nullptr) {
             return EMPTY;
         }
-        return asset->GetDeclaredProperties();
+        return GetSystem<ScriptRuntime>().Properties(*asset);
     }
 
     bool ScriptComponent::IsDisabledByError() const noexcept {
@@ -105,16 +105,15 @@ namespace Engine {
             // No live instance: the value applies at the next instantiation.
             return true;
         }
-        auto *runtime = ScriptRuntime::TryGetInstance();
+        auto *runtime = TryGetSystem<ScriptRuntime>();
         return runtime != nullptr && runtime->PushProperty(m_instance, name, value);
     }
 
     void ScriptComponent::Instantiate() {
-        auto *runtime = ScriptRuntime::TryGetInstance();
+        auto *runtime = TryGetSystem<ScriptRuntime>();
         if (runtime == nullptr) {
             SDL_LogError(
-                SDL_LOG_CATEGORY_APPLICATION,
-                "[script] cannot instantiate a script component before ScriptRuntime::Initialize()"
+                SDL_LOG_CATEGORY_APPLICATION, "[script] cannot instantiate a script component without script bindings"
             );
             m_failed = true;
             return;

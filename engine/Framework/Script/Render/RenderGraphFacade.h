@@ -1,7 +1,7 @@
 #ifndef SCRIPT_RENDER_RENDERGRAPHFACADE_INCLUDED
 #define SCRIPT_RENDER_RENDERGRAPHFACADE_INCLUDED
 
-#include "Script/script_export.h"
+#include "Framework/framework_export.h"
 
 #include <cstdint>
 #include <memory>
@@ -11,6 +11,8 @@ namespace Engine {
     class GUISystem;
     class RenderGraph;
     class RenderSystem;
+    class ScriptRuntime;
+    class WorldSystem;
     class ScriptAsset;
 
     enum class RGTextureHandle : int32_t;
@@ -31,7 +33,7 @@ namespace Engine {
      * derived by the graph.
      */
     /// @brief What the host tells a pipeline script about this frame's configuration.
-    struct SCRIPT_API PipelineScriptOptions {
+    struct FRAMEWORK_API PipelineScriptOptions {
         /// @brief Linear clear colour the frame starts from.
         float background_r{0.0f}, background_g{0.0f}, background_b{0.0f};
         /// @brief `MainClass::DiagnosticSkip` bits the script may honour.
@@ -40,7 +42,7 @@ namespace Engine {
         bool gui_overlay{false};
     };
 
-    class SCRIPT_API RenderPipelineScript {
+    class FRAMEWORK_API RenderPipelineScript {
     public:
         /**
          * @brief Execute a pipeline script and compile its frame graph.
@@ -58,6 +60,8 @@ namespace Engine {
          * @return The compiled graph, or nullptr when the build failed.
          */
         static std::unique_ptr<RenderGraph> BuildFromAsset(
+            ScriptRuntime &bindings,
+            WorldSystem &world,
             RenderSystem &system,
             ScriptAsset &asset,
             GUISystem *gui_overlay,

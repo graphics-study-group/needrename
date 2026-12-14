@@ -70,8 +70,8 @@ add_subdirectory(Rhi)
 add_subdirectory(Asset)
 add_subdirectory(Physics)
 add_subdirectory(Render)
-add_subdirectory(Framework)
 add_subdirectory(Script)
+add_subdirectory(Framework)
 
 ###########################################
 # Engine aggregate interface              #

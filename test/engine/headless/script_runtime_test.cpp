@@ -14,11 +14,11 @@
 #include <Asset/AssetManager/AssetManager.h>
 #include <Framework/MainClass.h>
 #include <Framework/Object/GameObject.h>
+#include <Framework/Script/Component/ScriptComponent.h>
+#include <Framework/Script/ScriptRuntime.h>
 #include <Framework/World/Scene.h>
 #include <Framework/World/WorldSystem.h>
 #include <Script/Asset/ScriptAsset.h>
-#include <Script/Component/ScriptComponent.h>
-#include <Script/ScriptRuntime.h>
 
 #include <cassert>
 #include <iostream>
@@ -43,7 +43,6 @@ namespace {
         asset->m_name = name;
         asset->m_class_name = class_name;
         asset->SetSource(source);
-        asset->RefreshDeclarations();
         return asset;
     }
 
@@ -177,9 +176,6 @@ int main() {
 
     // Ordered like a host: the VM comes up after type registration and before any
     // scene is loaded.
-    Check(!ScriptRuntime::IsInitialized(), "the runtime is not initialized before Initialize");
-    ScriptRuntime::Initialize();
-    Check(ScriptRuntime::IsInitialized(), "the runtime is initialized");
 
     auto world = main_class->TryGetSystem<WorldSystem>();
     Scene &scene = world->GetMainSceneRef();
@@ -194,7 +190,10 @@ int main() {
     AssetManager &asset_manager = main_class->GetSystem<AssetManager>();
 
     ScriptAsset *probe_asset = MakeScript(asset_manager, "probe", "Probe", PROBE_SOURCE);
-    Check(probe_asset->GetDeclaredProperties().size() == 3, "the probe declares three properties");
+    Check(
+        main_class->GetSystem<ScriptRuntime>().Properties(*probe_asset).size() == 3,
+        "the probe declares three properties"
+    );
 
     // --- lifecycle: awake instantiates, init starts, tick updates ---
     GameObject &game_object = scene.CreateGameObject();
@@ -243,7 +242,7 @@ int main() {
 
     // --- C++ invokes scripts by class name ---
     {
-        ScriptRuntime &runtime = ScriptRuntime::GetInstance();
+        ScriptRuntime &runtime = main_class->GetSystem<ScriptRuntime>();
         const uint32_t invoked = runtime.InvokeByClassName("Probe", "OnScriptCall", {ScriptValue::MakeString("ping")});
         Check(invoked == 1, "invoking a class name reaches its one live instance");
         Check(game_object.m_name == "called:ping", "argument values reach the script faithfully");
@@ -299,16 +298,30 @@ int main() {
     scene.FlushCmdQueue();
     Check(stopping_object.m_name == "stopped", "destruction runs the stop callback with a live VM");
 
-    // Explicit teardown order: scene first (stop callbacks), then the VM.
-    scene.Clear();
-    scene.FlushCmdQueue();
-    ScriptRuntime::Shutdown();
-    Check(!ScriptRuntime::IsInitialized(), "the runtime is shut down after the scene");
+    // Leave live script instances for automatic teardown.
+    auto lifetime = main_class->GetSystem<ScriptRuntime>().Lifetime();
 
     main_class->Shutdown();
     main_class->Shutdown();
+    Check(lifetime.expired() && !main_class->TryGetSystem<ScriptSystem>(), "bindings and VM retired");
     Check(!main_class->TryGetSystem<WorldSystem>() && !main_class->TryGetSystem<RenderSystem>(), "systems retired");
     Check(!GetRenderRuntime().render_system && !GetAssetRuntime().asset_manager, "runtime contexts retired");
+
+    MainClass failed_host;
+    bool registration_failed = false;
+    try {
+        failed_host.Initialize(&options, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_INFO, 0, [&] {
+            Check(!failed_host.TryGetSystem<ScriptSystem>(), "registration precedes VM creation");
+            throw std::runtime_error("application registration failed");
+        });
+    } catch (const std::runtime_error &error) {
+        registration_failed = std::string(error.what()) == "application registration failed";
+    }
+    Check(
+        registration_failed && !failed_host.TryGetSystem<ScriptSystem>() && !failed_host.TryGetSystem<RenderSystem>()
+            && !GetAssetRuntime().asset_manager,
+        "failed host registration rolls back dependencies"
+    );
 
     // The removed instances must not have left anything behind.
     (void)failer_handle;

@@ -1,3 +1,4 @@
+#include <Framework/World/WorldSystem.h>
 // Headless exercise of the pipeline-script facade: a script builds a two-pass graph
 // with one transient texture and one transient buffer, a C++ twin builds the same
 // graph, and both are recorded into a frame whose output is read back and compared.
@@ -8,6 +9,10 @@
 
 #include <Asset/AssetManager/AssetManager.h>
 #include <Framework/MainClass.h>
+#include <Framework/Scene/LevelAsset.h>
+#include <Framework/Script/Render/RenderGraphFacade.h>
+#include <Framework/Script/ScriptRuntime.h>
+#include <Framework/World/Scene.h>
 #include <Render/FullRenderSystem.h>
 #include <Render/Pipeline/CommandBuffer.h>
 #include <Render/Pipeline/RenderGraph/RenderGraph.h>
@@ -19,8 +24,6 @@
 #include <Render/Resource/RenderTargetTexture.h>
 #include <Rhi/Buffer/DeviceBuffer.h>
 #include <Script/Asset/ScriptAsset.h>
-#include <Script/Render/RenderGraphFacade.h>
-#include <Script/ScriptRuntime.h>
 
 #include <array>
 #include <cassert>
@@ -49,7 +52,6 @@ namespace {
         asset->m_name = name;
         asset->m_class_name = name;
         asset->SetSource(source);
-        asset->RefreshDeclarations();
         return asset;
     }
 
@@ -202,7 +204,6 @@ int main() {
     };
     auto main_class = MainClass::GetInstance();
     main_class->Initialize(&options, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_INFO);
-    ScriptRuntime::Initialize();
 
     auto system = &main_class->GetSystem<RenderSystem>();
     AssetManager &asset_manager = main_class->GetSystem<AssetManager>();
@@ -211,11 +212,17 @@ int main() {
     ScriptAsset *pipeline_asset = MakeScript(asset_manager, "pipeline", PIPELINE_SOURCE);
     RGTextureHandle script_present{};
     std::string error{};
-    std::unique_ptr<RenderGraph> script_graph =
-        RenderPipelineScript::BuildFromAsset(*system, *pipeline_asset, nullptr, script_present, error);
+    std::unique_ptr<RenderGraph> script_graph = RenderPipelineScript::BuildFromAsset(
+        main_class->GetSystem<ScriptRuntime>(),
+        main_class->GetSystem<WorldSystem>(),
+        *system,
+        *pipeline_asset,
+        nullptr,
+        script_present,
+        error
+    );
     Check(script_graph != nullptr, "the pipeline script builds a graph: " + error);
     if (script_graph == nullptr) {
-        ScriptRuntime::Shutdown();
         return 1;
     }
     Check(script_graph->GetNumPasses() >= 2, "the script graph holds both passes");
@@ -307,15 +314,38 @@ int main() {
     ScriptAsset *broken_asset = MakeScript(asset_manager, "broken_pipeline", BROKEN_SOURCE);
     RGTextureHandle broken_present{};
     std::string broken_error{};
-    std::unique_ptr<RenderGraph> broken_graph =
-        RenderPipelineScript::BuildFromAsset(*system, *broken_asset, nullptr, broken_present, broken_error);
+    std::unique_ptr<RenderGraph> broken_graph = RenderPipelineScript::BuildFromAsset(
+        main_class->GetSystem<ScriptRuntime>(),
+        main_class->GetSystem<WorldSystem>(),
+        *system,
+        *broken_asset,
+        nullptr,
+        broken_present,
+        broken_error
+    );
     Check(broken_graph == nullptr, "a throwing build produces no graph");
     Check(!broken_error.empty(), "a throwing build reports why");
+
+    LevelAsset level;
+    level.SaveFromScene(main_class->GetSystem<WorldSystem>().GetMainSceneRef());
+    level.LoadToWorld();
+    Check(!main_class->HasRenderGraph(), "a level without a pipeline leaves a fresh host unconfigured");
+    level.m_pipeline_script = AssetRef(pipeline_asset);
+    level.LoadToWorld();
+    auto *installed = main_class->GetRenderGraph();
+    const auto installed_present = main_class->GetFinalColorAttachmentId();
+    Check(installed != nullptr, "level override installs its script");
+    Check(!main_class->InstallPipelineScript(AssetRef(broken_asset)), "throwing replacement is rejected");
+    Check(
+        main_class->GetRenderGraph() == installed && main_class->GetFinalColorAttachmentId() == installed_present,
+        "failed replacement preserves both graph and present attachment"
+    );
+    if (!installed) return 1;
 
     // The previous graph is still installed and still records.
     Readback after_failure{};
     Check(
-        RenderAndReadback(*system, *script_graph, script_present, after_failure, error),
+        RenderAndReadback(*system, *installed, installed_present, after_failure, error),
         "the previous graph still renders after a failed build: " + error
     );
     Check(after_failure.pixels == script_readback.pixels, "the previous graph's output is unchanged");
@@ -324,8 +354,15 @@ int main() {
     ScriptAsset *failing_asset = MakeScript(asset_manager, "failing_pipeline", FAILING_PASS_SOURCE);
     RGTextureHandle failing_present{};
     std::string failing_error{};
-    std::unique_ptr<RenderGraph> failing_graph =
-        RenderPipelineScript::BuildFromAsset(*system, *failing_asset, nullptr, failing_present, failing_error);
+    std::unique_ptr<RenderGraph> failing_graph = RenderPipelineScript::BuildFromAsset(
+        main_class->GetSystem<ScriptRuntime>(),
+        main_class->GetSystem<WorldSystem>(),
+        *system,
+        *failing_asset,
+        nullptr,
+        failing_present,
+        failing_error
+    );
     Check(failing_graph != nullptr, "a pipeline with a failing pass still builds: " + failing_error);
     if (failing_graph != nullptr) {
         Readback first_frame{};
@@ -352,7 +389,6 @@ int main() {
     broken_graph.reset();
     failing_graph.reset();
     script_graph.reset();
-    ScriptRuntime::Shutdown();
 
     if (g_failures != 0) {
         std::cerr << "script_pipeline_test: " << g_failures << " failure(s)" << std::endl;

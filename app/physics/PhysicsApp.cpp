@@ -42,7 +42,6 @@
 #include <Rhi/Submission/EpochTracker.h>
 #include <Rhi/Texture/ImageUtils.h>
 #include <SDL3/SDL.h>
-#include <Script/ScriptRuntime.h>
 #include <glm.hpp>
 #include <gtc/quaternion.hpp>
 #include <imgui.h>
@@ -691,16 +690,12 @@ namespace AppPhysics {
         cmc->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_INFO);
         // The VM comes up after the engine and this app registered their types, and
         // before the project (and therefore a scene) loads.
-        if (!ScriptRuntime::IsInitialized()) {
-            ScriptRuntime::Initialize();
-        }
+
         cmc->LoadBuiltinAssets(BuiltinAssetsDir());
         // Before the project loads: a level that names its own pipeline script installs
         // it during LoadProject, and both the clear colour and the GUI overlay are part
         // of what a pipeline script is given.
-        cmc->SetPipelineBackgroundColor(
-            impl.background_color.r, impl.background_color.g, impl.background_color.b
-        );
+        cmc->SetPipelineBackgroundColor(impl.background_color.r, impl.background_color.g, impl.background_color.b);
         // The control hint is an ImGui overlay on the presented frame; it exists only for
         // a windowed run (headless initialization creates no GUI system), and its backend
         // is created against the render graph's final color format, which the default
@@ -793,20 +788,6 @@ namespace AppPhysics {
         // Drain the GPU before destroying the render graph / resizable RTT...
         if (m_impl && m_impl->renderer) {
             m_impl->renderer->WaitForIdle();
-        }
-        if (m_impl && m_impl->scene != nullptr) {
-            // Scene teardown first, so a stop callback still runs against a live VM.
-            m_impl->scene->Clear();
-            m_impl->scene->FlushCmdQueue();
-        }
-        if (m_impl && m_impl->main_class) {
-            // The installed graph holds the pipeline script's callbacks: it has to die
-            // before the VM, not with MainClass after it.
-            m_impl->main_class->SetRenderGraph(nullptr, RGTextureHandle{});
-        }
-        m_impl->render_graph = nullptr;
-        if (ScriptRuntime::IsInitialized()) {
-            ScriptRuntime::Shutdown();
         }
     }
 

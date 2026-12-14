@@ -44,4 +44,12 @@ add_reflection_parser(
 add_dependencies(EngineCore meta_core)
 target_link_libraries(EngineCore PRIVATE meta_core)
 
-
+# Standalone Core consumers also need SDL without building Framework.
+if (NOT EMSCRIPTEN)
+    add_custom_command(TARGET EngineCore POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_FILE:SDL3::SDL3-shared>
+            $<TARGET_FILE_DIR:EngineCore>
+        COMMENT "Copying SDL3 to the runtime output directory"
+    )
+endif()

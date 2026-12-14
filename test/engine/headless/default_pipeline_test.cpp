@@ -1,3 +1,4 @@
+#include <Framework/World/WorldSystem.h>
 // The engine's default frame pipeline is a shipped script asset, and this is the test
 // that keeps it honest: the builtin asset registers, loads, compiles, builds the
 // graph the frame is presented from, and answers the host options (clear colour,
@@ -21,6 +22,8 @@
 #include <Core/FileSystem/DataRoot.h>
 #include <Framework/MainClass.h>
 #include <Framework/Scene/LevelAsset.h>
+#include <Framework/Script/Render/RenderGraphFacade.h>
+#include <Framework/Script/ScriptRuntime.h>
 #include <Render/FullRenderSystem.h>
 #include <Render/Pipeline/RenderGraph/RenderGraph.h>
 #include <Render/Pipeline/RenderGraph/RenderGraphStruct.hpp>
@@ -28,8 +31,6 @@
 #include <Render/RenderSystem/FrameManager.h>
 #include <Render/RenderSystem/IPresentProvider.h>
 #include <Script/Asset/ScriptAsset.h>
-#include <Script/Render/RenderGraphFacade.h>
-#include <Script/ScriptRuntime.h>
 
 #include <algorithm>
 #include <iostream>
@@ -119,7 +120,9 @@ namespace {
         return expected;
     }
 
-    void CheckPassStructure(const RenderGraph &graph, const std::vector<std::string> &expected, const std::string &label) {
+    void CheckPassStructure(
+        const RenderGraph &graph, const std::vector<std::string> &expected, const std::string &label
+    ) {
         const auto &passes = graph.GetPassSummaries();
         Check(
             passes.size() == expected.size(),
@@ -149,7 +152,6 @@ int main() {
     };
     auto main_class = MainClass::GetInstance();
     main_class->Initialize(&options, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_INFO);
-    ScriptRuntime::Initialize();
     main_class->LoadBuiltinAssets(BuiltinAssetsDir());
 
     auto system = &main_class->GetSystem<RenderSystem>();
@@ -170,8 +172,10 @@ int main() {
         pipeline_asset != nullptr && pipeline_asset->m_class_name == "DefaultPipeline",
         "the default pipeline asset names its class"
     );
+    std::string syntax_error;
     Check(
-        pipeline_asset != nullptr && pipeline_asset->RefreshDeclarations(),
+        pipeline_asset != nullptr
+            && CompileScriptSource(pipeline_asset->GetSource(), pipeline_asset->m_name, syntax_error),
         "the default pipeline script compiles"
     );
 
@@ -203,6 +207,12 @@ int main() {
         main_class->SetPipelineBackgroundColor(background.r, background.g, background.b);
         Check(main_class->InstallDefaultPipeline(), "the default pipeline installs through MainClass");
         RenderGraph *graph = main_class->GetRenderGraph();
+        const auto previous_present = main_class->GetFinalColorAttachmentId();
+        Check(!main_class->InstallPipelineScript(AssetRef{}), "invalid pipeline rejected");
+        Check(
+            graph == main_class->GetRenderGraph() && previous_present == main_class->GetFinalColorAttachmentId(),
+            "failed replacement preserves the installed graph and presentation handle"
+        );
         Check(graph != nullptr, "the installed default graph is reachable");
         if (graph != nullptr) {
             CheckPassStructure(*graph, ExpectedPasses(), "installed default pipeline");
@@ -240,7 +250,14 @@ int main() {
         RGTextureHandle skip_present{};
         std::string skip_error{};
         std::unique_ptr<RenderGraph> skip_graph = RenderPipelineScript::BuildFromAsset(
-            *system, *pipeline_asset, nullptr, skip_present, skip_error, no_compute
+            main_class->GetSystem<ScriptRuntime>(),
+            main_class->GetSystem<WorldSystem>(),
+            *system,
+            *pipeline_asset,
+            nullptr,
+            skip_present,
+            skip_error,
+            no_compute
         );
         Check(skip_graph != nullptr, "the default pipeline builds with the compute passes skipped: " + skip_error);
         if (skip_graph != nullptr) {
@@ -257,7 +274,14 @@ int main() {
         RGTextureHandle overlay_present{};
         std::string overlay_error{};
         std::unique_ptr<RenderGraph> overlay_graph = RenderPipelineScript::BuildFromAsset(
-            *system, *pipeline_asset, nullptr, overlay_present, overlay_error, with_overlay
+            main_class->GetSystem<ScriptRuntime>(),
+            main_class->GetSystem<WorldSystem>(),
+            *system,
+            *pipeline_asset,
+            nullptr,
+            overlay_present,
+            overlay_error,
+            with_overlay
         );
         Check(overlay_graph != nullptr, "the default pipeline builds with a GUI overlay: " + overlay_error);
         if (overlay_graph != nullptr) {
@@ -266,10 +290,6 @@ int main() {
             CheckPassStructure(*overlay_graph, expected_overlay, "gui overlay");
         }
     }
-
-    // The graphs hold the script's callbacks: drop them while the VM is alive.
-    main_class->SetRenderGraph(nullptr, RGTextureHandle{});
-    ScriptRuntime::Shutdown();
 
     if (g_failures != 0) {
         std::cerr << "default_pipeline_test: " << g_failures << " failure(s)" << std::endl;
