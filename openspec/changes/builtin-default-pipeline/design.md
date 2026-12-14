@@ -108,3 +108,9 @@ sidecar and the export/staging rules carry both files unchanged.
   path `RunOneFrame` uses), so a graph the compiler rejects fails the test.
 - `msvc-release` build and suite, for the option-plumbing path at optimization.
 - Windowed verification is pending. Use the shared acceptance record in `add-render-graph-scripting/design.md` at the migrated revision, with C++ captures from `7716f467`. Check the visual comparison, pass checklist and resize validation there and reference that evidence here before closing task 6.4. Preserve the record with its change after archive.
+
+## Coordinated verification (cf421389)
+
+MSVC Debug and Release each passed 100/100 enabled tests, including script_pipeline_test, default_pipeline_test, windowed input and project loading, Luau analysis, graph retirement and headless presentation. gpu_sum_by_key_bench and xpbd_contact_friction_test were disabled in both presets. The full suites preceded the final relocation of SDL staging to Core, verified separately with a fresh standalone build. Emscripten linked successfully with the existing ASYNCIFY and Wasm exceptions compatibility warning. Linux was outside this pass.
+
+See the [shared windowed acceptance record](../add-render-graph-scripting/design.md#verification-notes) for the C++ baseline comparison, capture hashes, validation diagnostics and clean resize configuration.

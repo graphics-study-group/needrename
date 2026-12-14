@@ -98,3 +98,11 @@ no registry exists to keep in step with component lifetimes.
   host (`test/engine/headless/script_pcall_test`) through the same VM call
   boundary; running the page itself needs a browser with WebGPU and is left as a
   manual step.
+
+## Migrated verification (cf421389)
+
+- Clean MSVC Debug build of just script_system_test in build/script-only-final passed and ran without Framework, Render, Rhi, Physics or ImGui. Core stages its SDL runtime dependency. The installed Debug SDK script, reflection and minimal consumers all exited successfully.
+- ScriptSystem owns each VM and the generic reflection bridge. Framework owns the managed ScriptRuntime bindings, property decoding, component lifecycle and graph facade. The host registers application types before creating the scripting systems. The Windows VM exports a single implementation shared with Framework.
+- The ImGui inspector harness rendered Probe with speed 1, mode Slow and label probe. Updating speed to 10 through SetProperty reached the running instance on the next tick. This exercised the property setter programmatically.
+- The standalone Emscripten script_pcall_smoke.html page caught a Luau error, recovered from a failed host call and displayed “Luau recovered and returned 42” on the next animation frame. The full WebGPU editor page crashed during loading in the embedded browser. Its runtime remains unverified.
+- Release script_benchmark_test, 60 frames, measured 1.362 / 7.817 / 16.630 / 37.278 ms total for 100 / 500 / 1000 / 2000 components respectively (0.227 / 0.261 / 0.277 / 0.311 microseconds per call). 100001 proxy reads took 42.574 ms (0.426 microseconds each). At 2000 components the measured 0.621 ms per frame exceeds the earlier 3% threshold for a 16.6 ms budget.

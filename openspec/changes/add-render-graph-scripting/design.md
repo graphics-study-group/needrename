@@ -63,7 +63,18 @@ Move the facade and its tests with the Script dependency reversal and direct Mai
 
 ## Verification notes
 
-**Shared windowed acceptance record (pending).** For tasks 3.1, 3.3, 3.4 and builtin task 6.4, compare the C++ default at `7716f467` and the migrated revision. Record build, scene, camera, extent, toggles, capture locations, shadow/lit/bloom/overlay observations, resize sequence, validation messages and evidence of no rebuild. Record failures and retest after fixes. A headless pass alone leaves these tasks open.
+**Shared windowed acceptance record (cf421389, tasks 3.1, 3.3, 3.4 and builtin 6.4).**
+
+MSVC Debug, Vulkan, RTX 3090. The local harness in build/ab/main.cpp compiled the C++ builder from 7716f467 against the migrated engine with typed getter and DLL annotation adjustments. Both paths used test_project's default level and camera, default background and no skipped stages. The lit sphere, ground shadow, sky and GUI matched. The final composite includes bloom. The golden pass and access test covers bloom and diagnostic skip variants separately.
+
+Each path ran six frames per extent at 1280x720, 960x600 and back to 1280x720. All six pairs of BMP readbacks matched byte for byte. The restored frames matched the initial frames. Local captures in build/ab/ use cpp and script prefixes, optional gui suffix and indices 0, 1, 2. SHA-256 values for both paths follow.
+
+- 0 `66a84b6bf98e0c805367a5368c4e79f9314598df0c423413556bad91ce7d0772`
+- 1 `3325a7f2151c456cacbeb09680bc67dc72214b802bdd4f91b5690daf503834d1`
+- gui0 `24505e06df5d1158650994460fe8411dadcf8c5878f863ae9dc7caae875a18c8`
+- gui1 `d32f61cb2316894f565d3776edba8fcf1a3679c8f0e4f94ed991084f1f5ba3ca`
+
+The extra diagnostic copy frame omitted normal frame setup and reported VUIDs 01198 and 09600 on both paths. Debug physics shader metadata also produced 08737. For a separate normal-loop validation run we removed the diagnostic copy and substituted Release physics SPIR-V in a local Debug install. With synchronization validation enabled, build/ab/validation.log records same=1 at all three extents (unchanged graph identity), zero VUIDs and zero synchronization hazards. This clean result applies to that configuration only.
 
 **Historical pilot evidence**
 
@@ -79,7 +90,3 @@ Move the facade and its tests with the Script dependency reversal and direct Mai
 - `luau_analyze_pipeline_scripts` runs the engine's analyzer (strict mode) over the
   shipped pipeline scripts with the engine and facade declarations on every native
   test run.
-- Two acceptance items need a hosted run and are recorded as manual steps rather
-  than claimed: the windowed visual A/B against the C++ default, and a Vulkan
-  validation run across a window resize. The headless frames already record under
-  the validation layers.
