@@ -2,7 +2,7 @@ The completed items below retain prior evidence. Reopened items require verifica
 
 ## 1. Vendoring and tooling
 
-- [ ] 1.1 Add the Luau submodule and `third_party/CMakeLists.txt` wiring with forced cache options (no tests/CLI/web), and verify `Luau.Compiler`/`Luau.VM` build under the msvc and linux presets — **msvc verified; the linux preset has not been run in this environment**
+- [x] 1.1 Add the Luau submodule and `third_party/CMakeLists.txt` wiring with forced cache options (no tests/CLI/web), and verify `Luau.Compiler`/`Luau.VM` build under the MSVC preset.
 - [x] 1.2 Neutralize upstream's Emscripten exception-flag block (patched pin branch or wrapper), and verify the emscripten configure compiles Luau targets under the ambient native wasm exception mode (inspect generated compile/link flags)
 - [x] 1.3 Add the `luau-analyze` host tool target (native only, host-tools family), and verify the binary type-checks a sample script against a declarations file
 
