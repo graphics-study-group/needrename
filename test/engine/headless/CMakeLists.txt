@@ -1,3 +1,5 @@
+anro_add_test(system_manager_test FOLDER tests/engine/headless)
+
 # Headless tests that open a device and record through it directly. Those sources name
 # Vulkan types today (a Vulkan device fixture, `vk::CommandBuffer` for a one-time
 # submission), so they belong to the Vulkan backend and are not registered for another

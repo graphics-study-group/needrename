@@ -1,6 +1,5 @@
 #include "StaticMeshComponent.h"
 
-#include "Framework/MainClass.h"
 #include "Framework/World/Scene.h"
 #include "Render/RenderSystem.h"
 
@@ -10,7 +9,7 @@ namespace Engine {
             return;
         }
         RendererComponent::Awake();
-        auto system = MainClass::GetInstance()->GetRenderSystem();
+        auto *system = &GetSystem<RenderSystem>();
         m_renderer_handles.clear();
         for (uint32_t i = 0; i < m_material_assets.size(); i++) {
             m_renderer_handles.push_back(system->GetRendererManager().RegisterRenderer(

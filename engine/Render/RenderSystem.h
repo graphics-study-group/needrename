@@ -98,6 +98,11 @@ namespace Engine {
 
         ~RenderSystem();
 
+        /**
+         * @brief Release renderer resources before the device is destroyed.
+         */
+        void Shutdown() noexcept;
+
         /// @brief Halt the execution of the current thread and wait for GPU to be idle.
         void WaitForIdle() const;
 

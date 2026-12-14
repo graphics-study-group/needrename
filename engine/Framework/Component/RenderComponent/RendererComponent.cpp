@@ -1,7 +1,6 @@
 #include "RendererComponent.h"
 
 #include "Framework/Bridge/PhysicsAdaptor.h"
-#include "Framework/MainClass.h"
 #include "Framework/Object/GameObject.h"
 #include "Framework/World/Scene.h"
 #include "Physics/PhysicsScene.h"
@@ -23,9 +22,7 @@ namespace Engine {
     }
 
     void RendererComponent::UnregisterFromRenderSystem() {
-        auto mc = MainClass::GetInstance();
-        if (!mc) return;
-        auto rs = mc->GetRenderSystem();
+        auto *rs = TryGetSystem<RenderSystem>();
         if (!rs) return;
         for (auto h : m_renderer_handles) {
             rs->GetRendererManager().Unregister(h);
@@ -41,7 +38,7 @@ namespace Engine {
     void RendererComponent::PreRenderUpdate() {
         if (m_renderer_handles.empty()) return;
         glm::mat4 model = GetWorldTransform().GetTransformMatrix();
-        auto *rm = &MainClass::GetInstance()->GetRenderSystem()->GetRendererManager();
+        auto *rm = &GetSystem<RenderSystem>().GetRendererManager();
 
         // Walk up the ancestor chain to find a registered RigidBody.
         // Matches the "connected block" semantics: stops at the nearest ancestor

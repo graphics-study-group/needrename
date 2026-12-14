@@ -128,6 +128,10 @@ namespace Engine {
         SDL_LogInfo(SDL_LOG_CATEGORY_RENDER, "Vulkan initialization finished.");
     }
 
+    void RenderSystem::Shutdown() noexcept {
+        pimpl.reset();
+    }
+
     RenderSystem::~RenderSystem() {
         // Resources are released by RAII.
         // SDL_LogInfo(SDL_LOG_CATEGORY_RENDER, "Destroying other resources by RAII.");

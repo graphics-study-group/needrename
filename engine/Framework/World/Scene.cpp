@@ -3,7 +3,6 @@
 #include <Core/Delegate/Delegate.h>
 #include <Framework/Bridge/PhysicsAdaptor.h>
 #include <Framework/Component/TransformComponent/TransformComponent.h>
-#include <Framework/MainClass.h>
 #include <Framework/Object/GameObject.h>
 #include <Framework/Scene/SceneAsset.h>
 #include <Framework/World/WorldSystem.h>
@@ -16,11 +15,11 @@
 #include <unordered_set>
 
 namespace Engine {
-    Scene::Scene(uint32_t sceneID, bool enable_rendering, bool enable_physics) :
-        m_sceneID(sceneID), m_enable_rendering(enable_rendering), m_enable_physics(enable_physics) {
+    Scene::Scene(SystemManager &systems, uint32_t sceneID, bool enable_rendering, bool enable_physics) :
+        m_systems(systems), m_sceneID(sceneID), m_enable_rendering(enable_rendering), m_enable_physics(enable_physics) {
         m_event_queue = std::make_unique<EventQueue>(*this);
         if (enable_physics) {
-            MainClass::GetInstance()->GetPhysicsSystem()->CreateScene(sceneID);
+            GetSystem<PhysicsSystem>().CreateScene(sceneID);
         }
     }
 
@@ -39,13 +38,7 @@ namespace Engine {
         m_comp_remove_queue.clear();
 
         if (m_enable_physics) {
-            auto cmc = MainClass::GetInstance();
-            if (cmc) {
-                auto physics_system = cmc->GetPhysicsSystem();
-                if (physics_system) {
-                    physics_system->DestroyScene(m_sceneID);
-                }
-            }
+            if (auto *physics = TryGetSystem<PhysicsSystem>()) physics->DestroyScene(m_sceneID);
         }
     }
 
@@ -258,28 +251,16 @@ namespace Engine {
         if (!m_enable_physics) {
             return nullptr;
         }
-        auto cmc = MainClass::GetInstance();
-        if (cmc) {
-            auto physics_system = cmc->GetPhysicsSystem();
-            if (physics_system) {
-                return physics_system->GetScenePtr(m_sceneID);
-            }
-        }
-        return nullptr;
+        auto *physics = TryGetSystem<PhysicsSystem>();
+        return physics ? physics->GetScenePtr(m_sceneID) : nullptr;
     }
 
     const PhysicsScene *Scene::GetPhysicsScene() const {
         if (!m_enable_physics) {
             return nullptr;
         }
-        auto cmc = MainClass::GetInstance();
-        if (cmc) {
-            auto physics_system = cmc->GetPhysicsSystem();
-            if (physics_system) {
-                return physics_system->GetScenePtr(m_sceneID);
-            }
-        }
-        return nullptr;
+        auto *physics = TryGetSystem<PhysicsSystem>();
+        return physics ? physics->GetScenePtr(m_sceneID) : nullptr;
     }
 
     PhysicsAdaptor &Scene::GetPhysicsAdaptor() {

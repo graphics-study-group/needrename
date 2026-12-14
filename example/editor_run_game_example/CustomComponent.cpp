@@ -1,9 +1,7 @@
-
 #include "CustomComponent.h"
 
 #include "Core/Functional/Time.h"
 #include "Framework/Input/Input.h"
-#include "Framework/MainClass.h"
 #include "Framework/Object/GameObject.h"
 
 #include <SDL3/SDL.h>
@@ -18,7 +16,7 @@ void SpinningComponent::Init() {
 }
 
 void SpinningComponent::Tick() {
-    float dt = MainClass::GetInstance()->GetTimeSystem()->GetDeltaTimeInSeconds();
+    float dt = GetSystem<TimeSystem>().GetDeltaTimeInSeconds();
     auto go = GetParentGameObject();
     if (go) {
         auto &transform = go->GetTransformRef();
@@ -32,7 +30,8 @@ ControlComponent::ControlComponent(const GameObject &parent) : Component(parent)
 }
 
 void ControlComponent::Tick() {
-    auto input = MainClass::GetInstance()->GetInputSystem();
+    auto *input = TryGetSystem<Input>();
+    if (!input) return;
     auto move_forward = input->GetAxis("move forward");
     auto move_backward = input->GetAxis("move backward");
     auto move_right = input->GetAxis("move right");
@@ -41,7 +40,7 @@ void ControlComponent::Tick() {
     auto look_x = input->GetAxisRaw("look x");
     auto look_y = input->GetAxisRaw("look y");
     Transform &transform = GetParentGameObject()->GetTransformRef();
-    float dt = MainClass::GetInstance()->GetTimeSystem()->GetDeltaTimeInSeconds();
+    float dt = GetSystem<TimeSystem>().GetDeltaTimeInSeconds();
     transform.SetRotation(
         transform.GetRotation()
         * glm::quat(

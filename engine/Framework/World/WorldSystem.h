@@ -10,6 +10,7 @@
 #include <unordered_set>
 
 namespace Engine {
+    class SystemManager;
     class Camera;
     class Scene;
     class LevelAsset;
@@ -29,7 +30,27 @@ namespace Engine {
      */
     class FRAMEWORK_API WorldSystem {
     public:
-        WorldSystem();
+        /**
+         * @brief Create a world whose scenes share the supplied manager.
+         *
+         * @param systems Manager that must outlive the world.
+         */
+        explicit WorldSystem(SystemManager &systems);
+
+        /**
+         * @brief Disallow copying scene ownership.
+         */
+        WorldSystem(const WorldSystem &) = delete;
+
+        /**
+         * @brief Disallow copy assignment to preserve ownership.
+         */
+        WorldSystem &operator=(const WorldSystem &) = delete;
+
+        /**
+         * @brief Release all scenes and the skybox while their dependencies are still available.
+         */
+        void Shutdown() noexcept;
         ~WorldSystem();
 
         /// @brief Update all renderer-related data before rendering.
@@ -108,6 +129,7 @@ namespace Engine {
         void SaveLevelToAsset(LevelAsset &level_asset);
 
     protected:
+        SystemManager &m_systems;
         ComponentHandle m_active_camera{};
         std::shared_ptr<Scene> m_main_scene{};
 

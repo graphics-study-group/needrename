@@ -3,6 +3,7 @@
 
 #include "Asset/AssetRef.h"
 #include "Core/Functional/OptionHandler.h"
+#include "Framework/SystemManager.h"
 #include "Framework/framework_export.h"
 #include "Rhi/Device/DeviceContext.h"
 
@@ -43,6 +44,34 @@ namespace Engine {
 
         MainClass();
         virtual ~MainClass();
+
+        /**
+         * @brief Stop the main loop and release systems before tearing down the device and SDL.
+         */
+        void Shutdown() noexcept;
+
+        /**
+         * @brief Look up a required system.
+         *
+         * @tparam T Registered system type.
+         * @return A borrowed reference valid until the system is retired.
+         * @throws std::logic_error If T is unavailable.
+         */
+        template <class T>
+        T &GetSystem() const {
+            return m_systems.Get<T>();
+        }
+
+        /**
+         * @brief Look up an optional system.
+         *
+         * @tparam T Registered system type.
+         * @return A borrowed pointer to the system, or nullptr if unavailable.
+         */
+        template <class T>
+        T *TryGetSystem() const noexcept {
+            return m_systems.TryGet<T>();
+        }
 
         void Initialize(
             const StartupOptions *opt,
@@ -189,17 +218,9 @@ namespace Engine {
         static DiagnosticSkip GetDiagnosticSkip() noexcept;
 
     protected:
+        SystemManager m_systems;
+        bool m_started{};
         std::unique_ptr<Rhi::DeviceContext> m_device_context{};
-        std::shared_ptr<RenderSystem> renderer{};
-        std::shared_ptr<SDLWindow> window{};
-        std::shared_ptr<TimeSystem> time{};
-        std::shared_ptr<PhysicsSystem> physics{};
-        std::shared_ptr<WorldSystem> world{};
-        std::shared_ptr<AssetDatabase> asset_database{};
-        std::shared_ptr<AssetManager> asset_manager{};
-        std::shared_ptr<GUISystem> gui{};
-        std::shared_ptr<Input> input{};
-        std::shared_ptr<ShaderCompiler> shader_compiler{};
 
         std::unique_ptr<RenderGraph> render_graph{};
         RGTextureHandle m_final_color_attachment_id{0};

@@ -52,6 +52,11 @@ namespace Engine {
     PhysicsSystem::PhysicsSystem() {
     }
 
+    void PhysicsSystem::Shutdown() noexcept {
+        m_solvers_per_scene.clear();
+        m_scene_map.clear();
+    }
+
     PhysicsSystem::~PhysicsSystem() {
     }
 

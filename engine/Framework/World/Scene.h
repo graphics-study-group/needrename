@@ -1,8 +1,10 @@
 #ifndef FRAMEWORK_WORLD_SCENE_INCLUDED
 #define FRAMEWORK_WORLD_SCENE_INCLUDED
 
+#include "Framework/SystemManager.h"
 #include "Framework/framework_export.h"
 #include "Handle.h"
+
 #include <memory>
 #include <random>
 #include <unordered_map>
@@ -35,10 +37,51 @@ namespace Engine {
     class FRAMEWORK_API Scene {
     protected:
         friend class WorldSystem;
-        Scene(uint32_t sceneID, bool enable_rendering, bool enable_physics);
+
+        /**
+         * @brief Create a scene using the world's system manager.
+         *
+         * @param systems Manager that must outlive the scene.
+         * @param sceneID Identifier assigned by the world.
+         * @param enable_rendering Whether to enable rendering for this scene.
+         * @param enable_physics Whether to enable physics for this scene.
+         */
+        Scene(SystemManager &systems, uint32_t sceneID, bool enable_rendering, bool enable_physics);
 
     public:
         virtual ~Scene();
+
+        /**
+         * @brief Access the system manager shared by the world.
+         *
+         * @return A borrowed reference to the manager.
+         */
+        SystemManager &GetSystems() const noexcept {
+            return m_systems;
+        }
+
+        /**
+         * @brief Look up a required system.
+         *
+         * @tparam T Registered system type.
+         * @return A borrowed reference valid until the system is retired.
+         * @throws std::logic_error If T is unavailable.
+         */
+        template <class T>
+        T &GetSystem() const {
+            return GetSystems().Get<T>();
+        }
+
+        /**
+         * @brief Look up an optional system.
+         *
+         * @tparam T Registered system type.
+         * @return A borrowed pointer to the system, or nullptr if unavailable.
+         */
+        template <class T>
+        T *TryGetSystem() const noexcept {
+            return GetSystems().TryGet<T>();
+        }
 
         /**
          * @brief Get the ID of the scene.
@@ -213,6 +256,7 @@ namespace Engine {
         void FlushPhysics(RenderSystem &render_system);
 
     protected:
+        SystemManager &m_systems;
         uint32_t m_sceneID;
 
         std::vector<std::unique_ptr<GameObject>> m_go_add_queue{};

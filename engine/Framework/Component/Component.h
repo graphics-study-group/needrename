@@ -5,8 +5,8 @@
 #include <AnnoRefl/macros.h>
 #include <AnnoRefl/serialization_smart_pointer.h>
 #include <Framework/Object/GameObject.h>
+#include <Framework/SystemManager.h>
 #include <Framework/World/Handle.h>
-#include <memory>
 
 namespace Engine {
     class Scene;
@@ -70,6 +70,39 @@ namespace Engine {
          * @return The scene the Component is attached to.
          */
         Scene *GetScene() const noexcept;
+
+        /**
+         * @brief Access the system manager shared by the world.
+         *
+         * @pre The component is attached to a scene.
+         * @return A borrowed reference to the manager.
+         */
+        SystemManager &GetSystems() const noexcept;
+
+        /**
+         * @brief Look up a required system.
+         *
+         * @pre The component is attached to a scene.
+         * @tparam T Registered system type.
+         * @return A borrowed reference valid until the system is retired.
+         * @throws std::logic_error If T is unavailable.
+         */
+        template <class T>
+        T &GetSystem() const {
+            return GetSystems().Get<T>();
+        }
+
+        /**
+         * @brief Look up an optional system.
+         *
+         * @pre The component is attached to a scene.
+         * @tparam T Registered system type.
+         * @return A borrowed pointer to the system, or nullptr if unavailable.
+         */
+        template <class T>
+        T *TryGetSystem() const noexcept {
+            return GetSystems().TryGet<T>();
+        }
 
         /**
          * @brief Check if Component handles are equal.

@@ -26,6 +26,10 @@ namespace Engine {
         return m_scene->GetGameObject(m_parentGameObject);
     }
 
+    SystemManager &Component::GetSystems() const noexcept {
+        return m_scene->GetSystems();
+    }
+
     Scene *Component::GetScene() const noexcept {
         return m_scene;
     }

@@ -1,4 +1,6 @@
 #include <Core/FileSystem/DataRoot.h>
+#include <Core/Functional/Time.h>
+#include <Framework/SystemManager.h>
 
 #include <array>
 #include <cstddef>
@@ -59,6 +61,10 @@ namespace {
 } // namespace
 
 int main() {
+    Engine::SystemManager systems;
+    auto &time = systems.Create<Engine::TimeSystem>();
+    if (&systems.Get<Engine::TimeSystem>() != &time) return 1;
+
     try {
         const Engine::DataRootResolution &resolution = Engine::ResolveDataRoot();
         std::cout << "data root          : " << resolution.root.string() << '\n';

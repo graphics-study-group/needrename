@@ -23,13 +23,18 @@
 #include <vector>
 
 namespace Engine {
-    WorldSystem::WorldSystem() {
+    WorldSystem::WorldSystem(SystemManager &systems) : m_systems(systems) {
         uint32_t sceneID = m_scene_id_gen++;
-        m_scene_map[sceneID] = std::shared_ptr<Scene>(new Scene(sceneID, true, true));
+        m_scene_map[sceneID] = std::shared_ptr<Scene>(new Scene(m_systems, sceneID, true, true));
         m_main_scene = m_scene_map[sceneID];
     }
 
-    WorldSystem::~WorldSystem() {
+    WorldSystem::~WorldSystem() = default;
+    void WorldSystem::Shutdown() noexcept {
+        for (auto &[id, scene] : m_scene_map) scene->Clear();
+        m_main_scene.reset();
+        m_scene_map.clear();
+        m_skybox_material.Release();
     }
 
     LightComponent *WorldSystem::GetShadowCastingLight() const noexcept {
@@ -209,7 +214,7 @@ namespace Engine {
     }
     Scene &WorldSystem::CreateScene() {
         uint32_t sceneID = m_scene_id_gen++;
-        m_scene_map[sceneID] = std::shared_ptr<Scene>(new Scene(sceneID, false, false));
+        m_scene_map[sceneID] = std::shared_ptr<Scene>(new Scene(m_systems, sceneID, false, false));
         return *m_scene_map[sceneID];
     }
     void WorldSystem::ClearUnusedScenes() {
