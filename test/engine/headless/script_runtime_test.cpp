@@ -1,4 +1,5 @@
 #include <Asset/AssetRuntime.h>
+#include <Core/Functional/Time.h>
 #include <Framework/Input/Input.h>
 #include <Render/RenderRuntime.h>
 #include <Render/RenderSystem.h>
@@ -80,6 +81,17 @@ function Probe:OnStop()
 end
 
 return Probe
+)LUAU";
+
+    const char *MOTION_SOURCE = R"LUAU(
+local Motion = {}
+
+function Motion:OnUpdate()
+    local transform = self.gameObject:GetTransformRef()
+    transform:SetPosition(transform:GetPosition() + vector.create(0, 0, Engine.GetDeltaTime()))
+end
+
+return Motion
 )LUAU";
 
     const char *FAILER_SOURCE = R"LUAU(
@@ -282,6 +294,21 @@ int main() {
     scene.RemoveComponent(stopping_handle);
     scene.FlushCmdQueue();
     Check(stopping_object.m_name == "stopped", "destruction runs the stop callback with a live VM");
+
+    GameObject &moving = scene.CreateGameObject();
+    moving.GetTransformRef().SetPosition({1.0f, 2.0f, 0.0f});
+    auto *motion_asset = MakeScript(asset_manager, "motion", "Motion", MOTION_SOURCE);
+    auto *motion = AddScriptComponent(scene, moving, *motion_asset);
+    scene.FlushCmdQueue();
+    auto &time = main_class->GetSystem<TimeSystem>();
+    time.NextFrame();
+    scene.AddTickEvent();
+    scene.ProcessEvents();
+    Check(motion->IsRunning(), "the transform and frame time bindings are callable");
+    Check(
+        moving.GetTransform().GetPosition() == glm::vec3(1.0f, 2.0f, time.GetDeltaTimeInSeconds()),
+        "SetPosition writes the current frame delta in seconds through the live transform"
+    );
 
     // Leave active instances for world shutdown.
     auto lifetime = main_class->GetSystem<ScriptRuntime>().Lifetime();

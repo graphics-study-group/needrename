@@ -12,6 +12,7 @@
 #include <Asset/AssetDatabase/AssetPath.h>
 #include <Asset/AssetManager/AssetManager.h>
 #include <Asset/AssetRuntime.h>
+#include <Core/Functional/Time.h>
 #include <Framework/Component/Component.h>
 #include <Framework/Object/GameObject.h>
 #include <Framework/SystemManager.h>
@@ -251,6 +252,19 @@ namespace Engine {
             "Engine.Log"
         );
         lua_setfield(state, facade_index, "Log");
+
+        lua_pushcfunction(
+            state,
+            [](lua_State *L) -> int {
+                auto *runtime = ScriptRuntime::FromState(L);
+                auto *time = runtime ? runtime->m_systems.TryGet<TimeSystem>() : nullptr;
+                if (!time) luaL_errorL(L, "Engine.GetDeltaTime requires a TimeSystem");
+                lua_pushnumber(L, time->GetDeltaTimeInSeconds());
+                return 1;
+            },
+            "Engine.GetDeltaTime"
+        );
+        lua_setfield(state, facade_index, "GetDeltaTime");
 
         lua_pushcfunction(
             state,
