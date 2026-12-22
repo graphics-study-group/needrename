@@ -17,6 +17,7 @@ namespace Engine {
     class RenderGraph;
     class CommandBuffer;
 
+    /** @brief Workload type used to plan pass dependencies. */
     enum class RenderGraphPassAffinity {
         None,
         Graphics,
@@ -24,86 +25,60 @@ namespace Engine {
         Transfer
     };
 
-    /**
-     * @brief A pass in RenderGraph.
-     *
-     * @see `Engine::RenderGraphPassBuilder`
-     * The builder should be used instead of manually constructing this struct.
-     */
+    /** @brief Resource accesses, attachments and recording callback for one pass. */
     struct RENDER_API RenderGraphPass {
-        // Metadata
         std::string name{};
-        /// If a render graph has side effects, it will never be culled from
-        /// the final render graph. Its dependencies will always be respected.
+        /** @brief Marks a pass whose effects require execution. */
         bool has_side_effects{true};
         RenderGraphPassAffinity affinity{}, actual_type{};
 
-        // Actual pass function
         std::function<void(Rhi::CommandEncoder &, const RenderGraph &)> pass_function{};
 
-        // Access registry
         std::unordered_map<RGTextureHandle, Rhi::MemoryAccessTypeImageBits> image_access{};
         std::unordered_map<RGBufferHandle, Rhi::MemoryAccessTypeBuffer> buffer_access{};
 
-        // Attachments
         std::vector<RGAttachmentDesc2> color_attachments;
         RGAttachmentDesc2 depth_attachment;
     };
 
-    /**
-     * @brief Helper for building a pass of the render graph.
-     */
+    /** @brief Declares one render graph pass. */
     class RENDER_API RenderGraphPassBuilder {
         RenderSystem &system;
         RenderGraphPass pass{};
 
     public:
+        /**
+         * @brief Create a pass builder.
+         *
+         * @param system Renderer for the pass.
+         */
         RenderGraphPassBuilder(RenderSystem &system) : system(system) {};
 
+        /**
+         * @brief Label the pass.
+         *
+         * @param name Diagnostic label.
+         * @return This pass builder.
+         */
         RenderGraphPassBuilder &SetName(std::string name) noexcept {
             pass.name = name;
             return *this;
         }
 
         /**
-         * @brief Set up the pass function.
+         * @brief Set the recording callback using the selected affinity.
          *
-         * The pass receives a unified CommandBuffer that supports graphics,
-         * compute, and transfer operations.
-         *
-         * The actual_type of the pass is set based on `affinity`:
-         *   - Graphics → actual_type = Graphics
-         *   - Compute  → actual_type = Compute
-         *   - Transfer → actual_type = Transfer
-         *
-         * You must call `SetAffinity()` before this method,
-         * or the default (Graphics) will be used.
+         * @param f Callback for the current command buffer and graph.
+         * @return This pass builder.
          */
         RenderGraphPassBuilder &SetPassFunction(std::function<void(CommandBuffer &, const RenderGraph &)> f) noexcept;
 
         /**
-         * @brief Set affinity of the pass.
+         * @brief Select the workload before setting the recording callback.
          *
-         * Affinity determines which Vulkan queue family the workload is
-         * intended for (graphics, compute, or transfer), enabling async
-         * compute overlap when implemented.
-         *
-         * @note CURRENT LIMITATION: The RenderGraphBuilder correctly detects
-         * cross-queue dependencies, splits passes at affinity boundaries, and
-         * computes signal_stage / wait_stage, but RenderGraph::Execute still
-         * serializes everything onto a single graphics command buffer.
-         * Setting a non-Graphics affinity is safe but has no runtime effect
-         * on queue selection yet.
-         *
-         * Typically you want all workloads to be distributed synchronously onto
-         * the Graphics core if you don't know what you are doing, which is the
-         * default behavior.
-         * Asynchronous Compute, if implemented badly, could harm overall
-         * performance instead.
-         *
-         * @see Here are some references on Asynchronous Compute:
-         * https://developer.nvidia.com/blog/advanced-api-performance-async-compute-and-overlap/
-         * https://gpuopen.com/learn/concurrent-execution-asynchronous-queues/
+         * Affinity guides dependency planning. The main frame records passes serially.
+         * @param affinity Graphics, compute or transfer workload. Graphics is the default.
+         * @return This pass builder.
          */
         RenderGraphPassBuilder &SetAffinity(RenderGraphPassAffinity affinity) noexcept {
             pass.affinity = affinity;
@@ -111,7 +86,11 @@ namespace Engine {
         }
 
         /**
-         * @brief Mark an image for access.
+         * @brief Declare image access for this pass.
+         *
+         * @param handle Graph texture.
+         * @param access Access required by this pass.
+         * @return This pass builder.
          */
         RenderGraphPassBuilder &UseImage(RGTextureHandle handle, Rhi::MemoryAccessTypeImageBits access) noexcept {
             pass.image_access[handle] = access;
@@ -119,16 +98,12 @@ namespace Engine {
         }
 
         /**
-         * @brief Mark a buffer for access.
+         * @brief Declare buffer access for this pass.
          *
-         * Each declared handle receives its own buffer memory barrier, derived
-         * from that handle's previous and current declared accesses. A handle
-         * that refers to a transient buffer and one that refers to an imported
-         * buffer follow the same precise path.
-         *
-         * Handle zero remains the global-access escape hatch, and is what
-         * `SetGlobalAccess` declares: it names no buffer, so it is emitted as a
-         * whole-scope memory barrier in addition to the per-handle ones.
+         * The graph synchronizes each buffer independently.
+         * @param handle Transient or imported buffer, or zero for global access.
+         * @param access Access required by this pass.
+         * @return This pass builder.
          */
         RenderGraphPassBuilder &UseBuffer(RGBufferHandle handle, Rhi::MemoryAccessTypeBuffer access) noexcept {
             pass.buffer_access[handle] = access;
@@ -136,12 +111,10 @@ namespace Engine {
         }
 
         /**
-         * @brief Set up a global access flag.
+         * @brief Declare a memory dependency across all buffers.
          *
-         * Used to synchronize global scope accesses. This is typically carried
-         * out by a semaphore or a memory barrier.
-         *
-         * Implementationwise, it is marked by a special resource handle zero.
+         * @param access Access required by this pass.
+         * @return This pass builder.
          */
         RenderGraphPassBuilder &SetGlobalAccess(Rhi::MemoryAccessTypeBuffer access) noexcept {
             pass.buffer_access[static_cast<RGBufferHandle>(0)] = access;
@@ -149,12 +122,10 @@ namespace Engine {
         }
 
         /**
-         * @brief Append a new color attachment.
+         * @brief Declare a colour attachment and its read/write access.
          *
-         * Swizzle of the subresource view will be set to identity.
-         * sRGB colorspace conversion is respected.
-         *
-         * This attachment will be automatically marked for read and write.
+         * @param attachment Target, view and load/store settings.
+         * @return This pass builder.
          */
         RenderGraphPassBuilder &AppendColorAttachment(RGAttachmentDesc2 attachment) noexcept {
             attachment.range.swizzle_and_srgb.r = Rhi::TextureSubresourceRange::SwizzleAndSrgb::ColorSwizzle::Identity;
@@ -167,12 +138,10 @@ namespace Engine {
         }
 
         /**
-         * @brief Set depth stencil attachment.
+         * @brief Declare a depth/stencil attachment and its read/write access.
          *
-         * Swizzle of the subresource view will be set to identity.
-         * sRGB colorspace conversion is respected.
-         *
-         * This attachment will be automatically marked for read and write.
+         * @param attachment Target, view and load/store settings.
+         * @return This pass builder.
          */
         RenderGraphPassBuilder &SetDepthStencilAttachment(RGAttachmentDesc2 attachment) noexcept {
             attachment.range.swizzle_and_srgb.r = Rhi::TextureSubresourceRange::SwizzleAndSrgb::ColorSwizzle::Identity;
@@ -185,17 +154,14 @@ namespace Engine {
         }
 
         /**
-         * @brief Wrap the rasterizer pass function between render pass
-         * beginning and ending commands.
+         * @brief Wrap the configured graphics callback in a render pass.
          *
-         * You should only call this method after all attachments and the pass
-         * function are specified.
-         *
-         * Rendering area is determined by the size of the smallest color
-         * attachment.
+         * Set attachments and the callback first. Colour attachments bound the render area.
+         * @return This pass builder.
          */
         RenderGraphPassBuilder &WrapRenderPass() noexcept;
 
+        /** @brief Get a copy of the configured pass. */
         [[nodiscard]]
         RenderGraphPass Get() noexcept {
             return pass;

@@ -1,16 +1,4 @@
 #include <Framework/World/WorldSystem.h>
-// The engine's default frame pipeline is a shipped script asset, and this is the test
-// that keeps it honest: the builtin asset registers, loads, compiles, builds the
-// graph the frame is presented from, and answers the host options (clear colour,
-// diagnostic skips, GUI overlay) it is given.
-//
-// The expected pass structure is recorded here as data. It was captured from the C++
-// builder this asset replaced (`ComplexRenderGraphBuilder`, deleted in the same
-// change) while both existed, so the script's graph is still held to the structure
-// the engine actually shipped, not to whatever the script happens to produce now.
-//
-// The comparison is structural on purpose: pass names and access roles are the honest
-// equivalence, while pixel identity would only add float-ordering fragility.
 
 #include "Asset/AssetDatabase/AssetDatabase.h"
 #include <SDL3/SDL.h>
@@ -53,7 +41,6 @@ namespace {
     }
 
     std::string AccessName(Rhi::MemoryAccessTypeImageBits bits) {
-        // The name the script declares; the comparison is by role, not by bits.
         switch (bits) {
         case Rhi::MemoryAccessTypeImageBits::ShaderSampledRead:
             return "shader_sampled";
@@ -78,7 +65,6 @@ namespace {
         }
     }
 
-    /// @brief The structure a pass is compared by: its name and its access roles.
     std::string DescribePass(const RenderGraphPassSummary &pass) {
         std::vector<std::string> images{};
         for (const auto &[handle, access] : pass.image_accesses) {
@@ -103,13 +89,7 @@ namespace {
         return description;
     }
 
-    /**
-     * @brief The default pipeline's structure, captured from the C++ builder it replaced.
-     *
-     * Three rendering passes plus the graph's synthetic source pass, in the order the
-     * compiler produces them: the frame's external inputs, the shadow cascades, the lit
-     * pass, and bloom last.
-     */
+    // Expected pass names and access roles in declaration order.
     const std::vector<std::string> &ExpectedPasses() {
         static const std::vector<std::string> expected{
             "Virtual Source [buffer:1 ]",
@@ -138,7 +118,6 @@ namespace {
         }
     }
 
-    /// @brief The builtin default pipeline as the asset database knows it.
     constexpr const char *DEFAULT_PIPELINE_SUBPATH = "pipeline/default_pipeline.asset";
 } // namespace
 
@@ -158,7 +137,6 @@ int main() {
     auto *database = dynamic_cast<FileSystemDatabase *>(&main_class->GetSystem<AssetDatabase>());
     Check(database != nullptr, "the asset database is a file-system database");
 
-    // --- the default pipeline is a registered builtin asset ---
     const AssetPath pipeline_path{AssetPath::k_scheme_builtin, DEFAULT_PIPELINE_SUBPATH};
     Check(
         database->GetGUID(pipeline_path).has_value(),
@@ -181,10 +159,7 @@ int main() {
 
     const AttachmentUtils::ColorClearValue background{0.05f, 0.06f, 0.08f, 1.0f};
 
-    /**
-     * Level selection: a level that names no pipeline leaves the frame to the host; a
-     * level that names one installs it on load.
-     */
+    // Level selection takes precedence over the host default.
     {
         main_class->SetRenderGraph(nullptr, RGTextureHandle{});
         Check(!main_class->HasRenderGraph(), "no graph is installed before the level loads");
@@ -199,10 +174,6 @@ int main() {
         main_class->SetRenderGraph(nullptr, RGTextureHandle{});
     }
 
-    /**
-     * The host path: install the default pipeline the way an app does, and compare the
-     * installed graph against the structure the engine shipped.
-     */
     {
         main_class->SetPipelineBackgroundColor(background.r, background.g, background.b);
         Check(main_class->InstallDefaultPipeline(), "the default pipeline installs through MainClass");
@@ -217,7 +188,6 @@ int main() {
         if (graph != nullptr) {
             CheckPassStructure(*graph, ExpectedPasses(), "installed default pipeline");
 
-            // --- run it headlessly: the graph is what the frame presents ---
             for (int frame = 0; frame < 3; frame++) {
                 if (system->StartFrame() == std::numeric_limits<uint32_t>::max()) {
                     continue;
@@ -236,10 +206,7 @@ int main() {
         main_class->SetRenderGraph(nullptr, RGTextureHandle{});
     }
 
-    /**
-     * The host options a pipeline script reads: a diagnostic skip that leaves the
-     * compute passes out, and a GUI overlay the script only composes when told to.
-     */
+    // Host options control compute passes and the GUI overlay.
     if (pipeline_asset != nullptr) {
         PipelineScriptOptions no_compute{};
         no_compute.background_r = background.r;

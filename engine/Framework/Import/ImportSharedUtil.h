@@ -18,13 +18,10 @@ namespace Engine {
 
     namespace detail::import_shared {
         /**
-         * @brief Normalize a candidate asset name to a filesystem-safe identifier.
+         * @brief Normalize an imported name for asset storage.
          *
-         * Illegal filename characters and control characters are replaced with '_'.
-         * Empty input is converted to "unnamed".
-         *
-         * @param name Raw input name from importer side.
-         * @return Sanitized name that is safe for asset persistence.
+         * @param name Source name.
+         * @return A filesystem-safe name, defaulting to "unnamed".
          */
         FRAMEWORK_API std::string SanitizeAssetName(std::string name);
 

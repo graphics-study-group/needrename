@@ -20,10 +20,8 @@
 
 namespace Engine::Rhi {
     namespace {
-        /// @brief A stable display name for a kernel created without a debug name.
         constexpr std::string_view UNNAMED_KERNEL = "<unnamed>";
 
-        /// @brief Hashes a module identity without materializing a `std::string`.
         struct StringHash {
             using is_transparent = void;
 
@@ -36,23 +34,17 @@ namespace Engine::Rhi {
     struct ComputePassInfo {
         vk::UniquePipeline pipeline{};
         vk::UniquePipelineLayout pipeline_layout{};
-        /// @note The descriptor set layout is owned by the immutable
-        /// resource cache, never by the pass; the reference carries the
-        /// identity its descriptor sets are keyed on.
+        // The device cache owns the descriptor set layout.
         Rhi::DescriptorSetLayoutRef desc_layout{};
         vk::UniqueShaderModule shader;
     };
 
-    /// @brief One declared interface, resolved once at kernel creation.
     struct ComputeKernel::impl {
         struct Interface {
             std::string name{};
             uint32_t binding{0};
-            /// @brief Descriptor type the interface is declared with.
             Rhi::DescriptorType type{Rhi::DescriptorType::UniformBuffer};
-            /// @brief Layout an image interface is bound in.
             Rhi::ResourceState image_layout{Rhi::ResourceState::ShaderReadOnly};
-            /// @brief Whether the interface is an image rather than a buffer.
             bool is_image{false};
         };
 
@@ -61,9 +53,7 @@ namespace Engine::Rhi {
         ComputePassInfo pass_info{};
         uint32_t push_constant_size{0};
 
-        /// @brief Declared interfaces of set 0, ascending by binding number.
         std::vector<Interface> interfaces{};
-        /// @brief Name index into `interfaces`.
         std::unordered_map<std::string_view, uint32_t> interface_by_name{};
 
         std::string DisplayName() const {
@@ -77,11 +67,6 @@ namespace Engine::Rhi {
             const auto &device_interface = context.GetDeviceInterface();
             vk::Device device = ToVulkanDevice(device_interface.GetDevice());
 
-            // Reflect the module and resolve the set layout once, through the
-            // arena, so the layout the pipeline layout is built over is the
-            // layout a set is allocated against. Uniform buffers are bound
-            // statically: the kernel rotates nothing and binds no dynamic
-            // offsets.
             auto layout = Rhi::SPLayout::Reflect(spirv_code, false);
             auto desc_bindings = layout.GenerateLayoutBindings(0, false, false);
             pass_info.desc_layout = context.GetDescriptorArena().ResolveLayout(
@@ -121,11 +106,7 @@ namespace Engine::Rhi {
             pass_info.pipeline = std::move(ret.value);
             DEBUG_SET_NAME_TEMPLATE(device, pass_info.pipeline.get(), std::format("Compute Kernel {}", DisplayName()));
 
-            // Resolve the declared interfaces of set 0 into a dense table.
-            // `SPLayout::interfaces` is sorted by set and binding, so filtering
-            // set 0 keeps the table ascending by binding number. The reserve is
-            // an upper bound: it is what lets the index below hold views into
-            // the table's own strings instead of a second copy of every name.
+            // Keep interface names stable for the string views in the lookup table.
             interfaces.clear();
             interface_by_name.clear();
             interfaces.reserve(layout.interfaces.size());
@@ -147,7 +128,6 @@ namespace Engine::Rhi {
                 );
             }
 
-            // Index the table by the names it holds, once it has stopped growing.
             interface_by_name.reserve(interfaces.size());
             for (uint32_t index = 0; index < interfaces.size(); index++) {
                 interface_by_name.emplace(interfaces[index].name, index);
@@ -204,8 +184,6 @@ namespace Engine::Rhi {
     }
 
     void ComputeKernel::CreateFromModule(ShaderModuleHandle, const ShaderInterfaceDescription &, std::string_view) {
-        // This backend reflects the module itself; a caller that already has one has
-        // skipped the step it needs.
         throw std::logic_error(
             "ComputeKernel::CreateFromModule is not available on the Vulkan backend; it "
             "reflects from SPIR-V words, so use Create."
@@ -233,10 +211,7 @@ namespace Engine::Rhi {
         const void *push,
         size_t push_size
     ) const {
-        // Match every supplied name against the resolved table once, then order
-        // the matched interfaces by binding number: the arena's content key is
-        // order-sensitive, so the caller's dictionary order must not leak into
-        // the entries it is handed.
+        // Descriptor cache keys use binding order.
         struct Matched {
             uint32_t binding;
             uint32_t index;
@@ -270,9 +245,6 @@ namespace Engine::Rhi {
             }
         }
 
-        // Every declared interface must be supplied. The count check is enough
-        // on the success path once duplicates are excluded, so the table is
-        // only walked to name a missing interface on the failure path.
         if (matched.size() != pimpl->interfaces.size()) {
             for (const auto &interface : pimpl->interfaces) {
                 auto itr = std::lower_bound(
@@ -332,13 +304,10 @@ namespace Engine::Rhi {
             content.push_back(binding);
         }
 
-        // Re-acquire on every dispatch: the arena's record of the acquiring
-        // epoch stays accurate, and the kernel holds no set between dispatches.
+        // Each dispatch marks its descriptor set in use for the current epoch.
         auto set =
             pimpl->device_context->GetDescriptorArena().Acquire(pimpl->pass_info.desc_layout, 0, false, false, content);
 
-        // The kernel records no barrier: synchronization between dispatches is
-        // the caller's responsibility.
         encoder.BindComputePipeline(
             FromVulkan(pimpl->pass_info.pipeline.get()), FromVulkan(pimpl->pass_info.pipeline_layout.get())
         );
@@ -351,7 +320,6 @@ namespace Engine::Rhi {
 
     struct ComputeKernelCache::impl {
         DeviceContext *device_context{nullptr};
-        /// @brief Keyed by module identity; every kernel in it is owned here.
         std::unordered_map<std::string, std::unique_ptr<ComputeKernel>, StringHash, std::equal_to<>> kernels{};
     };
 
@@ -382,8 +350,6 @@ namespace Engine::Rhi {
             return *existing;
         }
 
-        // The identity is trusted, so the words are touched only here, where
-        // they are needed to build the module's one kernel.
         auto kernel = std::unique_ptr<ComputeKernel>(new ComputeKernel(*pimpl->device_context));
         kernel->pimpl->Create(*pimpl->device_context, spirv_code, debug_name.empty() ? module_id : debug_name);
 

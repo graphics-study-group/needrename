@@ -1,20 +1,4 @@
-// luau-analyze: the engine's Luau analyzer.
-//
-// It type-checks Luau sources and, unlike upstream's CLI, it can load the engine's
-// declarations first. The engine's declarations are definition files
-// (`declare extern type ...`), and definition syntax is only enabled when a source
-// is loaded *as* a definition: upstream's `luau-analyze` has no way to do that, so
-// it cannot check a script against them. This tool is the engine's own: every
-// `.d.luau` argument is registered as a definition before the remaining scripts are
-// checked, the same order a language server uses.
-//
-// Declaration files are processed in the order they are given, and a definition's
-// `extends` clause needs its base class declared first, so callers pass them in
-// dependency order (engine modules first, then the project's own).
-//
-// Usage: luau-analyze [--mode=strict|nonstrict] <file.d.luau | file.luau> ...
-//
-// Exit code: 0 when nothing was reported, 1 when any file failed to parse or check.
+// Load .d.luau definitions in dependency order before checking script files.
 
 #include "Luau/AnalyzeRequirer.h"
 #include "Luau/BuiltinDefinitions.h"
@@ -44,7 +28,6 @@ namespace {
             if (!source) {
                 return std::nullopt;
             }
-            // Declarations are loaded as definitions, never as checked modules.
             return Luau::SourceCode{*source, Luau::SourceCode::Module};
         }
 
@@ -77,10 +60,6 @@ namespace {
         }
     };
 
-    // The engine's declaration and script files carry their own `--!strict` /
-    // `--!nonstrict` pragmas, so one default mode for the whole run is enough.
-    // `.luaurc` alias files are not read: engine scripts resolve requires through
-    // the runtime, not through editor configuration.
     struct EngineConfigResolver final : Luau::ConfigResolver {
         explicit EngineConfigResolver(Luau::Mode mode) {
             config.mode = mode;
@@ -127,7 +106,6 @@ namespace {
         return result->errors.empty() && result->lintResult.errors.empty();
     }
 
-    // Register one declaration file, reporting why it was rejected when it is.
     bool LoadDefinition(Luau::Frontend &frontend, const std::string &path) {
         std::optional<std::string> source = readFile(path);
         if (!source) {

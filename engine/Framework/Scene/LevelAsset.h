@@ -15,12 +15,9 @@ namespace Engine {
     class Camera;
 
     /**
-     * @brief LevelAsset contains some extra config for the scene.
+     * @brief Scene asset with a default camera, skybox and optional frame pipeline.
      *
-     * Note: Can not store any extra smart pointer in SceneAsset which pointed to some data in scene.
-     * Because SceneAsset will be deserialized twice (one at loading asset, one at load GOs to scene)
-     * It will break the process of deserializing smart pointer
-     * Note 2: ObjectHandle and ComponentHandle can not be serialized out of m_archive in SceneAsset.
+     * Store scene-local references in the scene archive for handle remapping.
      */
     class FRAMEWORK_API REFL_SER_CLASS(REFL_WHITELIST) LevelAsset : public SceneAsset {
         REFL_SER_BODY_OVERRIDE(LevelAsset)
@@ -28,21 +25,25 @@ namespace Engine {
         REFL_ENABLE LevelAsset() = default;
         ~LevelAsset() = default;
 
+        /**
+         * @brief Save level settings and scene data.
+         *
+         * @param archive Destination archive.
+         */
         virtual void save_asset_to_archive(AnnoRefl::Archive &archive) const override;
+        /**
+         * @brief Restore level settings and scene data.
+         *
+         * @param archive Source archive.
+         */
         virtual void load_asset_from_archive(AnnoRefl::Archive &archive) override;
 
+        /** @brief Load the scene and apply the level settings to the world. */
         void LoadToWorld();
 
         REFL_ENABLE ComponentHandle m_default_camera{};
         REFL_SER_ENABLE AssetRef m_skybox_material{};
-        /**
-         * @brief An optional pipeline script that owns this level's frame graph.
-         *
-         * Absent, the host keeps building the engine's default graph. Present, the
-         * script's graph is installed when the level loads; a build that fails keeps
-         * whatever graph was installed and is reported, and the host's default
-         * builder covers the level exactly as it did before.
-         */
+        /** @brief Optional pipeline to install on level load. The host chooses the default. */
         REFL_SER_ENABLE AssetRef m_pipeline_script{};
     };
 } // namespace Engine

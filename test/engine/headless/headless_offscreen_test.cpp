@@ -122,9 +122,6 @@ int main() {
     );
     auto rg = rgb.BuildRenderGraph();
 
-    // The present texture's last access is derived by the graph compiler, not restated
-    // by the caller. The graph's last pass reads the color target through a transfer
-    // read, so the derived value is the one frame completion must be given.
     const Rhi::MemoryAccessTypeImageBits derived_last_access = rg->GetTextureLastAccess(c);
     if (derived_last_access != Rhi::MemoryAccessTypeImageBits::TransferRead) {
         std::cerr << "Headless offscreen test FAILED: the compiled graph's last access for the present texture "

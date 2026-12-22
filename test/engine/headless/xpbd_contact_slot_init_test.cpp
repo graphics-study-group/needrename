@@ -1,22 +1,4 @@
-// xpbd_contact_slot_init_test.cpp — Each contact accumulate invocation must zero
-// the two entry slots it owns before any contact-specific guard can return.
-//
-// The per-iteration contact scratch is no longer cleared by a standalone dispatch:
-// every invocation that owns a live contact initializes its own slots, and the
-// guards that skip a contact run *after* that. The consequence the solver relies on
-// is that a skipped contact leaves zeros behind instead of whatever the previous
-// iteration left there, and that a contributing contact overwrites the zeros with
-// its scatter.
-//
-// Neither property is observable through the solver's public surface, so this test
-// dispatches the two accumulate shaders itself. It fills the scratch with a
-// recognisable non-zero pattern, dispatches one invocation over a single contact,
-// and reads the scratch back. A slot the shader left alone keeps the pattern; an
-// initialized slot is exactly zero.
-//
-// The cases are the early-return paths the accumulate shaders have: an invalid
-// shape or body index, a dead body, a kinematic pair, zero inverse mass, an invalid
-// normal, a separated contact and a zero impulse.
+// Each contact initializes both scratch slots before applying its contribution.
 
 #include "Framework/MainClass.h"
 #include "Render/FullRenderSystem.h"
@@ -65,8 +47,7 @@ namespace {
     constexpr uint32_t kShapes = 2u;
     constexpr uint32_t kContacts = 1u;
 
-    // Every channel of every slot starts at a distinct non-zero value, so "the shader
-    // wrote zero here" and "the shader never touched this" are different readings.
+    // Distinct sentinels distinguish initialized slots from untouched ones.
     float ScratchValue(uint32_t channel, uint32_t slot) {
         return 7.0f + static_cast<float>(channel) + 0.125f * static_cast<float>(slot);
     }
@@ -152,12 +133,7 @@ namespace {
         std::unique_ptr<Rhi::DeviceBuffer> readback{};
     };
 
-    /// A host-writeable buffer a dispatch binds as storage.
-    ///
-    /// Created through the seam's tracked path, so a write through the mapped window is
-    /// published by the submission that reads it. That is the only host-write contract
-    /// both backends share: a buffer needs a shader-visible storage binding, a copy
-    /// source and destination, and host access.
+    // Submission publishes writes to the mapped storage buffer.
     std::unique_ptr<Rhi::DeviceBuffer> MakeBuffer(
         const Rhi::AllocatorState &allocator, size_t bytes, const char *name
     ) {
@@ -268,10 +244,6 @@ namespace {
         uint32_t entry_capacity;
     };
 
-    /// Dispatch one accumulate stage and read the scratch back.
-    ///
-    /// @return False when the dispatch or the readback itself failed, in which case the
-    /// scratch the caller inspects is meaningless.
     bool RunStage(
         Rhi::DeviceContext &device, Buffers &b, const Rhi::ComputeKernel &kernel, Stage stage, std::vector<float> &out
     ) {

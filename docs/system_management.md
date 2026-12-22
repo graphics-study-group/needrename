@@ -1,19 +1,35 @@
 # Framework system access
 
-MainClass owns a SystemManager for one engine run. It creates dependencies first and stops systems in reverse registration order. Only the host thread may mutate the registry. Registration does not schedule frame updates.
+`MainClass` owns a `SystemManager` for one engine run. The host thread registers
+systems in dependency order and drives frame updates. Worlds, scenes and attached
+components share the registry. Lower-level modules receive their dependencies
+through their own APIs.
 
-## Choosing an accessor
+## Access
 
-- Components call `GetSystem<T>()` for required services and `TryGetSystem<T>()` for optional services such as input. Both follow the component's current Scene. An import scene shares the manager but keeps rendering and physics disabled.
-- Hosts use the same accessors on MainClass. Include the complete public definition of T. For example, request AssetDatabase even when its implementation is FileSystemDatabase.
-- Lower modules receive individual dependencies through their own APIs. Keep Framework types and registry queries out of those modules.
+Look up systems by their registered public type. Include its full definition.
+Hosts, scenes and attached components expose the same accessors.
+
+| Accessor | Result |
+| --- | --- |
+| `GetSystem<T>()` | Borrowed reference. A missing service raises `std::logic_error`. |
+| `TryGetSystem<T>()` | Borrowed pointer or `nullptr` for an optional service. |
+
+For example, `host->GetSystem<WorldSystem>().GetMainSceneRef()` accesses the main
+scene. A component can use `TryGetSystem<Input>()` for optional input.
 
 ## Lifetime
 
-A manager accepts each public type once. Missing required services and duplicate registrations throw `std::logic_error`. A failed constructor publishes nothing. MainClass rolls back startup on an exception. A standalone manager also unwinds on scope exit.
+Register each public type once, after its dependencies. For example,
+`Create<AssetDatabase, FileSystemDatabase>()` exposes the concrete database as
+`AssetDatabase`. The manager owns the implementation. Borrows expire when the
+system shuts down.
 
-SystemManager exclusively owns every registered object. Replace dedicated getters such as `host->GetWorldSystem()->GetMainSceneRef()` with `host->GetSystem<WorldSystem>().GetMainSceneRef()`. Use `host->TryGetSystem<SDLWindow>()` for a nullable window. Rebuild SDK clients after migration. Release dependent resources before calling `MainClass::Shutdown()`, then discard any retained system pointers without using them. Shutdown is idempotent and the destructor provides a fallback. Keep the MainClass owner alive through explicit shutdown when teardown needs global handle resolution.
+`MainClass::Initialize` registers engine and application types, then creates
+`ScriptSystem`, Framework's `ScriptRuntime` bindings and `WorldSystem`.
+Startup failures trigger shutdown.
 
-Register a system after everything its teardown needs. Use `Create<AssetDatabase, FileSystemDatabase>()` to register an implementation under an interface. Destruction always uses the concrete type. Supply a non-throwing third template argument only for work needed before removing the registration, such as clearing runtime bindings. Ordinary destructors can still query earlier dependencies. System references and registry keys are runtime context and never belong in a scene archive.
-
-MainClass registers ScriptSystem and Framework script bindings after the application type callback. WorldSystem is created last so scene teardown can still run script callbacks. Release host-owned graphs and widgets before shutdown. MainClass releases its installed graph before retiring the world, bindings and VM.
+Release host-owned graphs and widgets before calling `MainClass::Shutdown()`.
+Keep the host alive through shutdown for handle resolution. The host releases
+its installed graph, then stops systems in reverse registration order. Scene
+teardown can therefore run script callbacks while the VM is live.

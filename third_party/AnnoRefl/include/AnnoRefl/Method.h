@@ -12,14 +12,7 @@ namespace AnnoRefl {
     class Type;
     class Var;
 
-    /// @brief A registered member function of a reflected type.
-    ///
-    /// Besides the type-erased call wrapper, a method carries the metadata a
-    /// dynamic caller needs to build a call it has no compile-time signature
-    /// for: its human-readable name, its parameter types in declaration order,
-    /// its return type, and whether it is const. The mangled name (human name +
-    /// argument count + argument type ids) stays the registry key, so overload
-    /// lookup semantics are unchanged.
+    /** @brief Reflected method signature and invocation target. */
     class ANROREFL_API Method {
     protected:
         friend class Type;
@@ -43,35 +36,40 @@ namespace AnnoRefl {
         std::vector<std::shared_ptr<const Type>> m_parameter_types{};
         bool m_is_const = false;
         bool m_return_value_needs_free = false;
-        // Human-readable name, shared by the overloads of one method name.
         std::string m_name{};
-        // Registry key: name + argument count + argument type ids.
         std::string m_mangled_name{};
 
     public:
+        /** @brief Get the reflected result type. */
         std::shared_ptr<const Type> GetReturnType() const;
 
-        /// @brief Get the declared parameter types, in declaration order.
+        /** @brief Get parameter types in declaration order. */
         const std::vector<std::shared_ptr<const Type>> &GetParameterTypes() const;
 
+        /** @brief Check whether the method accepts a const object. */
         bool IsConst() const;
+        /** @brief Check whether the result owns its storage. */
         bool ReturnValueNeedsFree() const;
+
+        /** @brief Get the declared name shared by all overloads. */
         const std::string &GetName() const;
+
+        /** @brief Get the registry key for this method signature. */
         const std::string &GetMangledName() const;
 
-        /// @brief Invoke this method with argument storage prepared by the caller.
-        ///
-        /// The arguments must be laid out the way the registered wrapper reads
-        /// them: one pointer per parameter, each pointing at a value of the
-        /// parameter's registry type (see @ref GetParameterTypes). This is the
-        /// entry point for callers that only know a signature at run time.
-        /// @param obj The object the method is invoked on.
-        /// @param arguments One pointer per parameter, in declaration order.
-        /// @return The return value, or a void-typed Var for void methods.
+        /**
+         * @brief Invoke a reflected method using caller-owned argument storage.
+         *
+         * @param obj Object receiving the call.
+         * @param arguments One pointer per parameter in GetParameterTypes() order.
+         * @return The result or a void-typed Var for a void method.
+         */
         Var InvokeWithArguments(void *obj, const std::vector<void *> &arguments) const;
 
+        /** @brief Invoke this method on a reflected object. */
         template <typename... Args>
         Var Invoke(Var &obj, Args &&...) const;
+        /** @brief Invoke this method on an object address. */
         template <typename... Args>
         Var Invoke(void *obj, Args &&...) const;
     };

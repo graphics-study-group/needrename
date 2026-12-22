@@ -6,7 +6,7 @@ if (EMSCRIPTEN)
 else()
     add_library(EngineScript SHARED ${SOURCE})
 endif()
-# All bindings must call the same VM implementation, including its allocator and sentinels.
+# All bindings share the VM allocator and runtime state.
 if(WIN32 AND NOT EMSCRIPTEN)
     target_compile_definitions(Luau.VM PRIVATE "LUA_API=extern __declspec(dllexport)")
 endif()
@@ -26,13 +26,10 @@ target_link_libraries(EngineScript
     Luau.Common
 )
 
-# --- Reflection: per-DLL registration for Script types ---
 include(${ANROREFL_PARSER_DIR}/parser.cmake)
 filter_files_with_reflection_macros(HEADER SCRIPT_REFLECTION_HEADERS)
 
-# Only the include roots the reflected headers actually reach. Walking the whole
-# link interface would also hand libclang the render stack's vendored glm copy
-# (libktx ships one), which conflicts with the tree's own glm in one parse.
+# Limit reflection to the include roots that provide the engine GLM types.
 set(script_include_dirs)
 foreach(dep IN ITEMS EngineLibHeaderInterface AnnoRefl EngineDepGlm EngineDepJson EngineDepSdl)
     get_include_directories_for_target(${dep} script_include_dirs)
@@ -48,7 +45,4 @@ add_reflection_parser(
 add_dependencies(EngineScript meta_script)
 target_link_libraries(EngineScript PRIVATE meta_script)
 
-# Hand-written Luau definitions shipped beside the generated ones: the script
-# runtime's base class and facade. They are data, not generated code, and live
-# with the module that must stay in step with them.
 set(SCRIPT_LUAU_DEFINITIONS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/luau")

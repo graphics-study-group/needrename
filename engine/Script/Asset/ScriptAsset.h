@@ -13,34 +13,40 @@ namespace AnnoRefl {
 }
 
 namespace Engine {
-    /**
-     * @brief A script the project owns: Luau source in a numbered sidecar.
-     *
-     * Shaped like `ShaderAsset`: the human-authored source travels as extra data
-     * next to the archive, so it stays readable and diffable, and compilation is deferred to the consuming VM. v1 is source-only — there is no store-mode or bytecode field,
-     * so a later bytecode mode can be added without touching what is on disk today.
-     *
-     * The `%type` name (`Engine::ScriptAsset`) is final from day one: scenes
-     * reference it from the moment this lands.
-     */
+    /** @brief Project script asset with Luau source in a numbered sidecar. */
     class SCRIPT_API REFL_SER_CLASS(REFL_WHITELIST) ScriptAsset : public Asset {
         REFL_SER_BODY_OVERRIDE(ScriptAsset)
     public:
         REFL_ENABLE ScriptAsset() = default;
         virtual ~ScriptAsset() = default;
 
-        /// @brief Display name, usually the file stem.
+        /** @brief Asset display name. */
         REFL_SER_ENABLE std::string m_name{};
-        /// @brief The script class name instances report and `Invoke` looks up.
+        /** @brief Class name for instance lookup. */
         REFL_SER_ENABLE std::string m_class_name{};
 
-        /// @brief Replace the source (the importer's entry point).
+        /**
+         * @brief Set the asset source.
+         *
+         * @param source Luau module text.
+         */
         void SetSource(std::string source);
 
-        /// @brief The Luau source, as authored.
+        /** @brief Read the Luau source stored with the asset. */
         const std::string &GetSource() const noexcept;
 
+        /**
+         * @brief Save the asset and its source sidecar.
+         *
+         * @param archive Destination archive.
+         */
         virtual void save_asset_to_archive(AnnoRefl::Archive &archive) const override;
+
+        /**
+         * @brief Load the asset and validate its source.
+         *
+         * @param archive Source archive.
+         */
         virtual void load_asset_from_archive(AnnoRefl::Archive &archive) override;
 
     private:

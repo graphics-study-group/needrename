@@ -1,29 +1,7 @@
 #include "Render/RenderSystem.h"
 #include "Rhi/Backend/Vulkan/VulkanHandles.h"
 #include "Rhi/Backend/Vulkan/VulkanStructs.h"
-// Stable model matrix identity and per-frame production (tasks 6.1, 6.2).
-//
-// The model matrices buffer is render-owned and its object is never replaced:
-// only its storage is reallocated in place. This test asserts the properties
-// that ownership model rests on:
-//
-//   - the buffer object's address is unchanged across a slot-count change,
-//     while its handle and size follow the storage (6.1);
-//   - the render graph imports that object, so the handle it resolves when
-//     recording is the current one, and a growth after the graph has been
-//     built leaves it referencing a live buffer (6.1);
-//   - no shared ownership participates: the accessor hands out a reference,
-//     and neither `ComputeBuffer::CreateShared` nor the `shared_ptr` import
-//     overload exists (6.1);
-//   - a step alone writes no model matrices, so a frame that produces nothing
-//     issues no model matrix dispatch (6.1);
-//   - a paused-frame fixture: with simulation disabled and no step at all, a
-//     recorded production still yields valid, non-degenerate matrices, and the
-//     check fails if the production call is removed (6.2).
-//
-// The production checks write into a CPU-readable mirror target, because the
-// render-owned buffer itself is device-local; the mirror is bound through the
-// same shader binding name the renderer's buffer is bound with.
+// Verify stable buffer identity across growth and matrix updates on paused frames.
 
 #include "Framework/MainClass.h"
 #include "Physics/PhysicsScene.h"
@@ -74,12 +52,7 @@ namespace {
     using BufferAccess = Rhi::MemoryAccessTypeBuffer;
     using BufferBits = Rhi::MemoryAccessTypeBufferBits;
 
-    /// @brief The buffer the graph imports must have been handed over as a
-    /// reference, never through a reference-counted handle.
-    ///
-    /// The removal of the `std::shared_ptr<const Rhi::DeviceBuffer>` import
-    /// overload itself is verified by a repository-wide search (the overload no
-    /// longer exists to be named).
+    // Graph imports borrow the renderer-owned buffer.
     static_assert(
         std::is_same_v<
             decltype(std::declval<RenderSystemState::SceneDataManager &>().GetModelMatricesBuffer()),
@@ -124,7 +97,6 @@ int main() {
         device.waitIdle();
     };
 
-    // ── 6.1: the render-owned buffer never moves; only its storage changes ──
 
     {
         Rhi::ComputeBuffer *const address = &scene_data.GetModelMatricesBuffer();
@@ -133,7 +105,6 @@ int main() {
         Check(handle_initial != nullptr, "the render-owned buffer must exist before any producer runs");
         Check(capacity_initial > 0u, "the buffer must start with an initial reservation");
 
-        // A request within the initial reservation reallocates nothing.
         scene_data.EnsureModelMatricesCapacity(4u);
         Check(&scene_data.GetModelMatricesBuffer() == address, "the buffer object must not move");
         Check(
@@ -142,7 +113,6 @@ int main() {
         );
         Check(address->GetSize() == capacity_initial, "a within-capacity request must not change the capacity");
 
-        // A request above the reservation grows the storage in place.
         const uint32_t elements_initial = static_cast<uint32_t>(capacity_initial / sizeof(glm::mat4));
         const uint32_t grown = elements_initial + 16u;
         scene_data.EnsureModelMatricesCapacity(grown);
@@ -159,8 +129,7 @@ int main() {
             "the grown buffer must satisfy the requested element count"
         );
 
-        // The graph imports the same object, so the handle it resolves when
-        // recording is the current one, and a later growth cannot dangle it.
+        // Graph imports follow the buffer as its storage grows.
         RenderGraphBuilder rgb{*rsys};
         auto mm_handle = rgb.ImportExternalResource(*address, BufferAccess{BufferBits::ShaderRandomWrite});
         rgb.AddPass(
@@ -174,9 +143,6 @@ int main() {
         auto graph = rgb.BuildRenderGraph();
 
         const vk::Buffer handle_imported = Rhi::ToVulkanBuffer(address->GetBuffer());
-        // Capacity grows geometrically, so the next growth must ask for more than
-        // the capacity the previous request established rather than for a small
-        // increment over the earlier element count.
         const uint32_t capacity_after_growth = static_cast<uint32_t>(address->GetSize() / sizeof(glm::mat4));
         const uint32_t grown_again = capacity_after_growth + 32u;
         scene_data.EnsureModelMatricesCapacity(grown_again);
@@ -197,7 +163,6 @@ int main() {
         graph.reset();
     }
 
-    // ── 6.1 / 6.2: production is separate from the step ─────────────────────
 
     {
         PhysicsSystem physics;
@@ -222,8 +187,7 @@ int main() {
         };
         scene.SyncGpuBuffers(device_context, submission);
 
-        // A CPU-readable stand-in for the renderer's target, bound through the
-        // same shader binding name.
+        // A CPU-readable target captures the generated matrices.
         auto target = Rhi::ComputeBuffer::CreateUnique(
             allocator, kBodyCount * sizeof(glm::mat4), true, false, false, false, "Model matrices mirror"
         );
@@ -242,7 +206,6 @@ int main() {
         auto target_matches_pose = [&](const std::array<float, kBodyCount> &expected_z) {
             for (uint32_t i = 0; i < kBodyCount; ++i) {
                 const glm::mat4 &m = matrices[i];
-                // Non-degenerate: a zeroed (unproduced) buffer fails here.
                 if (m[0][0] == 0.0f || m[3][3] == 0.0f) {
                     std::cerr << "FAIL: body " << i << " has a degenerate model matrix" << std::endl;
                     g_failures++;
@@ -257,7 +220,7 @@ int main() {
             }
         };
 
-        // A step alone writes no model matrices: the target stays untouched.
+        // The simulation step leaves matrix generation to the renderer.
         zero_target();
         run_command_buffer([&](vk::CommandBuffer cb) {
             Rhi::CommandEncoder enc{Rhi::FromVulkan(cb)};
@@ -265,10 +228,7 @@ int main() {
         });
         Check(target_is_zeroed(), "a step alone must issue no model matrix dispatch");
 
-        // 6.2 paused-frame fixture: simulation disabled and no step at all, yet
-        // a recorded production yields valid, non-degenerate matrices from the
-        // current poses. Remove the production call and the mirror stays zeroed,
-        // which the check below reports.
+        // Paused frames render the current poses.
         scene.SetSimulationEnabled(false);
         zero_target();
         run_command_buffer([&](vk::CommandBuffer cb) {
@@ -278,7 +238,6 @@ int main() {
         Check(!target_is_zeroed(), "a paused frame with no step must still produce model matrices");
         target_matches_pose(body_z);
 
-        // The frame rule: production after a step observes the step's poses.
         scene.SetSimulationEnabled(true);
         zero_target();
         run_command_buffer([&](vk::CommandBuffer cb) {

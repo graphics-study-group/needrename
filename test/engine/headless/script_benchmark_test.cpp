@@ -1,12 +1,4 @@
-// Headless benchmark for the script drive path. It reports numbers instead of
-// asserting: the change documents the measured cost and the trigger that would make
-// the component-driven dispatch worth revisiting.
-//
-// Two measurements:
-//   - per-frame drive cost at several component counts (the tick event queue calling
-//     every script component's OnUpdate once per frame),
-//   - the cost of one reflection-proxy member read, the crossing that dominates a
-//     script that touches engine state.
+// Measure per-frame script updates and individual proxy reads.
 
 #include <SDL3/SDL.h>
 
@@ -41,7 +33,6 @@ end
 return Counter
 )LUAU";
 
-    // One proxy member read per loop iteration: the per-crossing cost.
     const char *PROXY_READ_SOURCE = R"LUAU(
 local Reader = {}
 
@@ -106,7 +97,7 @@ int main() {
         scene.FlushCmdQueue();
         scene.ProcessEvents();
 
-        // Warm up: the first frame pays matatable/member binding.
+        // Warm up lazy proxy bindings before timing.
         scene.AddTickEvent();
         scene.ProcessEvents();
 
@@ -119,7 +110,6 @@ int main() {
         const double per_component_frame_us = total_ms * 1000.0 / (static_cast<double>(component_count) * FRAME_COUNT);
         std::printf("%d, %d, %.3f, %.3f\n", component_count, FRAME_COUNT, total_ms, per_component_frame_us);
 
-        // Tear down this batch before the next one so the scene does not grow.
         for (const auto &game_object : scene.GetGameObjects()) {
             scene.RemoveGameObject(game_object->GetHandle());
         }

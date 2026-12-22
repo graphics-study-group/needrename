@@ -11,27 +11,16 @@
 #include <vector>
 
 namespace Engine {
-    /// @brief Host-thread registry. Borrowed systems remain valid until their reverse-order retirement.
+    /** @brief Owns host-thread systems and shuts them down in reverse registration order. */
     class FRAMEWORK_API SystemManager {
     public:
-        /**
-         * @brief Create an empty system registry.
-         */
+        /** @brief Create an empty registry. */
         SystemManager() = default;
 
-        /**
-         * @brief Shut down any remaining systems.
-         */
+        /** @brief Shut down remaining systems. */
         ~SystemManager();
 
-        /**
-         * @brief Disallow copying system ownership.
-         */
         SystemManager(const SystemManager &) = delete;
-
-        /**
-         * @brief Disallow copy assignment to preserve ownership.
-         */
         SystemManager &operator=(const SystemManager &) = delete;
 
         /**
@@ -70,19 +59,19 @@ namespace Engine {
         }
 
         /**
-         * @brief Close registration and retire systems in reverse creation order.
+         * @brief Close registration and release systems in reverse order.
          *
-         * Repeated calls and calls during system construction have no effect.
+         * Shutdown is idempotent and starts only outside system construction.
          */
         void Shutdown() noexcept;
 
         /**
          * @brief Register a concrete implementation under its exposed type.
          *
-         * The optional callback runs while the service can still be queried.
+         * The optional callback runs while the service is registered.
          * @tparam T Exposed system type.
          * @tparam Concrete Implementation to construct.
-         * @tparam OnStop Non-throwing callback accepting T by reference, or nullptr.
+         * @tparam OnStop Optional noexcept callback taking T by reference.
          * @tparam Args Constructor argument types.
          * @param args Arguments forwarded to the constructor.
          * @return A reference valid until retirement.
@@ -127,9 +116,9 @@ namespace Engine {
         };
 
         /**
-         * @brief Append a registration and roll it back if indexing fails.
+         * @brief Publish a constructed system.
          *
-         * @param entry Registration to publish.
+         * @param entry Registration and ownership data.
          */
         void Publish(Entry entry);
 

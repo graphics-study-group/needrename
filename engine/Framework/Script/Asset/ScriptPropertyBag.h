@@ -14,40 +14,62 @@ namespace AnnoRefl {
 }
 
 namespace Engine {
-    /**
-     * @brief The per-instance script property values a scene stores.
-     *
-     * A reflected value type with custom archive methods, like `AssetRef`: it
-     * serializes as JSON under the standard component-field key, and it is pure data,
-     * which is what lets it survive the scene asset's documented double
-     * deserialization. Names are ordered so a saved scene stays stable.
-     *
-     * The declared property metadata (name, kind, default) lives on the script class;
-     * this bag only holds what a scene overrides.
-     */
+    /** @brief Scene overrides for the declared properties of one script instance. */
     class FRAMEWORK_API REFL_SER_CLASS(REFL_WHITELIST) ScriptPropertyBag final {
         REFL_SER_BODY_FINAL(ScriptPropertyBag)
     public:
         REFL_ENABLE ScriptPropertyBag() = default;
         ~ScriptPropertyBag() = default;
 
-        /// @brief Store a value, replacing any previous one for that name.
+        /**
+         * @brief Store an override.
+         *
+         * @param name Property name.
+         * @param value Scene value.
+         */
         void Set(const std::string &name, ScriptPropertyValue value);
 
-        /// @brief Remove a value; a script that declares it falls back to its default.
+        /**
+         * @brief Restore the class default for the next instantiation.
+         *
+         * @param name Property name.
+         */
         void Remove(const std::string &name);
 
+        /**
+         * @brief Check for a scene override.
+         *
+         * @param name Property name.
+         * @return True if a value is stored.
+         */
         bool Has(const std::string &name) const noexcept;
+
+        /**
+         * @brief Look up a scene override.
+         *
+         * @param name Property name.
+         * @return The stored value or nullptr.
+         */
         const ScriptPropertyValue *Find(const std::string &name) const noexcept;
 
-        /// @brief Everything stored, ordered by property name.
+        /** @brief Get scene overrides ordered by property name. */
         const std::map<std::string, ScriptPropertyValue> &GetValues() const noexcept;
 
+        /** @brief Reset all scene overrides. */
         void Clear() noexcept;
 
-        /// @brief Serialize as JSON under the archive cursor.
+        /**
+         * @brief Write the scene overrides.
+         *
+         * @param archive Destination archive.
+         */
         void save_to_archive(AnnoRefl::Archive &archive) const;
-        /// @brief Deserialize from JSON under the archive cursor.
+
+        /**
+         * @brief Read the scene overrides.
+         *
+         * @param archive Source archive.
+         */
         void load_from_archive(AnnoRefl::Archive &archive);
 
     private:

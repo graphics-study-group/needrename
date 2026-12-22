@@ -48,7 +48,6 @@ namespace Engine {
     std::once_flag MainClass::m_instance_ready{};
 
     std::shared_ptr<MainClass> MainClass::GetInstance() {
-        // XXX: Check thread safety!
         if (!m_instance.expired()) {
             return m_instance.lock();
         }
@@ -85,7 +84,6 @@ namespace Engine {
     }
 
     void MainClass::LoadBuiltinAssets(const std::filesystem::path &path) {
-        // XXX: Modify here when multiple AssetDatabase types are supported
         dynamic_cast<FileSystemDatabase *>(&GetSystem<AssetDatabase>())->LoadBuiltinAssets(path);
     }
 
@@ -108,10 +106,6 @@ namespace Engine {
 
         auto *phys_scene = GetSystem<WorldSystem>().GetMainSceneRef().GetPhysicsScene();
         auto solver = std::make_unique<XpbdGpuSolver>(*this->m_device_context);
-        // Temporary seam: project-level configuration is not implemented yet, so
-        // the caller may supply the whole solver config at creation time.
-        // When it is, the config source moves into the project and the
-        // parameter is removed.
         const XpbdConfig config = (solver_config != nullptr) ? *solver_config : MakeDefaultSolverConfig();
         solver->SetConfig(config);
         GetSystem<PhysicsSystem>().RegisterSolver(phys_scene->GetSceneID(), std::move(solver));
@@ -132,9 +126,6 @@ namespace Engine {
             SDLWindow *window = nullptr;
 
             if (sdl_window_flags == 0) {
-                // The window flag names the presentation API the window is for. Asking
-                // for a Vulkan window on a backend that does not use Vulkan is what makes
-                // SDL_CreateWindow fail with "Vulkan support is not configured".
                 sdl_window_flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
 #if defined(ENGINE_RHI_BACKEND_VULKAN)
                 sdl_window_flags |= SDL_WINDOW_VULKAN;
@@ -247,7 +238,6 @@ namespace Engine {
     }
 
     namespace {
-        /// @brief The engine's default frame pipeline, as a shipped asset.
         constexpr const char *DEFAULT_PIPELINE_ASSET_PATH = "pipeline/default_pipeline.asset";
     } // namespace
 
@@ -262,10 +252,6 @@ namespace Engine {
         options.background_g = this->m_pipeline_background[1];
         options.background_b = this->m_pipeline_background[2];
         options.diagnostic_skip = diagnostic_skip;
-        // A GUI system existing is not enough: the overlay pass records ImGui draw data
-        // the host prepared and a backend it created, so the host states whether it has
-        // both. Without that statement the graph is the headless one, which is also what
-        // a windowed run without a GUI backend needs.
         options.gui_overlay = this->m_pipeline_gui_overlay;
 
         RGTextureHandle present_handle{};
@@ -286,14 +272,10 @@ namespace Engine {
             );
             if (!graph) throw std::runtime_error(error);
         } catch (const std::exception &exception) {
-            // A bad asset is a
-            // build failure like any other: the installed graph keeps rendering.
             SDL_LogCritical(SDL_LOG_CATEGORY_RENDER, "The pipeline script failed to load: %s", exception.what());
             return false;
         }
         if (graph == nullptr) {
-            // Atomic by construction: the old graph keeps rendering, and the failure
-            // is not silent.
             SDL_LogCritical(
                 SDL_LOG_CATEGORY_RENDER, "The level's pipeline script failed to build; keeping the current graph."
             );
@@ -312,8 +294,6 @@ namespace Engine {
 
         const AssetPath path{AssetPath::k_scheme_builtin, DEFAULT_PIPELINE_ASSET_PATH};
         if (!database->GetGUID(path).has_value()) {
-            // The default pipeline is a builtin asset: without the builtin mount nothing
-            // can be installed, and saying so beats rendering black frames silently.
             SDL_LogCritical(
                 SDL_LOG_CATEGORY_RENDER,
                 "The default pipeline asset is not registered: builtin://%s",
@@ -338,7 +318,6 @@ namespace Engine {
         auto *world = &GetSystem<WorldSystem>();
         auto *input = TryGetSystem<Input>();
         auto *time = &GetSystem<TimeSystem>();
-        // TODO: asynchronous execution
         GetSystem<AssetManager>().LoadAssetsInQueue();
 
         SDL_Event event;
@@ -347,27 +326,18 @@ namespace Engine {
                 m_on_quit = true;
                 break;
             }
-            // this->gui->ProcessEvent(&event);
-            // if (this->gui->WantCaptureMouse() && SDL_EVENT_MOUSE_MOTION <= event.type && event.type <
-            // SDL_EVENT_JOYSTICK_AXIS_MOTION) // 0x600+
-            //     continue;
-            // if (this->gui->WantCaptureKeyboard() && (event.type == SDL_EVENT_KEY_DOWN || event.type ==
-            // SDL_EVENT_KEY_UP))
-            //     continue;
             if (input) input->ProcessEvent(&event);
         }
 
         if (input) input->Update(time->GetDeltaTimeInSeconds());
         world->GetMainSceneRef().FlushCmdQueue();
-        // TODO: add input event
         world->GetMainSceneRef().AddTickEvent();
-        // this->gui->PrepareGUI();
 
         world->GetMainSceneRef().ProcessEvents();
         world->GetMainSceneRef().FlushPhysics(*renderer);
         world->UpdateRendererData(*renderer);
 
-        // Model matrices are render-owned. Size the buffer to the main scene's rigid body slot count here
+        // Size the renderer buffer before StartFrame binds it.
         PhysicsScene *phys_scene = world->GetMainSceneRef().GetPhysicsScene();
         if (phys_scene != nullptr) {
             renderer->GetSceneDataManager().EnsureModelMatricesCapacity(
@@ -375,10 +345,6 @@ namespace Engine {
             );
         }
 
-        // Keep the active camera's aspect ratio aligned with the present extent,
-        // only when the extent changes. Interim shim (see design): the camera
-        // system lacks a size-notification mechanism; the projection matrix is
-        // lazily recomputed each frame, so no resize event is needed.
         const Rhi::Extent2D present_extent = renderer->GetPresentProvider().GetExtent();
         if ((present_extent.width > 0 && present_extent.height > 0)
             && (present_extent.width != m_last_present_width || present_extent.height != m_last_present_height)) {
@@ -392,9 +358,6 @@ namespace Engine {
         }
 
         if (!this->render_graph) {
-            // Nothing to record means nothing to present: the frame completion below
-            // reads the graph it is presenting from. A host that wants frames installs
-            // the default pipeline (`InstallDefaultPipeline`) or a level's script.
             static bool logged_missing_graph = false;
             if (!logged_missing_graph) {
                 logged_missing_graph = true;
@@ -407,18 +370,10 @@ namespace Engine {
         }
 
         if (renderer->StartFrame() == std::numeric_limits<uint32_t>::max()) {
-            // Swapchain out of date after the recreation retry (e.g. window
-            // minimized or resized again mid-frame): skip this frame. The
-            // frame state was left untouched by StartFrame, so the next frame
-            // resumes cleanly.
             return;
         }
-        // Physics prepares itself inside GPUStep, then records its compute passes;
-        // physics + rendering share one CB.
+        // Physics and rendering share the frame command buffer.
         auto cb = renderer->GetFrameManager().BeginMainCommandBuffer();
-        // A diagnosis switch: the browser's first frame is where a heap bug shows, and the work
-        // below is what it records. Set NEEDRENAME_SKIP_* (desktop) or state the same skip
-        // through SetDiagnosticSkip (any runtime) to leave a part of it out.
         const auto skip = static_cast<uint32_t>(GetDiagnosticSkip());
         const bool skip_physics = (skip & static_cast<uint32_t>(DiagnosticSkip::Physics)) != 0
                                   || SDL_getenv("NEEDRENAME_SKIP_PHYSICS") != nullptr;
@@ -427,9 +382,8 @@ namespace Engine {
         const bool skip_passes = (skip & static_cast<uint32_t>(DiagnosticSkip::Passes)) != 0
                                  || SDL_getenv("NEEDRENAME_SKIP_PASSES") != nullptr;
         if (!skip_physics) {
-            physics->GPUStep(cb.GetEncoder()); // physics solvers record their compute passes
+            physics->GPUStep(cb.GetEncoder());
         }
-        // Calculate model matrices for main scene
         if (phys_scene != nullptr && !skip_matrices) {
             physics->GPUCalcModelMatrices(
                 *phys_scene, cb.GetEncoder(), renderer->GetSceneDataManager().GetModelMatricesBuffer()
@@ -439,13 +393,6 @@ namespace Engine {
             this->render_graph->RecordAllPasses(cb.GetEncoder());
         }
 
-        // Phase 3: Frame completion — ends the main CB, records the copy CB,
-        // submits one batch (main CB + copy CB) and presents.
-        //
-        // The present texture's last access is a product of the graph it was installed
-        // with, so it is read off the compiled graph: `SetRenderGraph`'s contract is
-        // "the graph plus its present handle", and everything else is the graph's own
-        // business.
         renderer->CompleteFrame(
             *this->render_graph->GetInternalTextureResource(this->m_final_color_attachment_id),
             this->render_graph->GetTextureLastAccess(this->m_final_color_attachment_id)

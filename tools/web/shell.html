@@ -97,8 +97,6 @@
             logElement.textContent += text + '\n';
         }
 
-        // The engine's own stop: a failure it caught and could not continue past. Called by name
-        // and guarded, so a page with a different shell keeps its console report above.
         function ReportHalt(message) {
             ShowInLog('engine halt: ' + message);
         }

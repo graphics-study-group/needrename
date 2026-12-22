@@ -17,43 +17,52 @@ namespace Engine {
     class RenderSystem;
     struct RRTTHandle;
 
+    /** @brief Declares resources and passes for compilation into a RenderGraph. */
     class RENDER_API RenderGraphBuilder {
         struct impl;
         RenderSystem &system;
         std::unique_ptr<impl> pimpl;
 
     public:
+        /**
+         * @brief Create a graph builder.
+         *
+         * @param system Renderer that will execute the graph.
+         */
         RenderGraphBuilder(RenderSystem &system);
         ~RenderGraphBuilder();
 
         /**
-         * @brief Register a new image texture to manage its access internally.
+         * @brief Import a persistent texture into the graph.
          *
-         * The lifetime of this texture is managed by the caller.
-         * This method facilitates persistent data usage between frames
-         * (for TAA, for example).
-         *
-         * The reference is non const as new views might be generated during
-         * rendering.
-         *
-         * @return a handle to the managed resource, used in the render graph
-         * internally. External resources will have negative handles.
+         * @param texture Caller-owned render target.
+         * @param prev_access Access preceding the graph.
+         * @return A graph-local handle to the imported resource.
          */
         [[nodiscard]]
         RGTextureHandle ImportExternalResource(
             RenderTargetTexture &texture,
             Rhi::MemoryAccessTypeImageBits prev_access = Rhi::MemoryAccessTypeImageBits::None
         );
+
+        /**
+         * @brief Import a persistent texture into the graph.
+         *
+         * @param texture Resizable render target.
+         * @param prev_access Access preceding the graph.
+         * @return A graph-local handle to the imported resource.
+         */
         [[nodiscard]]
         RGTextureHandle ImportExternalResource(
             RRTTHandle texture, Rhi::MemoryAccessTypeImageBits prev_access = Rhi::MemoryAccessTypeImageBits::None
         );
 
         /**
-         * @brief Register a new buffer to manage its access internally.
+         * @brief Import a persistent buffer into the graph.
          *
-         * @return a handle to the managed resource, used in the render graph
-         * internally. External resources will have negative handles.
+         * @param buffer Caller-owned buffer.
+         * @param prev_access Access preceding the graph.
+         * @return A graph-local handle to the imported resource.
          */
         [[nodiscard]]
         RGBufferHandle ImportExternalResource(
@@ -62,40 +71,24 @@ namespace Engine {
         );
 
         /**
-         * @brief Request a new buffer to be created when compiling the render
-         * graph.
+         * @brief Declare a fixed-size transient buffer owned by the compiled graph.
          *
-         * Such resources will have their lifetime managed automatically by the
-         * compiled render graph. A buffer allocated by this method is
-         * considered transient: it cannot be used across frames. If you wish to
-         * use a persistent buffer, import it with `ImportExternalResource`
-         * method.
-         *
-         * The size is fixed at declaration time; this request has no resizable
-         * or scale-based variant.
-         *
-         * @param usage What the buffer may be used for.
-         * @param size Byte size of the buffer.
-         * @param name Debug name of the buffer.
-         *
-         * @return a handle to the managed resource, used in the render graph
-         * internally. Internal resources will have positive handles.
+         * Use ImportExternalResource for data that persists across frames.
+         * @param usage Buffer usage flags.
+         * @param size Size in bytes.
+         * @param name Debug label.
+         * @return A graph-local buffer handle.
          */
         [[nodiscard]]
         RGBufferHandle RequestBuffer(Rhi::BufferType usage, size_t size, std::string_view name = "") noexcept;
 
         /**
-         * @brief Request a new render target texture to be created when
-         * compiling the render graph.
+         * @brief Declare a fixed-size transient render target.
          *
-         * Such resources will have their lifetime managed automatically by the
-         * compiled render graph.
-         * Render target allocated by this method is considered transient. They
-         * cannot be used across frames. If you wish to use a persistent render
-         * texture, import it with `ImportExternalResource` method.
-         *
-         * @return a handle to the managed resource, used in the render graph
-         * internally. Internal resouces will have positive handles.
+         * @param texture_description Texture properties.
+         * @param sampler_description Sampling settings.
+         * @param name Debug label.
+         * @return A graph-local texture handle.
          */
         [[nodiscard]]
         RGTextureHandle RequestRenderTargetTexture(
@@ -105,16 +98,14 @@ namespace Engine {
         ) noexcept;
 
         /**
-         * @brief Request a new render target texture to be created when
-         * compiling the render graph.
+         * @brief Declare a resizable transient render target.
          *
-         * This render target texture will be resizable and managed by the
-         * manager attached to the current render system. However, its
-         * ownership is mantained by the built render graph, and will be release
-         * when destructing.
-         *
-         * @return a handle to the managed resource, used in the render graph
-         * internally. Internal resouces will have positive handles.
+         * @param texture_description Texture properties.
+         * @param sampler_description Sampling settings.
+         * @param scale_x Width relative to the render extent.
+         * @param scale_y Height relative to the render extent.
+         * @param name Debug label.
+         * @return A graph-local texture handle.
          */
         [[nodiscard]]
         RGTextureHandle RequestResizableRenderTargetTexture(
@@ -126,14 +117,16 @@ namespace Engine {
         );
 
         /**
-         * @brief Add a pass to this render graph.
+         * @brief Add a pass to the graph.
          *
-         * Use `RenderGraphPassBuilder` to construct the pass.
+         * @param pass Pass declaration and recording callback.
          */
         void AddPass(RenderGraphPass &&pass) noexcept;
 
         /**
-         * @brief Construct a render graph according to the passes.
+         * @brief Compile the declared passes and resource dependencies.
+         *
+         * @return The graph that owns the transient resources.
          */
         std::unique_ptr<RenderGraph> BuildRenderGraph();
     };

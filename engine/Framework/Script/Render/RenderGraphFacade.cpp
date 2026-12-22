@@ -47,21 +47,13 @@ namespace Engine {
         constexpr const char *RG_USERDATA_NAME = "Engine.RenderGraphFacade";
         constexpr int RG_USERDATA_TAG = 0;
 
-        /// @brief Message handler that appends a traceback to a script error.
         int FacadeErrorHandler(lua_State *L) {
             const char *message = lua_tostring(L, 1);
             luaL_traceback(L, L, message != nullptr ? message : "(non-string error)", 1);
             return 1;
         }
 
-        /**
-         * @brief Script-owned registry references, released when the graph dies.
-         *
-         * A compiled pass holds its Lua callback for as long as the graph is
-         * installed. The last pass to be destroyed releases the references, so a
-         * graph swap reclaims the callbacks without the engine needing a teardown
-         * hook on `RenderGraph`.
-         */
+        // Compiled passes share callback references for the lifetime of the graph.
         struct LuaRefs {
             std::weak_ptr<void> lifetime;
             lua_State *state{nullptr};
@@ -75,13 +67,11 @@ namespace Engine {
             }
         };
 
-        /// @brief Per-pass state that outlives one frame.
         struct PassRuntime {
             bool disabled{false};
             std::string name{};
         };
 
-        /// @brief One frame's command-recording context, valid during one pass call.
         struct RecordContext {
             WorldSystem *world;
             CommandBuffer *command_buffer{nullptr};
@@ -90,10 +80,8 @@ namespace Engine {
             GUISystem *gui{nullptr};
         };
 
-        /// @brief Create the command-recording table for one pass call.
         void PushCommandTable(lua_State *L, RecordContext *context);
 
-        /// @brief State of one pipeline build.
         struct FacadeState {
             WorldSystem &world;
             RenderSystem &system;
@@ -113,8 +101,6 @@ namespace Engine {
                 refs->state = vm;
             }
         };
-
-        // --- Lua value helpers --------------------------------------------
 
         int FieldInt(lua_State *L, int index, const char *name, int fallback) {
             lua_getfield(L, index, name);
@@ -146,8 +132,6 @@ namespace Engine {
             lua_pop(L, 1);
             return value;
         }
-
-        // --- name mappings -------------------------------------------------
 
         RenderTargetTexture::RenderTargetTextureDesc::RTTFormat RttFormatByName(const std::string &name) {
             using RTTFormat = RenderTargetTexture::RenderTargetTextureDesc::RTTFormat;
@@ -249,9 +233,6 @@ namespace Engine {
                                       : AttachmentUtils::StoreOperation::Store;
         }
 
-        // --- facade state access ------------------------------------------
-
-        /// @brief The build state a facade method carries as its upvalue.
         FacadeState *GetFacade(lua_State *L) {
             return static_cast<FacadeState *>(lua_touserdata(L, lua_upvalueindex(1)));
         }
@@ -262,8 +243,6 @@ namespace Engine {
         int32_t HandleArgument(lua_State *L, int index) {
             return static_cast<int32_t>(luaL_checknumber(L, index));
         }
-
-        // --- builder methods ----------------------------------------------
 
         int CreateTexture(lua_State *L) {
             auto *state = GetFacade(L);
@@ -284,8 +263,6 @@ namespace Engine {
             desc.format = RttFormatByName(FieldString(L, desc_index, "format", "R8G8B8A8UNorm"));
             const std::string name = FieldString(L, desc_index, "name", "Script Texture");
 
-            // A window-relative form is a resizable texture: the manager keeps it at
-            // the current window size, which is what makes a resize need no rebuild.
             const bool resizable = FieldBool(L, desc_index, "resizable", false);
             RGTextureHandle handle{};
             if (resizable) {
@@ -337,8 +314,7 @@ namespace Engine {
             if (state == nullptr) {
                 luaL_errorL(L, "render graph facade expected");
             }
-            // Every budgeted slot is imported unconditionally, so a light appearing
-            // later needs no graph rebuild.
+            // Reserve each cascade slot so lights can change between frames.
             if (!state->shadows_imported) {
                 auto &scene_data = state->system.GetSceneDataManager();
                 for (uint32_t slot = 0; slot < SceneDataManager::MAX_SHADOW_CASTING_LIGHTS; slot++) {
@@ -361,9 +337,6 @@ namespace Engine {
             if (state == nullptr) {
                 luaL_errorL(L, "render graph facade expected");
             }
-            // The cascade passes draw with the shadow shader and the light's cascade
-            // slot; the facade binds the engine's own helper rather than restating
-            // that per-cascade dispatch in script.
             const bool add_passes = lua_isboolean(L, 2) ? lua_toboolean(L, 2) != 0 : true;
             const bool add_draws = lua_isboolean(L, 3) ? lua_toboolean(L, 3) != 0 : true;
             const std::vector<RGTextureHandle> handles =
@@ -392,7 +365,6 @@ namespace Engine {
             pass_builder.SetName(name);
             pass_builder.SetAffinity(AffinityByName(FieldString(L, spec, "affinity", "graphics")));
 
-            // Image accesses: an array of { handle, access } pairs.
             lua_getfield(L, spec, "images");
             if (lua_istable(L, -1)) {
                 const int images = lua_gettop(L);
@@ -418,7 +390,6 @@ namespace Engine {
             }
             lua_pop(L, 1);
 
-            // Buffer accesses: same shape, buffer access names.
             lua_getfield(L, spec, "buffers");
             if (lua_istable(L, -1)) {
                 const int buffers = lua_gettop(L);
@@ -444,7 +415,6 @@ namespace Engine {
             }
             lua_pop(L, 1);
 
-            // Color attachments: array of { handle, load, store, clear = {r,g,b,a} }.
             lua_getfield(L, spec, "color_attachments");
             if (lua_istable(L, -1)) {
                 const int attachments = lua_gettop(L);
@@ -476,7 +446,6 @@ namespace Engine {
             }
             lua_pop(L, 1);
 
-            // Depth attachment: { handle, load, store, clear = { depth, stencil } }.
             lua_getfield(L, spec, "depth_attachment");
             if (lua_istable(L, -1)) {
                 const int depth = lua_gettop(L);
@@ -498,9 +467,7 @@ namespace Engine {
             }
             lua_pop(L, 1);
 
-            // The execute callback: a Lua closure behind the graph's std::function
-            // seam. One boundary call per pass per frame, with the recording commands
-            // staying in C++.
+            // The graph retains the callback and its failure state across frames.
             lua_getfield(L, spec, "execute");
             if (lua_isfunction(L, -1)) {
                 lua_pushvalue(L, -1);
@@ -519,8 +486,6 @@ namespace Engine {
                 pass_builder.SetPassFunction(
                     [vm, world, function_ref, system, gui, runtime, refs](CommandBuffer &cb, const RenderGraph &rg) {
                         if (refs->lifetime.expired() || runtime->disabled) {
-                            // Disarmed by an earlier error: the frame keeps whatever
-                            // the other passes recorded.
                             return;
                         }
 
@@ -574,8 +539,6 @@ namespace Engine {
             return 0;
         }
 
-        // --- command-recording methods ------------------------------------
-
         RecordContext *GetRecordContext(lua_State *L) {
             return static_cast<RecordContext *>(lua_touserdata(L, lua_upvalueindex(1)));
         }
@@ -595,8 +558,6 @@ namespace Engine {
             return 0;
         }
 
-        /// @brief Select the world's active camera for the following draws.
-        /// @return Whether a camera exists; a pass with none should record nothing.
         int CommandUseActiveCamera(lua_State *L) {
             auto *context = GetRecordContext(L);
             auto &world = *context->world;
@@ -611,7 +572,6 @@ namespace Engine {
 
         int CommandDrawRenderers(lua_State *L) {
             auto *context = GetRecordContext(L);
-            // Command functions are called as methods on the recording table.
             const char *tag = luaL_checkstring(L, 2);
             const Rhi::Extent2D extent = PresentExtent(*context);
             const RendererManager::RendererList renderers =
@@ -623,8 +583,6 @@ namespace Engine {
         }
 
         int CommandDrawMesh(lua_State *L) {
-            // One renderer out of the tag's list: the same draw path as the list
-            // form, restricted to a single entry.
             auto *context = GetRecordContext(L);
             const char *tag = luaL_checkstring(L, 2);
             const int index = static_cast<int>(luaL_checknumber(L, 3));
@@ -700,8 +658,6 @@ namespace Engine {
             const int gy = static_cast<int>(luaL_optnumber(L, 5, 1.0));
             const int gz = static_cast<int>(luaL_optnumber(L, 6, 1.0));
 
-            // The kernel is keyed by its shader asset: one kernel per shader on the
-            // device, however many passes dispatch it.
             auto &asset_runtime = GetAssetRuntime();
             Asset *asset = nullptr;
             const auto &asset_database = asset_runtime.asset_database;
@@ -753,10 +709,7 @@ namespace Engine {
                 lua_pop(L, 1);
             }
 
-            // The kernel takes an initializer_list dictionary; the bindings come
-            // from the script, so the list is built over the vector's storage.
-            // The bindings come from the script, so the dictionary is built over the
-            // caller-owned vector rather than named in source.
+            // Binding names must outlive the string views passed to Dispatch.
             std::vector<std::pair<std::string_view, Rhi::ComputeKernelResource>> views{};
             views.reserve(bindings.size());
             for (const auto &[name, resource] : bindings) {
@@ -766,7 +719,6 @@ namespace Engine {
             return 0;
         }
 
-        /// @brief Create the command-recording table for one pass call.
         void PushCommandTable(lua_State *L, RecordContext *context) {
             lua_createtable(L, 0, 8);
             const int table = lua_gettop(L);
@@ -787,12 +739,6 @@ namespace Engine {
             add("TextureExtent", CommandTextureExtent);
         }
 
-        // --- facade table -------------------------------------------------
-
-        /// @brief Create the builder table for one build.
-        ///
-        /// The methods carry the build state as an upvalue: the table itself is never
-        /// stored anywhere, so the state only has to outlive the script's call.
         void PushFacadeTable(lua_State *L, FacadeState *state) {
             lua_newtable(L);
             const int table = lua_gettop(L);
@@ -827,8 +773,6 @@ namespace Engine {
         lua_State *L = bindings.GetState();
         const int base = lua_gettop(L);
 
-        // The class table is the same one component instantiation uses: a pipeline
-        // script is a script asset, not a second script mechanism.
         if (!bindings.PushAssetClass(asset)) {
             error = "the pipeline script does not compile";
             lua_settop(L, base);
@@ -836,7 +780,6 @@ namespace Engine {
         }
         const int class_index = lua_gettop(L);
 
-        // A traceback handler sits below the call's values.
         lua_pushcfunction(L, FacadeErrorHandler, "Engine.PipelineErrorHandler");
 
         lua_getfield(L, class_index, "BuildGraph");
@@ -846,8 +789,6 @@ namespace Engine {
             return nullptr;
         }
 
-        // The instance is a plain table inheriting the class: `self` behaves the way
-        // it does in a component, with declared property defaults in place.
         lua_newtable(L);
         const int instance_index = lua_gettop(L);
         lua_createtable(L, 0, 1);
@@ -859,8 +800,6 @@ namespace Engine {
             lua_setfield(L, instance_index, declaration.name.c_str());
         }
 
-        // Host configuration the script reads as ordinary fields: the diagnostic
-        // skip bits, the clear colour, and whether a GUI overlay exists to compose.
         lua_pushnumber(L, static_cast<double>(options.diagnostic_skip));
         lua_setfield(L, instance_index, "skip");
         lua_newtable(L);
@@ -898,8 +837,6 @@ namespace Engine {
 
         std::unique_ptr<RenderGraph> graph;
         try {
-            // Building and compiling happen entirely before anything is installed:
-            // a failure here leaves the previous graph rendering.
             graph = state.builder.BuildRenderGraph();
         } catch (const std::exception &exception) {
             error = std::string{"the script-built graph did not compile: "} + exception.what();

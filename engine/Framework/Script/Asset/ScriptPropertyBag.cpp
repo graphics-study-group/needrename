@@ -148,8 +148,7 @@ namespace Engine {
                 m_values[name] = ScriptPropertyValue::MakeAsset(GUID{value.get<std::string>()});
                 break;
             case ScriptPropertyValue::Kind::ObjectHandle:
-                // Handles are scene-relative: the standard resolver flow remaps them
-                // when the scene itself is loaded, so only the ID is stored here.
+                // Resolve scene-local handles against the destination scene.
                 m_values[name] = ScriptPropertyValue::MakeObjectHandle(ObjectHandle{value.get<uint32_t>()});
                 break;
             case ScriptPropertyValue::Kind::ComponentHandle:

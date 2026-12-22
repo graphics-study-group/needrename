@@ -21,13 +21,7 @@ namespace Engine {
         class SceneDataManager;
     } // namespace RenderSystemState
 
-    /**
-     * @brief WorldSystem manages multiple Scene instances.
-     * Each Scene can be accessed via a uint32_t scene ID.
-     * A main Scene exists inside World, representing the active runtime scene.
-     * WorldSystem is responsible for organizing scene data (cameras, light sources, etc.)
-     * and renderer data in the game, and transmitting them to the rendering system every frame.
-     */
+    /** @brief Manages scenes and supplies the renderer with data from the main scene. */
     class FRAMEWORK_API WorldSystem {
     public:
         /**
@@ -37,94 +31,69 @@ namespace Engine {
          */
         explicit WorldSystem(SystemManager &systems);
 
-        /**
-         * @brief Disallow copying scene ownership.
-         */
         WorldSystem(const WorldSystem &) = delete;
-
-        /**
-         * @brief Disallow copy assignment to preserve ownership.
-         */
         WorldSystem &operator=(const WorldSystem &) = delete;
 
-        /**
-         * @brief Release all scenes and the skybox while their dependencies are still available.
-         */
+        /** @brief Release the scenes and skybox while their dependencies are available. */
         void Shutdown() noexcept;
         ~WorldSystem();
 
-        /// @brief Update all renderer-related data before rendering.
-        /// This includes model matrices (RendererComponent) and light data (LightComponent).
+        /**
+         * @brief Publish scene data for the frame.
+         *
+         * @param render_system Renderer receiving scene updates.
+         */
         void UpdateRendererData(RenderSystem &render_system);
 
-        /**
-         * @brief Get the active camera.
-         * TODO: 'Camera' is not good. Needs futher discussion.
-         */
+        /** @brief Get the active camera, or nullptr if absent. */
         std::shared_ptr<Camera> GetActiveCamera() const noexcept;
 
         /**
-         * @brief Get the directional light that holds the scene's shadow-caster role.
+         * @brief Find the main scene shadow caster.
          *
-         * Only one directional light casts shadows at a time. The role belongs
-         * to the first directional light whose `m_cast_shadow` flag is set in the
-         * scene's component order, which is creation order, so it never depends on
-         * colour, intensity, handles or hierarchy order. `UpdateLightData` applies
-         * the same rule while it walks the components.
-         *
-         * @return The role holder, or nullptr when no directional light in the
-         *         main scene has the flag set.
+         * @return The first eligible directional light in component order, or nullptr.
          */
         LightComponent *GetShadowCastingLight() const noexcept;
 
         /**
-         * @brief Set the active camera, and try registering it to the render system.
+         * @brief Select a camera for the main scene.
          *
-         * If registrar if left to be nullptr, no attempts will be made to register it.
-         *
-         * @todo Temporary fix. Needs futher discussion.
+         * @param camera_comp Camera component handle.
+         * @param registrar Optional manager to register the camera with.
          */
         void SetActiveCamera(
             ComponentHandle camera_comp, RenderSystemState::CameraManager *registrar = nullptr
         ) noexcept;
 
-        /**
-         * @brief Get the main scene.
-         * The main scene is the active runtime scene in the game.
-         */
+        /** @brief Access the active runtime scene. */
         Scene &GetMainSceneRef();
 
         /**
-         * @brief Get a scene by its ID.
-         * @param sceneID The ID of the scene to get.
-         * @return The reference to the scene.
+         * @brief Look up a required scene.
+         *
+         * @param sceneID World-assigned identifier.
+         * @return The scene. An unknown ID raises std::runtime_error.
          */
         Scene &GetSceneRef(uint32_t sceneID);
 
         /**
-         * @brief Get a scene by its ID.
-         * @param sceneID The ID of the scene to get.
-         * @return The pointer to the scene.
+         * @brief Look up an optional scene.
+         *
+         * @param sceneID World-assigned identifier.
+         * @return The scene or nullptr.
          */
         Scene *GetScenePtr(uint32_t sceneID);
 
-        /**
-         * @brief Create a new scene.
-         * @return The reference to the created scene.
-         */
+        /** @brief Create an auxiliary scene with rendering and physics disabled. */
         Scene &CreateScene();
 
-        /**
-         * @brief Clear all unused scenes.
-         * This method is called every frame to ensure that only active scenes are kept in memory.
-         *
-         * TODO: Currently implement shared_ptr to manage scene memory. May need better management.
-         */
+        /** @brief Release scenes held only by the world registry. */
         void ClearUnusedScenes();
 
         /**
-         * @brief Save the main scene to a level_asset.
-         * @param level_asset The level_asset to save the scene to.
+         * @brief Save the main scene, active camera and skybox.
+         *
+         * @param level_asset Destination level.
          */
         void SaveLevelToAsset(LevelAsset &level_asset);
 
@@ -140,13 +109,14 @@ namespace Engine {
         AssetRef m_skybox_material{};
 
     private:
-        /// @brief Filter light components and update the light data.
-        /// TODO: need futher discussion. Did not use the light manager in scene data manager for now.
+        /**
+         * @brief Publish scene lights.
+         *
+         * @param scene_data_manager Renderer scene data.
+         */
         void UpdateLightData(RenderSystemState::SceneDataManager &scene_data_manager);
 
-        /// Component IDs of the flagged lights already warned about being
-        /// demoted to unshadowed lighting. Kept so a hand-edited scene with
-        /// several flagged lights warns once instead of once per frame.
+        /** @brief Lights with an active shadow-caster conflict warning. */
         std::unordered_set<uint32_t> m_demoted_shadow_lights{};
     };
 } // namespace Engine

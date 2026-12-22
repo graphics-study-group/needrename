@@ -31,13 +31,10 @@ int main(int argc, char **argv) {
 
     auto cmc = MainClass::GetInstance();
     cmc->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_VERBOSE);
-    // The frame pipeline is a script asset: the VM comes up with the engine, before
-    // anything (a level or this test) can install a graph.
     cmc->LoadBuiltinAssets(BuiltinAssetsDir());
 
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Loading project");
     cmc->LoadProject(project_path);
-    // A level that names no pipeline script leaves the frame to the built-in default.
     if (!cmc->HasRenderGraph() && !cmc->InstallDefaultPipeline()) {
         std::cerr << "project_loading_test: the default pipeline did not install" << std::endl;
         return 1;

@@ -142,16 +142,7 @@ if (NOT EMSCRIPTEN)
     add_subdirectory(glslang EXCLUDE_FROM_ALL SYSTEM)
 endif()
 
-# Luau: the script runtime's VM and compiler, plus the analysis library the
-# engine's `luau-analyze` host tool is built from. The cache options force the
-# vendored tree to exactly what the engine consumes:
-#   - no CLI: the engine ships its own analyzer (tools/luau_analyze), which can
-#     load the engine's declaration files; upstream's CLI cannot.
-#   - no tests.
-#   - no web module: its CMake adds legacy `-fexceptions` to Luau's own targets,
-#     which would override the browser build's ambient `-fwasm-exceptions` and
-#     split exception modes across the link. The VM itself defaults to C++
-#     exception handling (LUA_USE_LONGJMP is 0), which is what wasm-EH needs.
+# Luau shares the engine exception mode across the runtime and host tools.
 set(LUAU_BUILD_CLI OFF CACHE BOOL "Luau: do not build upstream's CLI tools" FORCE)
 set(LUAU_BUILD_TESTS OFF CACHE BOOL "Luau: do not build upstream's tests" FORCE)
 set(LUAU_BUILD_WEB OFF CACHE BOOL "Luau: do not build the web module" FORCE)

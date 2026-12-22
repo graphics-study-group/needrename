@@ -1,7 +1,3 @@
-// Headless exercise of script assets: importing a `.luau` file, the database
-// round-trip, scene save/load restoring the reference and the property values, and
-// `require` caching across two components.
-
 #include <SDL3/SDL.h>
 
 #include <Asset/AssetDatabase/AssetPath.h>
@@ -58,7 +54,7 @@ return Probe
 )LUAU";
 
     const char *HELPER_SOURCE = R"LUAU(
--- A module body runs once per VM per asset: the identity below is created here.
+-- Table identity tracks module reuse across require calls.
 return { id = {} }
 )LUAU";
 
@@ -91,8 +87,6 @@ int main() {
     auto main_class = MainClass::GetInstance();
     main_class->Initialize(&options, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_INFO);
 
-    // A scratch project: the importer persists into whatever database the runtime
-    // names, so pointing that at a temp directory keeps the build tree clean.
     const std::filesystem::path project_dir = std::filesystem::temp_directory_path() / "needrename_script_asset_test";
     std::filesystem::remove_all(project_dir);
     std::filesystem::create_directories(project_dir);
@@ -116,8 +110,6 @@ int main() {
     Check(probe_guid.has_value(), "the imported script is registered through the database");
     Check(helper_guid.has_value(), "the required module is registered through the database");
 
-    // Reloading compiles: the source comes back from the sidecar and the class
-    // declarations come back from executing it.
     auto *probe_asset = dynamic_cast<ScriptAsset *>(asset_manager.LoadAssetImmediately(*probe_guid));
     Check(probe_asset != nullptr, "the imported asset loads as a ScriptAsset");
     if (probe_asset != nullptr) {
@@ -131,7 +123,6 @@ int main() {
 
     Scene &scene = main_class->GetSystem<WorldSystem>().GetMainSceneRef();
 
-    // --- scene save/load restores the reference and the tuned values ---
     GameObject &object = scene.CreateGameObject();
     object.m_name = "authored";
     ScriptComponent &component = scene.CreateComponent<ScriptComponent>(object);
@@ -172,7 +163,7 @@ int main() {
         Check(restored_component->IsRunning(), "the restored instance is running");
     }
 
-    // --- require: one module per asset per VM, both spellings ---
+    // Both paths resolve to the same module in this VM.
     const auto main_guid = database.GetGUID(AssetPath{"res://scripts/main.asset"});
     Check(main_guid.has_value(), "the requiring script imported");
     auto *main_asset = dynamic_cast<ScriptAsset *>(asset_manager.LoadAssetImmediately(*main_guid));

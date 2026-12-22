@@ -65,31 +65,16 @@ if (ENGINE_RHI_BACKEND_WEBGPU)
     anro_add_test(webgpu_submission_path_test LINK "EngineRhi" FOLDER tests/engine/headless)
 endif()
 
-# The script runtime is portable: it drives components through the existing tick
-# queue and names no backend type.
 anro_add_test(script_system_test LINK "EngineScript" FOLDER tests/engine/headless)
 anro_add_test(script_runtime_test LINK "Engine" FOLDER tests/engine/headless)
-# Script assets: importing, the database round-trip, scene save/load, and require.
 anro_add_test(script_asset_test LINK "Engine" FOLDER tests/engine/headless)
-# Reports per-frame script drive cost and proxy-crossing cost; asserts nothing.
 anro_add_test(script_benchmark_test LINK "Engine" FOLDER tests/engine/headless)
-# The VM call boundary: a script catching its own error, and an escaping error
-# being contained per instance (the host-side half of the browser smoke).
 anro_add_test(script_pcall_test LINK "Engine" FOLDER tests/engine/headless)
-# A pipeline script builds a frame graph; a C++ twin builds the same one. The test
-# also covers atomic installation and pass-error containment.
 anro_add_test(script_pipeline_test LINK "Engine" FOLDER tests/engine/headless)
-# The engine's default frame pipeline is a builtin script asset: it registers in the
-# builtin mount, loads, builds the shipped pass structure, and answers the host options
-# it is given. Vulkan-only because it builds the render stack's graph.
 if (ENGINE_RHI_BACKEND_VULKAN)
     anro_add_test(default_pipeline_test LINK "Engine" FOLDER tests/engine/headless)
 endif()
-# The shipped pipeline scripts are type-checked against the engine and facade
-# declarations on every native test run, so a script that stops matching the
-# registry (or the facade) fails the suite instead of the frame loop. The default
-# pipeline's source is its asset's sidecar, named after the asset and the extra-data
-# slot it occupies.
+# Load engine declarations in dependency order before checking the pipeline.
 if (NOT EMSCRIPTEN AND TARGET luau_analyze)
     add_test(
         NAME luau_analyze_pipeline_scripts

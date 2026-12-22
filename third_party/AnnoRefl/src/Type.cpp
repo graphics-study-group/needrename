@@ -114,11 +114,8 @@ namespace AnnoRefl {
 
     void Type::CollectMethods(MethodOverloads &methods, std::unordered_set<std::string> &seen) const {
         for (const auto &[mangled_name, method] : m_methods) {
-            // Constructors are registered as methods but are not part of a type's
-            // method surface: dynamic construction has CreateInstance.
             if (mangled_name.rfind(k_constructor_name, 0) == 0) continue;
-            // A diamond-shaped hierarchy reaches one base method twice; the first
-            // visit wins, which is the most derived declaration of that signature.
+            // A diamond hierarchy can reach the same inherited method twice.
             if (!seen.insert(mangled_name).second) continue;
             methods[method->GetName()].push_back(method);
         }

@@ -41,7 +41,6 @@ if (ENGINE_RHI_BACKEND_WEBGPU)
 endif()
 
 if (EMSCRIPTEN)
-    # Exercise VM exceptions independently of WebGPU support and project data.
     add_executable(script_pcall_smoke script_pcall_smoke.cpp)
     target_link_libraries(script_pcall_smoke PRIVATE EngineScript)
     set_target_properties(script_pcall_smoke PROPERTIES SUFFIX ".html")

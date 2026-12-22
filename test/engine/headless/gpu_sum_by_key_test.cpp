@@ -488,8 +488,6 @@ int main() {
     }
 
     // ── Scenario H: per-call argument and buffer validation ───────────────
-    // Geometry is per call now, so the checks the constructor used to own are the
-    // caller's contract at every Record.
     {
         constexpr uint32_t kEntries = 300;
         constexpr uint32_t kMaxKey = 32;

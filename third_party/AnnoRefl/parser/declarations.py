@@ -1,25 +1,10 @@
-"""Luau type declarations derived from the reflected surface.
-
-One pass produces both the runtime registration code and the declarations, so the
-script-facing contract cannot drift from the registry. This module holds the only
-hand-maintained part: the table that spells a registered C++ type in Luau.
-
-Any type the table does not know, and that is not a type this parser run declares
-(or a parent module declares), falls back to `OPAQUE_PLACEHOLDER` and is recorded
-in `DeclarationModule.unmapped_types` so the generation log marks the gap instead
-of failing the build.
-"""
+"""Generate Luau declarations from reflected C++ types."""
 
 import re
 
-# Strict-mode-friendly placeholder for a type the mapping does not cover. `any`
-# keeps analysis passing (it opts the value out of checking) rather than turning
-# every use of an unmapped member into a type error.
 OPAQUE_PLACEHOLDER = "any"
 
-# Exact registered-name -> Luau type mappings.
 EXACT_TYPE_MAPPINGS = {
-    # Void only ever appears as a return type; there it means "no annotation".
     "void": "()",
     # Scalars.
     "bool": "boolean",
@@ -79,21 +64,17 @@ EXACT_TYPE_MAPPINGS = {
     "std::string_view": "string",
     "char *": "string",
     "unsigned char *": "string",
-    # Vectors: Luau's native vector is the script-side spelling of a 3- (or fewer)
-    # component float vector, and the runtime proxy marshals glm vectors into it.
+    # GLM vectors map to native Luau vectors.
     "glm::vec2": "vector",
     "glm::vec3": "vector",
     "glm::vec4": "vector",
-    # Nothing sensible to say about matrices or quaternions in Luau's type system
-    # yet; scripts that touch them go through the proxy unchecked.
+    # Matrix and quaternion values use the opaque type.
     "glm::mat3": OPAQUE_PLACEHOLDER,
     "glm::mat4": OPAQUE_PLACEHOLDER,
     "glm::quat": OPAQUE_PLACEHOLDER,
 }
 
-# Standard containers: containers map structurally, so no per-instantiation entry
-# is needed. The libc++ spellings are included because the parser runs on Linux
-# too, where a type reaches it as `std::__1::vector<...>`.
+# Container spellings include the libc++ inline namespace.
 _PREFIX_POINTERS = ("std::shared_ptr", "std::unique_ptr", "std::weak_ptr")
 _PREFIX_ARRAYS = ("std::vector", "std::array", "std::span")
 _PREFIX_POINTERS += tuple(name.replace("std::", "std::__1::") for name in _PREFIX_POINTERS)
@@ -107,13 +88,7 @@ _LUAU_KEYWORDS = {
 
 
 def luau_identifier(type_name: str) -> str:
-    """Spell a registered C++ type name as a Luau identifier.
-
-    `::`, template brackets and spaces cannot appear in an identifier, so they
-    become underscores: `Engine::GameObject` is `Engine_GameObject`. The mapping is
-    stable and collisions are not possible for distinct qualified names because
-    `::` is the only separator the registry uses.
-    """
+    """Convert a qualified C++ name to a Luau identifier."""
     identifier = re.sub(r"[<>,: *&\[\]()]", "_", type_name)
     identifier = re.sub(r"_+", "_", identifier).strip("_")
     if not identifier:
@@ -168,7 +143,6 @@ class MethodOverload:
 
     def __init__(self, parameter_types, return_type):
         self.parameter_types = parameter_types
-        # None for a void return, which Luau declarations spell by omitting it.
         self.return_type = return_type
 
 
@@ -182,7 +156,6 @@ class ClassDeclaration:
     def __init__(self, type_name, class_identifier):
         self.cpp_name = type_name.full_name
         self.name = class_identifier
-        # Filled in by DeclarationModule: the declared base class, or None.
         self.base = None
         self.fields = []
         self.methods = []
@@ -193,13 +166,10 @@ class DeclarationModule:
 
     def __init__(self, parser):
         self.parser = parser
-        # type name -> set of "Class.member" sites that used it
         self.unmapped_types = {}
         self.enums = []
         self.classes = []
         self._build()
-
-    # --- type mapping -----------------------------------------------------
 
     def _record_unmapped(self, cpp_name, site):
         self.unmapped_types.setdefault(cpp_name, set()).add(site)
@@ -211,16 +181,13 @@ class DeclarationModule:
     def map_type_name(self, cpp_name, site):
         name = cpp_name.strip()
 
-        # An exact entry wins over the structural rules below: `char *` is a string,
-        # not a nullable number, and a matrix has no number-like spelling.
+        # Exact mappings take precedence over pointer and container rules.
         if name in EXACT_TYPE_MAPPINGS:
             mapped = EXACT_TYPE_MAPPINGS[name]
             if mapped == OPAQUE_PLACEHOLDER:
                 self._record_unmapped(name, site)
             return mapped
 
-        # Qualifiers and indirections: a reference is the value itself, a pointer
-        # can be null.
         if name.startswith("const "):
             return self.map_type_name(name[len("const ") :], site)
         if name.endswith("&&"):
@@ -239,8 +206,6 @@ class DeclarationModule:
             self._record_unmapped(name, site)
             return OPAQUE_PLACEHOLDER
 
-        # A type this run declares, or a parent module declares: reference the
-        # declaration by name so inheritance and cross-module members resolve.
         if name in self.parser.types or name in self.parser.enums or name in self.parser.type_file_map:
             return luau_identifier(name)
 
@@ -252,8 +217,6 @@ class DeclarationModule:
             return "{%s}" % self.map_type_name(field.element_type_full_name, site)
         return self.map_type(field.type, site)
 
-    # --- model building ---------------------------------------------------
-
     def _is_declared_type(self, full_name):
         """Whether a declaration for this C++ type exists (here or in a parent)."""
         return (
@@ -263,13 +226,7 @@ class DeclarationModule:
         )
 
     def _declared_base(self, type_name):
-        """The first base type that has a declaration, or None.
-
-        `extends` needs the superclass to be declared first and Luau declares one
-        superclass per extern type, so multiple inheritance keeps the first
-        declarable base. A base that no module reflects is not referenced at all:
-        it would name a type nothing declares.
-        """
+        """Select the first reflected base for Luau single inheritance."""
         for base_type in type_name.base_types:
             if self._is_declared_type(base_type.full_name):
                 return luau_identifier(base_type.full_name)
@@ -310,8 +267,6 @@ class DeclarationModule:
                 site = "%s.%s" % (full_name, field.name)
                 declaration.fields.append(FieldDeclaration(field.name, self.map_field(field, site)))
 
-            # Group overloads by name, preserving declaration order so the output
-            # is stable between runs.
             grouped = {}
             for method in type_name.methods:
                 grouped.setdefault(method.name, []).append(method)
@@ -329,8 +284,6 @@ class DeclarationModule:
                 declaration.methods.append(MethodDeclaration(method_name, overloads))
 
             self.classes.append(declaration)
-
-    # --- template helpers -------------------------------------------------
 
     def enum_type_expression(self, enum_declaration):
         if not enum_declaration.values:

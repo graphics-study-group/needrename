@@ -15,8 +15,6 @@ namespace Engine::ScriptBridge {
     namespace {
         using namespace AnnoRefl;
 
-        // The proxy's member tables live inside its class's metatable, which Lua only
-        // reaches through __index/__newindex.
         constexpr const char *FIELDS_KEY = "__fields";
         constexpr const char *METHODS_KEY = "__methods";
         constexpr const char *CLASS_KEY = "__class";
@@ -31,14 +29,9 @@ namespace Engine::ScriptBridge {
         struct MethodBinding {
             std::shared_ptr<const Type> owner{};
             std::string name{};
-            // Sorted by parameter count, so a call matches in one pass.
             std::vector<std::shared_ptr<const Method>> overloads{};
         };
 
-        // Bindings describe registry entries, which live for the process; proxy
-        // closures hold them as upvalues.
-
-        /// @brief How a registry type crosses the boundary.
         enum class Marshal {
             Unsupported,
             Bool,
@@ -115,7 +108,6 @@ namespace Engine::ScriptBridge {
             return Marshal::Unsupported;
         }
 
-        /// @brief Strip const and pointer layers, so marshalling sees the value type.
         std::shared_ptr<const Type> PeelType(std::shared_ptr<const Type> type) {
             while (type) {
                 if (type->GetTypeKind() == Type::TypeKind::Const) {
@@ -132,8 +124,6 @@ namespace Engine::ScriptBridge {
         bool IsConstType(const std::shared_ptr<const Type> &type) {
             return type && type->GetTypeKind() == Type::TypeKind::Const;
         }
-
-        // --- proxy plumbing -------------------------------------------------
 
         void DestroyProxy(lua_State *, void *data) {
             static_cast<ScriptObjectRef *>(data)->~ScriptObjectRef();
@@ -181,8 +171,7 @@ namespace Engine::ScriptBridge {
                 }
                 start = dot + 1;
             }
-            // The type is returned by value so a per-access const wrapper stays alive
-            // as long as the caller holds it.
+            // Keep the resolved type alive through the access.
             return {current.GetType(), current.GetDataPtr()};
         }
 
@@ -219,8 +208,6 @@ namespace Engine::ScriptBridge {
         child.path = path.empty() ? name : path + "." + name;
         return child;
     }
-
-    // --- marshalling ----------------------------------------------------
 
     namespace {
         void PushScalar(lua_State *L, Var &var, Marshal marshal) {
@@ -425,8 +412,6 @@ namespace Engine::ScriptBridge {
             }
         }
 
-        /// @brief Read a member of a proxy: a live proxy for a reflected member,
-        /// its value otherwise.
         void PushMember(lua_State *L, ScriptObjectRef &root, const FieldBinding &binding) {
             const auto &name = binding.name;
             auto [type, data] = root.Resolve();
@@ -549,8 +534,6 @@ namespace Engine::ScriptBridge {
         return type_name != nullptr ? type_name : "unknown";
     }
 
-    // --- proxy entry points ---------------------------------------------
-
     void PushPinnedValue(lua_State *L, const ScriptObjectRef &origin, Var var) {
         ScriptObjectRef ref{};
         ref.resolve = origin.resolve;
@@ -569,9 +552,8 @@ namespace Engine::ScriptBridge {
     }
 
     namespace {
-        /// @brief Build the member tables for one class into `metatable_index`.
         void BuildMembers(lua_State *L, const std::shared_ptr<const Type> &type, int metatable_index) {
-            lua_newtable(L); // fields
+            lua_newtable(L);
             const int fields_index = lua_gettop(L);
 
             for (const auto &[name, field] : type->GetAllFields()) {
@@ -584,7 +566,7 @@ namespace Engine::ScriptBridge {
                 lua_setfield(L, fields_index, name.c_str());
             }
 
-            lua_newtable(L); // methods
+            lua_newtable(L);
             const int methods_index = lua_gettop(L);
             for (const auto &[name, overloads] : type->GetMethods()) {
                 auto *binding = new (lua_newuserdatadtor(L, sizeof(MethodBinding), [](lua_State *, void *p) {
@@ -597,8 +579,6 @@ namespace Engine::ScriptBridge {
                 lua_setfield(L, methods_index, name.c_str());
             }
 
-            // lua_setfield pops the value it stores, and the methods table is on top:
-            // store it first, then the fields table.
             lua_setfield(L, metatable_index, METHODS_KEY);
             lua_setfield(L, metatable_index, FIELDS_KEY);
         }
@@ -643,9 +623,7 @@ namespace Engine::ScriptBridge {
                 }
             }
 
-            // Methods resolve whether or not the object is alive: the closure reports
-            // the object's state itself, which is a much better error than "cannot
-            // call a nil value" once the object is gone.
+            // The method closure reports expired targets at call time.
             luaL_getmetafield(L, 1, METHODS_KEY);
             if (lua_istable(L, -1)) {
                 lua_getfield(L, -1, name);
@@ -708,7 +686,6 @@ namespace Engine::ScriptBridge {
             return 1;
         }
 
-        /// @brief Call a reflected method on the proxy in slot 1.
         int MethodCall(lua_State *L) {
             auto *binding = static_cast<MethodBinding *>(lua_touserdata(L, lua_upvalueindex(1)));
             auto *self = GetRef(L, 1);
@@ -743,8 +720,6 @@ namespace Engine::ScriptBridge {
                 hooks->crossing(L);
             }
 
-            // One storage slot per parameter, sized from the registry type, then
-            // the script's arguments coerced into them.
             const auto &parameter_types = chosen->GetParameterTypes();
             std::vector<std::vector<uint8_t>> storage{};
             storage.reserve(parameter_types.size());
@@ -791,7 +766,7 @@ namespace Engine::ScriptBridge {
             }
             lua_pop(L, 1);
 
-            lua_newtable(L); // metatable
+            lua_newtable(L);
             const int metatable_index = lua_gettop(L);
 
             lua_pushstring(L, class_name.c_str());
@@ -809,7 +784,6 @@ namespace Engine::ScriptBridge {
             lua_setfield(L, metatable_index, "__metatable");
             lua_setreadonly(L, metatable_index, true);
 
-            // Cache under the class name, then leave the metatable alone on the stack.
             lua_pushvalue(L, metatable_index);
             lua_setfield(L, metatables_index, class_name.c_str());
             lua_remove(L, metatables_index);

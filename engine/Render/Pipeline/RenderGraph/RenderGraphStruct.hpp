@@ -62,13 +62,7 @@ namespace Engine {
         std::vector<Subpass> subpasses{};
     };
 
-    /**
-     * @brief The structure of one pass, as the builder declared it.
-     *
-     * Names and declared accesses are what an equivalence check compares between two
-     * graphs that should be the same pipeline: they are the builder's decisions, not
-     * the compiler's reordering.
-     */
+    /** @brief Pass name and resource accesses in the graph declaration. */
     struct RENDER_API RenderGraphPassSummary {
         std::string name{};
         std::vector<std::pair<RGTextureHandle, Rhi::MemoryAccessTypeImageBits>> image_accesses{};
@@ -82,29 +76,19 @@ namespace Engine {
         std::unordered_map<RGTextureHandle, Rhi::MemoryAccessTypeImageBits> first_persistent_texture_access,
             last_persistent_texture_access;
 
-        /// @brief The last access every texture sees in the compiled pass sequence.
-        ///
-        /// This is a product of compilation, not an authoring decision: the graph knows
-        /// which pass touches a resource last, its author does not. Frame completion
-        /// reads the present texture's entry instead of being told the value from
-        /// outside, which is what lets a graph whose final pass varies (bloom, GUI
-        /// overlay, a script-authored pipeline) stay correct without caller-side
-        /// knowledge of its topology.
+        /** @brief Final access of each texture in compiled pass order. */
         std::unordered_map<RGTextureHandle, Rhi::MemoryAccessTypeImageBits> last_texture_access;
 
         std::unordered_map<RGTextureHandle, OwnedRenderTargetTextureVariant> transient_texture_storage;
 
-        /// @brief Buffers the graph declared, materialized at compile time and owned here.
-        ///
-        /// The raw pointers in `buffer_mapping` point into this storage, which is
-        /// why it is keyed the same way and lives as long as the graph does.
+        /** @brief Transient buffers owned by the graph. */
         std::unordered_map<RGBufferHandle, std::unique_ptr<Rhi::DeviceBuffer>> transient_buffer_storage;
 
         std::unordered_map<RGTextureHandle, RenderTargetTextureVariant> texture_mapping;
 
         std::unordered_map<RGBufferHandle, const Rhi::DeviceBuffer *> buffer_mapping;
 
-        /// @brief The passes as declared, in declaration order.
+        /** @brief Passes in declaration order. */
         std::vector<RenderGraphPassSummary> pass_summaries{};
 
         RenderGraph2ExtraInfo() = default;

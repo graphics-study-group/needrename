@@ -225,13 +225,6 @@ namespace Engine {
                 return ret;
             }
 
-            /**
-             * @brief Materialize buffers from the `buffer_creation_info`.
-             *
-             * The allocator stays a detail of the graph: a graph author declares
-             * what the buffer is for and how large it is, and compilation takes
-             * the storage from the render system.
-             */
             std::unordered_map<RGBufferHandle, std::unique_ptr<Rhi::DeviceBuffer>> MaterializeRenderBuffers(
                 RenderSystem &s
             ) const {
@@ -776,8 +769,7 @@ namespace Engine {
         }
 
         RenderGraph2ExtraInfo e{};
-        // The declarations survive compilation: an equivalence check compares two
-        // builds of the same pipeline by them.
+        // Pass summaries follow declaration order.
         for (const auto &pass : pimpl->passes) {
             RenderGraphPassSummary summary{};
             summary.name = pass.name;
@@ -809,10 +801,7 @@ namespace Engine {
             e.first_persistent_texture_access[r] = a.front().second;
             e.last_persistent_texture_access[r] = a.back().second;
         }
-        // The last access of every texture, transient or imported, read off the
-        // *compiled* sequence: after a swap the final writer of a resource is whatever
-        // the ordered passes end up doing with it, and that is what frame completion
-        // needs for the present texture.
+        // Presentation uses the final access in compiled order.
         for (const auto &[r, a] : reordered_usage.image_usages) {
             if (a.empty()) continue;
             e.last_texture_access[r] = a.back().second;

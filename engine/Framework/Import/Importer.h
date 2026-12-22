@@ -7,29 +7,23 @@
 #include <string>
 
 namespace Engine::Importer {
-    /**
-     * @brief A handler that turns one external file into project assets.
-     *
-     * @param resourcePath The file to import.
-     * @param path_in_project The project folder the assets belong in.
-     */
+    /** @brief Imports a source file into a project folder. */
     using ImportHandler = std::function<void(const std::filesystem::path &, const std::filesystem::path &)>;
 
     /**
-     * @brief Teach the importer one more file extension.
+     * @brief Register an asset importer by file extension.
      *
-     * The engine's own formats (.obj, .gltf, .urdf) are built in. A module that
-     * owns an asset kind registers its handler here at bootstrap instead, so this
-     * header and the framework DLL never depend on the modules above them.
-     *
-     * @param extension The extension to claim, with its dot (".luau").
-     * @param handler The handler to run for that extension.
+     * @param extension File extension including the leading dot.
+     * @param handler Import callback for matching files.
      */
     FRAMEWORK_API void RegisterImportHandler(std::string extension, ImportHandler handler);
 
-    /// @brief Load an external resource, copy to the project asset directory.
-    /// @param resourcePath Path to the external resource
-    /// @param path_in_project Path to the output asset file
+    /**
+     * @brief Import an external resource into the project.
+     *
+     * @param resourcePath Source file.
+     * @param path_in_project Destination folder in the project.
+     */
     FRAMEWORK_API void ImportExternalResource(
         std::filesystem::path resourcePath, std::filesystem::path path_in_project
     );

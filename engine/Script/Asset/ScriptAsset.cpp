@@ -9,9 +9,7 @@
 
 namespace Engine {
     namespace {
-        /// @brief The extra-data key naming the source sidecar.
         constexpr const char *SOURCE_EXTRA_DATA_KEY = "source_extra_data_id";
-        /// @brief The sidecar extension: the human-authored form, not a compiled one.
         constexpr const char *SOURCE_SIDECAR_EXTENSION = ".luau";
     } // namespace
 

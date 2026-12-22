@@ -119,12 +119,7 @@ namespace {
         }
     }
 
-    /// @brief Everything the editor's frame loop uses, owned by the page rather than by `main`.
-    ///
-    /// The browser leaves the caller's frame when it registers the loop, and wasm exceptions run the
-    /// destructors of the frames they cross. A loop that captured `RunExample`'s locals by reference
-    /// would keep calling into destroyed objects - a destroyed `MainClass` takes the render system
-    /// with it. Held on the heap, the state outlives the frame that started the run.
+    // Shared by the browser callbacks after the startup stack unwinds.
     struct RunState {
         std::shared_ptr<MainClass> m_main_class{};
         std::shared_ptr<Editor::EditorMainClass> m_editor_main_class{};
@@ -132,8 +127,7 @@ namespace {
         AssetManager *m_asset_manager{};
         WorldSystem *m_world_system{};
         GUISystem *m_gui_system{};
-        // Created where the run always created it: the window's constructor builds the inspector,
-        // which needs the reflection registry and the asset database startup fills in.
+        // Inspector construction requires registered types and a mounted asset database.
         std::unique_ptr<Editor::MainWindow> m_main_window{};
         std::shared_ptr<Editor::SceneWidget> m_scene_widget{};
         std::shared_ptr<Editor::GameWidget> m_game_widget{};
@@ -175,16 +169,11 @@ int main(int argc, char **argv) {
     try {
         return RunExample(argc, argv);
     } catch (const std::exception &error) {
-        // Installed executables must fail with a diagnostic, not a crash. The shared report also
-        // puts the message on the page, where an exception before the loop starts would otherwise
-        // leave nothing but a canvas that never draws.
         return ExampleSupport::ReportFatal(error.what());
     }
 }
 
 int RunExample(int argc, char **argv) {
-    // The engine resolves its data root by looking next to the executable; a browser page
-    // has no such place, so the shared utility points the root at the preloaded tree.
     ExampleSupport::PointDataRootAtPreload();
 
     const ExampleOptions options = ParseArguments(argc, argv);
@@ -192,10 +181,7 @@ int RunExample(int argc, char **argv) {
     std::filesystem::path project_template_path(ProjectsDir());
     project_template_path = project_template_path / "test_project";
 
-    // Runtime scratch: the working copy of the project is materialised in the
-    // platform's temporary directory. It must not land in the working directory,
-    // because that may be the product directory, which has to stay exactly what
-    // the build assembled. `--keep-project` logs the path for inspection.
+    // Use --keep-project to inspect the temporary project.
     const std::filesystem::path project_path = std::filesystem::temp_directory_path() / "needrename_editor_project";
 
     SDL_Init(SDL_INIT_VIDEO);
@@ -203,11 +189,8 @@ int RunExample(int argc, char **argv) {
     int screenWidth = 1280;
     int screenHeight = 720;
 #if defined(__EMSCRIPTEN__)
-    // A page has exactly one display, and its reported size is the browser window's; the engine
-    // sizes the canvas from these numbers, so they are the page's viewport rather than a mode.
+    // The browser display size tracks the viewport.
 #else
-    // Prefer the second monitor when there is one (the editor was written for a dual-head setup),
-    // and fall back to the primary when there is not.
     auto displayMode = SDL_GetDesktopDisplayMode(1);
     if (displayMode == nullptr) {
         displayMode = SDL_GetDesktopDisplayMode(0);
@@ -222,8 +205,6 @@ int RunExample(int argc, char **argv) {
 
     ResetExampleProject(project_template_path, project_path);
 
-    // The run's state is owned by the page, not by this frame: a page registers its loop and then
-    // leaves this frame behind (see RunState).
     auto state = std::make_shared<RunState>();
     state->m_project_path = project_path;
     state->m_keep_project = options.keep_project;
@@ -267,8 +248,7 @@ int RunExample(int argc, char **argv) {
 
     auto rgb = std::make_unique<Editor::EditorRenderGraphBuilder>(*state->m_render_system);
     RGTextureHandle scene_color_id, game_color_id;
-    // Build the graph at the size the window actually presents at, not at the display's size: the
-    // final target is copied into the surface, and a mismatch would present a sub-rectangle.
+    // Match the graph extent to the presentation surface.
     const Rhi::Extent2D present_extent = state->m_render_system->GetPresentProvider().GetExtent();
     state->m_render_graph = rgb->BuildEditorRenderGraph(
         present_extent.width,
@@ -300,8 +280,6 @@ int RunExample(int argc, char **argv) {
 
     state->m_max_frames = options.max_frame_count;
 #if defined(__EMSCRIPTEN__)
-    // A page has no command line the shell can set from a URL, and a headless capture needs a
-    // finite run; `?frames=N` is that bound. Without it the editor runs until the page is closed.
     if (state->m_max_frames == std::numeric_limits<int64_t>::max()) {
         const int64_t browser_limit = BrowserFrameLimit();
         if (browser_limit > 0) {
@@ -309,13 +287,6 @@ int RunExample(int argc, char **argv) {
         }
     }
 #endif
-    // One loop for both targets via the shared helper: the desktop runs a plain `while`,
-    // and the browser hands each frame to the page's own animation loop - a loop that
-    // sleeps inside `main` was what held the turns the device callbacks need. The
-    // post-loop work rides in the finish callback so a browser page runs it too.
-    //
-    // Both callbacks hold `state` by value, which is what keeps the run's objects alive once the
-    // browser has taken the loop and left this frame behind.
     ExampleSupport::RunExampleLoop(
         [state]() {
             if (state->m_on_quit || state->m_frame_count >= state->m_max_frames) {
@@ -377,9 +348,7 @@ int RunExample(int argc, char **argv) {
             state->m_world_system->GetMainSceneRef().FlushPhysics(*state->m_render_system);
 
             state->m_world_system->UpdateRendererData(*state->m_render_system);
-            // Size the render-owned model matrices buffer for this frame's rigid
-            // body slot count before StartFrame writes the frame's descriptor set,
-            // so the handle bound for the frame is final.
+            // Finalize capacity before StartFrame binds the buffer.
             if (auto *phys_scene = state->m_world_system->GetMainSceneRef().GetPhysicsScene()) {
                 state->m_render_system->GetSceneDataManager().EnsureModelMatricesCapacity(
                     phys_scene->GetGpuBuffers().rigid_body_slot_count
@@ -390,8 +359,6 @@ int RunExample(int argc, char **argv) {
             state->m_main_window->Render();
 
             if (state->m_render_system->StartFrame() == std::numeric_limits<uint32_t>::max()) {
-                // Swapchain out of date after the recreation retry: skip this
-                // frame (frame state untouched, next frame resumes cleanly).
                 return true;
             }
 
@@ -400,10 +367,7 @@ int RunExample(int argc, char **argv) {
             if (state->m_main_window->m_is_playing) {
                 state->m_main_class->GetSystem<PhysicsSystem>().GPUStep(cb.GetEncoder());
             }
-            // Model matrix production is NOT gated on the play state: the physics
-            // driven renderers read their transforms from this buffer in both
-            // states, so every rendered frame produces them, after the step and
-            // before the render graph's passes.
+            // Both edit and play modes render physics-driven transforms.
             if (auto *phys_scene = state->m_world_system->GetMainSceneRef().GetPhysicsScene()) {
                 state->m_main_class->GetSystem<PhysicsSystem>().GPUCalcModelMatrices(
                     *phys_scene, cb.GetEncoder(), state->m_render_system->GetSceneDataManager().GetModelMatricesBuffer()

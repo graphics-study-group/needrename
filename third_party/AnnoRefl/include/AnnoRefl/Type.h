@@ -38,7 +38,7 @@ namespace AnnoRefl {
         // The map between type name and std::type_index
         static std::unordered_map<std::string, std::type_index> s_name_index_map;
 
-        /// @brief The overloads of one method name.
+        /** @brief Reflected overloads grouped by method name. */
         using MethodOverloads = std::unordered_map<std::string, std::vector<std::shared_ptr<const Method>>>;
 
         enum class TypeKind {
@@ -92,23 +92,27 @@ namespace AnnoRefl {
         // Delete an object of the type
         void DeleteObject(void *obj) const;
 
-        // Add a constructor to the type
-        /// @param func the member function wrapper
-        /// @param parameter_types the constructor's declared parameter types, in
-        ///        declaration order; the generated registration code passes one
-        ///        `GetType<ArgT>()` per parameter
+        /**
+         * @brief Register a reflected constructor.
+         *
+         * @param func Constructor wrapper.
+         * @param parameter_types Parameter types in declaration order.
+         */
         template <typename... Args>
         void AddConstructor(
             const WrapperMemberFunc &func, std::vector<std::shared_ptr<const Type>> parameter_types = {}
         );
 
-        /// @brief Add a member function to the type.
-        /// @param name the name of the function
-        /// @param func the member function wrapper
-        /// @param return_type the return type of the function
-        /// @param parameter_types the function's declared parameter types, in declaration order
-        /// @param is_const whether the function is const
-        /// @param return_value_needs_free whether the return value needs to be freed (only void functions should be false)
+        /**
+         * @brief Register a reflected method overload.
+         *
+         * @param name Declared method name.
+         * @param func Member function wrapper.
+         * @param return_type Reflected return type.
+         * @param parameter_types Parameter types in declaration order.
+         * @param is_const Whether the method is const.
+         * @param return_value_needs_free Whether the result owns its storage.
+         */
         template <typename... Args>
         void AddMethod(
             const std::string &name,
@@ -156,16 +160,19 @@ namespace AnnoRefl {
          * @return size_t representing the size of the type in bytes
          */
         size_t GetTypeSize() const;
+
         /**
          * @brief Check if the type is reflectable.
          */
         bool IsReflectable() const;
+
         /**
          * @brief Check if the type is derived from another type.
          * @param base_type the base type to check against
          * @return true if the type is derived from base_type, false otherwise
          */
         bool IsDerivedFrom(std::shared_ptr<const Type> &base_type) const;
+
         /**
          * @brief Get the kind of the type.
          * @return TypeKind enum value representing the kind of the type
@@ -190,18 +197,11 @@ namespace AnnoRefl {
         /// @return the shared pointer to the Field object
         std::shared_ptr<const Field> GetField(const std::string &name) const;
 
-        /// @brief Enumerate the methods of the type, own and inherited.
-        ///
-        /// Overloads of one method share a group keyed by the method's
-        /// human-readable name; each overload reports its parameter types, return
-        /// type and constness, so a caller can pick one by name plus argument
-        /// types (or argument count) and invoke it through
-        /// @ref Method::InvokeWithArguments. Constructors stay out of the
-        /// enumeration: dynamic construction goes through @ref CreateInstance.
-        ///
-        /// @return the methods grouped by name, following the base types the same
-        ///         way @ref GetField does; within a group, overloads are ordered by
-        ///         parameter count and then by mangled name.
+        /**
+         * @brief Enumerate declared and inherited methods.
+         *
+         * @return Overloads grouped by name and ordered by arity, then by registry key.
+         */
         MethodOverloads GetMethods() const;
 
         /// @brief Get an array field of the type.

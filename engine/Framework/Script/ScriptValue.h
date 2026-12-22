@@ -10,16 +10,10 @@
 #include <string>
 
 namespace Engine {
-    /**
-     * @brief A value crossing the C++/script boundary at a call site.
-     *
-     * Arguments passed to a script method and results handed back to C++ use this
-     * small set: the scalar kinds plus strings, which is everything a method
-     * signature can name without a proxy. A `glm::vec3` marshals to Luau's native
-     * vector and back; anything that needs object identity travels as a proxy.
-     */
+    /** @brief Argument or result of a Framework script call. */
     class FRAMEWORK_API ScriptValue {
     public:
+        /** @brief Identifies the active value field. */
         enum class Kind {
             None,
             Bool,
@@ -34,24 +28,23 @@ namespace Engine {
         std::string text{};
         glm::vec3 vector{0.0f};
 
+        /** @brief Wrap a Luau boolean. */
         static ScriptValue MakeBool(bool value);
+        /** @brief Wrap a Luau number. */
         static ScriptValue MakeNumber(double value);
+        /** @brief Wrap a Luau string. */
         static ScriptValue MakeString(std::string value);
+        /** @brief Wrap a Luau vector. */
         static ScriptValue MakeVector(glm::vec3 value);
 
-        /// @brief A one-line rendering for logs and test failures.
+        /** @brief Format the value for diagnostics. */
         std::string ToString() const;
     };
 
-    /**
-     * @brief One declared script property value.
-     *
-     * This is the v1 property type set: numbers, strings, booleans, vectors, asset
-     * references, object and component handles, and enums stored as their value
-     * name. Arrays and nested tables are deliberately absent.
-     */
+    /** @brief Serializable value of a declared script property. */
     class FRAMEWORK_API ScriptPropertyValue {
     public:
+        /** @brief Identifies the active value field. */
         enum class Kind {
             None,
             Number,
@@ -73,24 +66,36 @@ namespace Engine {
         ObjectHandle object{};
         ComponentHandle component{};
 
+        /** @brief Store a number. */
         static ScriptPropertyValue MakeNumber(double value);
+        /** @brief Store a string. */
         static ScriptPropertyValue MakeString(std::string value);
+        /** @brief Store a boolean. */
         static ScriptPropertyValue MakeBool(bool value);
+        /** @brief Store a vector. */
         static ScriptPropertyValue MakeVector(glm::vec3 value);
+        /** @brief Store an asset GUID. */
         static ScriptPropertyValue MakeAsset(GUID value);
+        /** @brief Store a game object handle. */
         static ScriptPropertyValue MakeObjectHandle(ObjectHandle value);
+        /** @brief Store a component handle. */
         static ScriptPropertyValue MakeComponentHandle(ComponentHandle value);
-        /// @brief An enum value, stored by the name scripts and declarations use.
+        /** @brief Store an enum by its declared name. */
         static ScriptPropertyValue MakeEnum(std::string value_name);
 
+        /** @brief Check whether the property is unset. */
         bool IsNone() const noexcept;
+
+        /** @brief Compare the kind and the active value. */
         bool operator==(const ScriptPropertyValue &other) const noexcept;
+
+        /** @brief Test for a different kind or value. */
         bool operator!=(const ScriptPropertyValue &other) const noexcept;
-        /// @brief A one-line rendering for logs and test failures.
+        /** @brief Format the value for diagnostics. */
         std::string ToString() const;
     };
 
-    /// @brief A property a script class declares: its name, kind, and default.
+    /** @brief Name, kind and default supplied by a script class. */
     struct FRAMEWORK_API ScriptPropertyDeclaration {
         std::string name{};
         ScriptPropertyValue::Kind kind{ScriptPropertyValue::Kind::None};

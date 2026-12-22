@@ -12,7 +12,6 @@ namespace Editor {
         constexpr ImVec4 ERROR_COLOR{0.95f, 0.45f, 0.35f, 1.0f};
         constexpr ImVec4 NOTICE_COLOR{0.6f, 0.6f, 0.6f, 1.0f};
 
-        /// @brief Edit one string value in place; returns true when it changed.
         bool EditString(const char *label, const std::string &value, std::string &edited) {
             char buffer[256]{};
             std::strncpy(buffer, value.c_str(), sizeof(buffer) - 1);
@@ -23,12 +22,6 @@ namespace Editor {
             return false;
         }
 
-        /**
-         * @brief The value to show for one declaration.
-         *
-         * The bag wins when it holds a value; otherwise the class default is shown, so
-         * the inspector always states what the instance is running with.
-         */
         const Engine::ScriptPropertyValue &DisplayedValue(
             const Engine::ScriptComponent &component, const Engine::ScriptPropertyDeclaration &declaration
         ) {
@@ -104,8 +97,6 @@ namespace Editor {
                     break;
                 }
                 case Engine::ScriptPropertyValue::Kind::Enum: {
-                    // The value set lives in the reflected enum type; a free-text entry
-                    // keeps the inspector honest instead of inventing a combo of names.
                     std::string text{};
                     if (EditString(declaration.name.c_str(), value.text, text)) {
                         edited = Engine::ScriptPropertyValue::MakeEnum(std::move(text));

@@ -155,8 +155,7 @@ namespace AppPhysics {
         CameraComponent *camera_component{};
         CameraControllerComponent *camera_controller{};
 
-        /// @brief The frame graph the app records; owned by MainClass, which also owns
-        /// the pipeline-script build that produced it.
+        // Borrowed from MainClass until graph replacement or shutdown.
         RenderGraph *render_graph{};
 
         uint32_t resol_x{1280};
@@ -330,10 +329,6 @@ namespace AppPhysics {
             }
         }
 
-        /// @brief Make every dirty field's pending host writes device-visible.
-        ///
-        /// One flush per dirty field (a no-op on coherent memory), replacing the
-        /// per-call flush that `SetBodyValue` used to do.
         void FlushDirtyFieldStaging() {
             const size_t bytes = FieldBytes();
             for (size_t i = 0; i < field_staging.size(); ++i) {
@@ -688,19 +683,10 @@ namespace AppPhysics {
         SDL_SetHint(SDL_HINT_MUTE_CONSOLE_KEYBOARD, "0");
 
         cmc->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_INFO);
-        // The VM comes up after the engine and this app registered their types, and
-        // before the project (and therefore a scene) loads.
 
         cmc->LoadBuiltinAssets(BuiltinAssetsDir());
-        // Before the project loads: a level that names its own pipeline script installs
-        // it during LoadProject, and both the clear colour and the GUI overlay are part
-        // of what a pipeline script is given.
+        // A level can build its graph during LoadProject, using these host options.
         cmc->SetPipelineBackgroundColor(impl.background_color.r, impl.background_color.g, impl.background_color.b);
-        // The control hint is an ImGui overlay on the presented frame; it exists only for
-        // a windowed run (headless initialization creates no GUI system), and its backend
-        // is created against the render graph's final color format, which the default
-        // pipeline fixes at R8G8B8A8UNorm. This is the same condition the backend is
-        // created under below, so it is decided here, before any pipeline is built.
         const bool gui_overlay = impl.mode == AppMode::Windowed && cmc->TryGetSystem<GUISystem>() != nullptr;
         cmc->SetPipelineGuiOverlay(gui_overlay);
         cmc->LoadProject(ProjectsDir() / "empty_with_sky", &solver_config);
@@ -1091,10 +1077,6 @@ namespace AppPhysics {
             }
         }
 
-        // Install the frame pipeline. A level that named a pipeline script installed
-        // its own graph while loading; otherwise the app installs the engine's default,
-        // which is the built-in `builtin://pipeline/default_pipeline.asset` script.
-        // (Skipped in physics-only mode, which renders nothing.)
         if (impl.mode != AppMode::PhysicsOnly) {
             if (!impl.main_class->HasRenderGraph() && !impl.main_class->InstallDefaultPipeline()) {
                 throw std::runtime_error("PhysicsApp: the default pipeline script did not install");
@@ -1102,9 +1084,7 @@ namespace AppPhysics {
             impl.render_graph = impl.main_class->GetRenderGraph();
         }
 
-        // Freeze the scene and start paused (mirrors the previous example UX).
-        // Pause is now an app-level flag; the scene simulation is enabled exactly
-        // once here and never toggled by the app afterwards.
+        // The app controls pause while the scene remains active.
         impl.phase = Impl::Phase::Committed;
         impl.paused = true;
         if (auto *phys_scene = impl.scene->GetPhysicsScene()) {
@@ -1332,16 +1312,7 @@ namespace AppPhysics {
             impl.render_graph->RecordAllPasses(cb.GetEncoder());
         }
 
-        // Opt-in render readback: record a copy of the final RTT into the
-        // resident staging buffer after all passes.
-        //
-        // The layout the final color target is left in depends on what the graph
-        // last did with it: the ImGui overlay pass ends in a color attachment
-        // (e.COLOR_ATTACHMENT_OPTIMAL), while without it the bloom compute pass
-        // leaves it as a storage image (e.GENERAL). Both the readback copy and
-        // the present blit derive their source layout from this value, so it
-        // must match the graph's real last access — which is exactly what the
-        // compiled graph reports, rather than a branch restating its topology.
+        // Readback and presentation share the final texture access.
         const Rhi::MemoryAccessTypeImageBits final_last_access =
             impl.render_graph->GetTextureLastAccess(final_color_id);
         if (impl.render_readback_enabled) {

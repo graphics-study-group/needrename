@@ -50,9 +50,7 @@ namespace Engine {
         class StaticMeshResourceManager;
     }; // namespace RenderSystemState
 
-    /**
-     * @brief Main locator for the rendering system services.
-     */
+    /** @brief Manages renderer services, frame recording and presentation. */
     class RENDER_API RenderSystem : public std::enable_shared_from_this<RenderSystem> {
     private:
         class impl;
@@ -66,18 +64,12 @@ namespace Engine {
 
     public:
         /**
-         * @brief Construct the render system (before Create()).
+         * @brief Configure a windowed or headless renderer.
          *
-         * @param parent_window  Borrowed window that must outlive rendering. Pass nullptr for
-         *                       headless operation without a window.
-         * @param device_context The Rhi device context.
-         * @param extent         Reference extent for the offscreen/present
-         *                       target. If either component is 0, Create()
-         *                       derives it: in windowed mode via
-         *                       SDL_GetWindowSizeInPixels; in headless mode a 0
-         *                       extent is invalid (no window to query), so
-         *                       headless callers must pass a non-zero size
-         *                       explicitly or Create() throws.
+         * Headless rendering requires a nonzero extent.
+         * @param parent_window Window that outlives rendering, or nullptr for headless mode.
+         * @param device_context RHI device context.
+         * @param extent Target size in pixels. Zero selects the window size.
          */
         RenderSystem(SDLWindow *parent_window, Rhi::DeviceContext &device_context, Rhi::Extent2D extent = {0, 0});
 
@@ -86,110 +78,73 @@ namespace Engine {
         void operator=(const RenderSystem &) = delete;
         void operator=(RenderSystem &&) = delete;
 
-        /**
-         * @brief Create the render system and initialize all subsystems.
-         *
-         * @see Rhi::DeviceInterface
-         * for details on how the Vulkan abstraction layer is initialized.
-         */
+        /** @brief Initialize rendering services and frame resources. */
         void Create();
 
         ~RenderSystem();
 
-        /**
-         * @brief Release renderer resources before the device is destroyed.
-         */
+        /** @brief Release renderer resources before device teardown. */
         void Shutdown() noexcept;
 
-        /// @brief Halt the execution of the current thread and wait for GPU to be idle.
+        /** @brief Wait for GPU work to finish. */
         void WaitForIdle() const;
 
-        /// @brief Update the swapchain in response of a window resize etc.
-        /// @note You need to recreate depth images and framebuffers that refer to the swap chain.
+        /**
+         * @brief Refresh the swapchain after a surface change.
+         *
+         * Recreate dependent depth images and framebuffers.
+         */
         void UpdateSwapchain();
 
         /**
-         * @brief Start the rendering of the next frame.
+         * @brief Acquire a frame and upload scene data.
          *
-         * This method also submits necessary data to GPU, meaning that all logic
-         * that might change these data must finish before calling it.
-         * If you start a frame by manually calling `FrameManager::StartFrame()`,
-         * then you must make sure that these data are submitted correctly yourself.
-         *
-         * @todo buffer and texture submissions are completed by `FrameManager`.
-         * Maybe we should unify these two data streams.
+         * @return The image index or ~0u if acquisition fails.
          */
         uint32_t StartFrame();
 
         /**
-         * @brief Begin a frame only if its slot is free, and skip it otherwise.
+         * @brief Poll the frame slot and acquire an available image.
          *
-         * @return The image index to render to, `k_frame_busy` when the slot is still in flight, or
-         *         `~0u` when the presentation target could not be acquired (out of date, minimized).
-         *
-         * A product frame path uses this rather than `StartFrame`: the slot is polled, so a frame
-         * the GPU has not finished with is skipped and retried instead of blocking the thread that
-         * would present it. The two skip values are distinct because only the out-of-date one may
-         * recreate the presentation target; recreating it for a busy slot reconfigures a surface
-         * that was fine - and on a canvas, clears what it was showing.
+         * @return The image index, k_frame_busy for an occupied slot, or ~0u on acquisition failure.
          */
         uint32_t TryStartFrame();
 
     private:
-        /// @brief Fetch the frame's camera and light data and upload it into the frame slot.
-        /// @note Both frame entry points do this; doing it in one place is what keeps a skipped
-        /// frame from leaving the next one's uniforms one frame behind.
         void UploadFrameData();
 
     public:
         /**
-         * @brief Complete the rendering of the current frame.
+         * @brief Submit the frame and present the final texture.
          *
-         * Ends the main command buffer, records the copy command buffer via
-         * `IPresentProvider::PrepareCopy`, submits ONE batch containing the
-         * main render CB and the copy CB, then presents (see
-         * `FrameManager::SubmitFrame`). This is the only time in a frame that
-         * the swapchain image is written to.
-         *
-         * This method also does resource (i.e. swapchain) recreation if necessary.
-         *
-         * @param present_texture Final render target to present.
-         * @param last_access Access mode of `present_texture` in its last pass
-         *                    (used to derive the copy source barrier).
+         * @param present_texture Render target to present.
+         * @param last_access Final texture access from RenderGraph::GetTextureLastAccess.
          */
         void CompleteFrame(const RenderTargetTexture &present_texture, Rhi::MemoryAccessTypeImageBits last_access);
 
-        /**
-         * @brief Get a handle to the Vulkan logical device that the current Render
-         * System runs on.
-         *
-         */
-
-        /**
-         * @brief Get interfaces to all unique Vulkan low-level objects managed by the
-         * system.
-         */
+        /** @brief Access the rendering device interface. */
         const Rhi::DeviceInterface &GetDeviceInterface() const;
 
-        /// @brief Get the allocator service
+        /** @brief Get the allocator service. */
         const Rhi::AllocatorState &GetAllocatorState() const;
-        /// @brief Get the device-scoped GPU facilities (device, allocator, resource cache)
+        /** @brief Get the device-scoped GPU facilities (device, allocator, resource cache). */
         Rhi::DeviceContext &GetDeviceContext();
-        /// @brief Get the present provider (windowed or headless)
+        /** @brief Get the present provider (windowed or headless). */
         IPresentProvider &GetPresentProvider();
-        /// @brief Get the frame manager
+        /** @brief Get the frame manager. */
         RenderSystemState::FrameManager &GetFrameManager();
-        /// @brief Get the renderer manager
+        /** @brief Get the renderer manager. */
         RenderSystemState::RendererManager &GetRendererManager();
-        /// @brief Get the immutable resource cache
+        /** @brief Get the immutable resource cache. */
         Rhi::ImmutableResourceCache &GetIRCache();
-        /// @brief Get the camera manager
+        /** @brief Get the camera manager. */
         RenderSystemState::CameraManager &GetCameraManager();
-        /// @brief Get the manager for scene data (e.g lightings)
+        /** @brief Access scene lighting and shared rendering data. */
         RenderSystemState::SceneDataManager &GetSceneDataManager();
-        /// @brief Get the manager for resizable render target textures
+        /** @brief Get the manager for resizable render target textures. */
         RenderSystemState::ResizableRTTManager &GetResizableRTTManager();
 
+        /** @brief Access a render resource manager by type. */
         template <typename ResourceManagerType>
         ResourceManagerType *GetRenderResourceManager() {
             return std::get<ResourceManagerType *>(m_resource_managers);

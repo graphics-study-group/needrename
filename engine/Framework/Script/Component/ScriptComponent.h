@@ -13,60 +13,65 @@
 #include <string>
 
 namespace Engine {
-    /**
-     * @brief A component that runs a script asset.
-     *
-     * It rides the existing component machinery with no new loop, hook, or per-frame
-     * system call: activation acquires the asset and instantiates the script, the
-     * deferred initialization (which runs once the siblings are ready) maps to the
-     * script's start callback, the per-frame tick maps to its update callback, and
-     * destruction maps to its stop callback.
-     */
+    /** @brief Drives a Luau instance through the component lifecycle. */
     class FRAMEWORK_API REFL_SER_CLASS(REFL_WHITELIST) ScriptComponent : public Component {
         REFL_SER_BODY_OVERRIDE(ScriptComponent)
     public:
+        /**
+         * @brief Attach script behaviour to a game object.
+         *
+         * @param parent Owning game object.
+         */
         REFL_ENABLE explicit ScriptComponent(const GameObject &parent);
+        /** @brief Run OnStop and release the instance. */
         virtual ~ScriptComponent() override;
 
+        /** @brief Instantiate the script with the scene property overrides. */
         void Awake() override;
+        /** @brief Run OnStart after component activation. */
         void Init() override;
+        /** @brief Run OnUpdate for an active instance. */
         void Tick() override;
 
-        /// @brief The script asset this component runs.
+        /** @brief Script class for this component. */
         REFL_SER_ENABLE AssetRef m_script_asset{};
-        /// @brief The per-instance property values the scene stores.
+        /** @brief Property overrides stored in the scene. */
         REFL_SER_ENABLE ScriptPropertyBag m_properties{};
 
-        /// @brief Whether the script instance exists and is receiving updates.
+        /** @brief Check whether a live instance is eligible for updates. */
         bool IsRunning() const noexcept;
 
-        /// @brief The class name the running script (or its asset) reports.
+        /**
+         * @brief Identify the instance for class-based calls.
+         *
+         * @return The script class name, defaulting to the asset name.
+         */
         const std::string &GetScriptClassName() const noexcept;
 
-        /// @brief The instance handle the runtime knows this component by.
+        /**
+         * @brief Identify this instance in the runtime.
+         *
+         * @return The instance handle or k_invalid_script_instance.
+         */
         ScriptInstanceHandle GetInstanceHandle() const noexcept;
 
         /**
-         * @brief Push one declared property into the live instance.
+         * @brief Store a declared property override and apply it to any live instance.
          *
-         * The inspector's edit path: stores the value in the bag and, when an
-         * instance is live, hands it to the script immediately, so a tuned value
-         * takes effect on the next update without a reload. Persistence still
-         * happens through the normal scene-save flow.
-         *
-         * @return False when the value does not fit the declared property; the
-         *         engine-side state is then unchanged.
+         * A failed live update leaves the validated override in the scene.
+         * @param name Declared property name.
+         * @param value Value matching the declared kind.
+         * @return True if the edit and any live update succeeded.
          */
         bool SetProperty(const std::string &name, const ScriptPropertyValue &value);
 
-        /// @brief The declared properties of the component's script asset.
+        /** @brief Get the class property declarations and defaults. */
         const std::vector<ScriptPropertyDeclaration> &GetDeclaredProperties() const noexcept;
 
-        /// @brief Whether an error has disabled this instance until the scene reloads.
+        /** @brief Check whether a script error disabled this instance. */
         bool IsDisabledByError() const noexcept;
 
     private:
-        /// @brief Acquire the asset, instantiate, and merge the stored property values.
         void Instantiate();
 
         ScriptInstanceHandle m_instance{k_invalid_script_instance};

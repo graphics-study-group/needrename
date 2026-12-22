@@ -92,8 +92,7 @@ int main(int, char **) {
         return 1;
     }
 
-    // The readback window opened with the submission's completion; the invalidate it
-    // used to need is the backend's rider now, not a call here.
+    // Readback becomes available when the submission completes.
     const auto *got = reinterpret_cast<const uint32_t *>(readback->GetReadbackAddress());
     if (got == nullptr) {
         std::cerr << "Host write window test FAILED: the readback window is null." << std::endl;

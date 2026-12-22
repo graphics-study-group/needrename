@@ -1,9 +1,4 @@
 #include <Framework/World/WorldSystem.h>
-// Headless exercise of the pipeline-script facade: a script builds a two-pass graph
-// with one transient texture and one transient buffer, a C++ twin builds the same
-// graph, and both are recorded into a frame whose output is read back and compared.
-// The same test covers atomic installation, present-access derivation and pass-error
-// containment.
 
 #include <SDL3/SDL.h>
 
@@ -55,8 +50,6 @@ namespace {
         return asset;
     }
 
-    // Two passes: a graphics pass clearing the intermediate texture, then a transfer
-    // pass blitting it into the present texture.
     const char *PIPELINE_SOURCE = R"LUAU(
 local Pipeline = {}
 
@@ -100,8 +93,7 @@ end
 return Pipeline
 )LUAU";
 
-    // The pass raises after the clear is recorded: the frame keeps its recorded
-    // portion, the error is reported, and that pass is disabled from then on.
+    // Fail after the clear to exercise partial-frame submission.
     const char *FAILING_PASS_SOURCE = R"LUAU(
 local Pipeline = {}
 
@@ -158,7 +150,6 @@ return Pipeline
         std::vector<uint8_t> pixels{};
     };
 
-    /// @brief Render one frame with `graph`, reading the present texture back.
     bool RenderAndReadback(
         RenderSystem &system, RenderGraph &graph, RGTextureHandle present_handle, Readback &readback, std::string &error
     ) {
@@ -208,7 +199,6 @@ int main() {
     auto system = &main_class->GetSystem<RenderSystem>();
     AssetManager &asset_manager = main_class->GetSystem<AssetManager>();
 
-    // --- a script-built graph, compared against a C++ twin ---
     ScriptAsset *pipeline_asset = MakeScript(asset_manager, "pipeline", PIPELINE_SOURCE);
     RGTextureHandle script_present{};
     std::string error{};
@@ -233,8 +223,7 @@ int main() {
         "the script graph records and presents: " + error
     );
 
-    // The C++ twin: the same two passes, built the way the engine's default builder
-    // builds them. Same clear colour, same blit, same present texture.
+    // Build the reference graph with the native API.
     Readback twin_readback{};
     {
         RenderGraphBuilder builder{*system};
@@ -301,7 +290,7 @@ int main() {
         script_readback.pixels == twin_readback.pixels, "the script pass records the same commands as the C++ twin pass"
     );
     if (!script_readback.pixels.empty()) {
-        // The clear colour, quantized: 0.2/0.4/0.6 on 8 bits.
+        // RGBA8 quantizes the clear colour to 51, 102, 153.
         const uint8_t red = script_readback.pixels[0];
         const uint8_t green = script_readback.pixels[1];
         const uint8_t blue = script_readback.pixels[2];
@@ -310,7 +299,7 @@ int main() {
         );
     }
 
-    // --- atomic install: a failing build leaves the previous graph in place ---
+    // Failed installation preserves the active graph.
     ScriptAsset *broken_asset = MakeScript(asset_manager, "broken_pipeline", BROKEN_SOURCE);
     RGTextureHandle broken_present{};
     std::string broken_error{};
@@ -342,7 +331,6 @@ int main() {
     );
     if (!installed) return 1;
 
-    // The previous graph is still installed and still records.
     Readback after_failure{};
     Check(
         RenderAndReadback(*system, *installed, installed_present, after_failure, error),
@@ -350,7 +338,7 @@ int main() {
     );
     Check(after_failure.pixels == script_readback.pixels, "the previous graph's output is unchanged");
 
-    // --- pass-error containment ---
+    // A callback error disables just that pass.
     ScriptAsset *failing_asset = MakeScript(asset_manager, "failing_pipeline", FAILING_PASS_SOURCE);
     RGTextureHandle failing_present{};
     std::string failing_error{};
@@ -370,7 +358,6 @@ int main() {
             RenderAndReadback(*system, *failing_graph, failing_present, first_frame, failing_error),
             "a recording-time error keeps the partial frame: " + failing_error
         );
-        // The clear was recorded before the error, and the blit pass still ran.
         Check(!first_frame.pixels.empty(), "the partial frame is submitted");
         if (first_frame.pixels.size() >= 3) {
             Check(
@@ -385,7 +372,6 @@ int main() {
         );
     }
 
-    // The graphs hold the scripts' callbacks: drop them while the VM is alive.
     broken_graph.reset();
     failing_graph.reset();
     script_graph.reset();

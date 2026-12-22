@@ -49,7 +49,6 @@ namespace Engine {
         auto active_camera = world->GetActiveCamera();
         if (active_camera) rsys->GetCameraManager().RegisterCamera(active_camera);
 
-        // A failed replacement leaves the installed graph and presentation handle intact.
         if (m_pipeline_script.IsValid()) {
             MainClass::GetInstance()->InstallPipelineScript(m_pipeline_script);
         }

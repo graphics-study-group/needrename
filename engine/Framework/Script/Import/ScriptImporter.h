@@ -6,22 +6,14 @@
 #include <filesystem>
 
 namespace Engine::ScriptImporter {
-    /**
-     * @brief Teach the resource importer about `.luau` files.
-     *
-     * Registered by the runtime's bootstrap: a script asset is a project asset, and
-     * the importer lives in the framework, which does not link this module.
-     */
+    /** @brief Register the .luau importer during Framework startup. */
     FRAMEWORK_API void Register();
 
     /**
-     * @brief Import one `.luau` file as a `ScriptAsset` in the project.
+     * @brief Import a Luau source file as a ScriptAsset.
      *
-     * Reads the source into the asset's sidecar and persists it through the asset
-     * database, which assigns the GUID the scene data will refer to.
-     *
-     * @param resource_path The script file to import.
-     * @param path_in_project The project folder the asset belongs in.
+     * @param resource_path Source file.
+     * @param path_in_project Destination folder in the project.
      */
     FRAMEWORK_API void ImportScriptResource(
         const std::filesystem::path &resource_path, const std::filesystem::path &path_in_project

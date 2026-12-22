@@ -12,14 +12,9 @@ namespace Engine {
     class Scene;
 
     /**
-     * @brief Components contains the actual functional logic and data of the game.
-     * Component is attached to GameObjects, and is responsible for the behavior of the GameObject.
-     * Component can only be created via Scene's factory function.
-     * Component's reference or pointer can only be obtained from Scene via ComponentHandle.
+     * @brief Scene-owned behaviour attached to a game object.
      *
-     * Each Component must have Init() and Tick() functions.
-     * Init() is called when the parent GameObject is added to a running scene.
-     * Tick() is called every frame.
+     * Create components through Scene and resolve them by ComponentHandle.
      */
     class FRAMEWORK_API REFL_SER_CLASS(REFL_WHITELIST) Component {
         REFL_SER_BODY(Component)
@@ -36,39 +31,22 @@ namespace Engine {
         Component &operator=(const Component &other) = delete;
         Component &operator=(Component &&other) = delete;
 
-        /**
-         * @brief Called when the component becomes active in the scene.
-         * This is called before Init() when the component is loaded or added.
-         */
+        /** @brief Activate the component before deferred initialization. */
         REFL_ENABLE virtual void Awake();
 
-        /**
-         * @brief Initialize the component.
-         * Called when the parent GameObject is added to a running scene.
-         */
+        /** @brief Initialize the component when its game object enters the scene. */
         REFL_ENABLE virtual void Init();
 
-        /**
-         * @brief Called every frame.
-         */
+        /** @brief Update the component on a scene tick. */
         REFL_ENABLE virtual void Tick();
 
-        /**
-         * @brief Get the Component handle.
-         * @return The Component handle.
-         */
+        /** @brief Get this component's scene handle. */
         REFL_ENABLE ComponentHandle GetHandle() const noexcept;
 
-        /**
-         * @brief Get the parent GameObject.
-         * @return The parent GameObject.
-         */
+        /** @brief Resolve the parent game object. */
         GameObject *GetParentGameObject() const noexcept;
 
-        /**
-         * @brief Get the scene the Component is attached to.
-         * @return The scene the Component is attached to.
-         */
+        /** @brief Access the owning scene. */
         Scene *GetScene() const noexcept;
 
         /**
@@ -105,21 +83,24 @@ namespace Engine {
         }
 
         /**
-         * @brief Check if Component handles are equal.
-         * @param other The other Component.
-         * @return True if the Component handles are equal, False otherwise.
+         * @brief Compare component identities.
+         *
+         * @param other Component to compare.
+         * @return True if both handles match.
          */
         bool operator==(const Component &other) const noexcept;
 
         /**
-         * @brief Custom serialization function.
-         * Save the handle and other automatically serialized fields in DerivedClass.
+         * @brief Save the handle and reflected component fields.
+         *
+         * @param archive Destination archive.
          */
         virtual void save_to_archive(AnnoRefl::Archive &archive) const;
 
         /**
-         * @brief Custom deserialization function.
-         * Load the handle and other automatically serialized fields in DerivedClass.
+         * @brief Load the handle and reflected component fields.
+         *
+         * @param archive Source archive.
          */
         virtual void load_from_archive(AnnoRefl::Archive &archive);
 

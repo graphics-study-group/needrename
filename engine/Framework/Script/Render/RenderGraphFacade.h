@@ -17,47 +17,32 @@ namespace Engine {
 
     enum class RGTextureHandle : int32_t;
 
-    /**
-     * @brief The pipeline-script kind: one script owns the whole frame graph.
-     *
-     * The script builds a `RenderGraph` through a facade that mirrors
-     * `RenderGraphBuilder` one operation at a time, then the compiled graph is
-     * installed through the existing seam. A build either succeeds completely or
-     * leaves the previous graph in place: the builder is local to the call, so a
-     * script that throws mid-way has produced nothing anyone can see.
-     *
-     * Red lines, by omission rather than by policing: the facade never binds barrier
-     * placement, descriptor-set manipulation, frame lifecycle (acquire/submit/present)
-     * or present-access authoring. The compiler still owns topology, barrier
-     * synthesis and transient lifetimes, and the present texture's last access is
-     * derived by the graph.
-     */
-    /// @brief What the host tells a pipeline script about this frame's configuration.
+    /** @brief Host settings exposed to BuildGraph on the pipeline instance. */
     struct FRAMEWORK_API PipelineScriptOptions {
-        /// @brief Linear clear colour the frame starts from.
+        /** @brief Linear RGB clear colour. */
         float background_r{0.0f}, background_g{0.0f}, background_b{0.0f};
-        /// @brief `MainClass::DiagnosticSkip` bits the script may honour.
+        /** @brief MainClass::DiagnosticSkip flags. */
         uint32_t diagnostic_skip{0};
-        /// @brief Whether the host has a GUI overlay pass to compose.
+        /** @brief Whether the host prepares a GUI overlay. */
         bool gui_overlay{false};
     };
 
+    /** @brief Builds a render graph from a Luau pipeline in the Framework VM. */
     class FRAMEWORK_API RenderPipelineScript {
     public:
         /**
-         * @brief Execute a pipeline script and compile its frame graph.
+         * @brief Run BuildGraph and compile its declared passes.
          *
-         * The script's class must define `BuildGraph(self, rg)`. It creates the
-         * resources it needs, declares its passes, and calls `rg:Build(present)` with
-         * the handle of the texture the frame is presented from.
-         *
-         * @param system The render system the graph belongs to.
-         * @param asset The pipeline script asset.
-         * @param gui_overlay The GUI system a pass may compose through, or nullptr.
-         * @param present_handle Receives the present texture handle on success.
-         * @param error Receives why the build failed; empty on success.
-         *
-         * @return The compiled graph, or nullptr when the build failed.
+         * Release the graph before its bindings and rendering services.
+         * @param bindings Framework bindings for the graph callbacks.
+         * @param world Source of the active camera.
+         * @param system Renderer that executes the graph.
+         * @param asset Script defining BuildGraph(self, rg).
+         * @param gui_overlay Host GUI for overlay commands, or nullptr.
+         * @param present_handle Receives the present texture on success.
+         * @param error Receives a diagnostic on failure.
+         * @param options Host settings for this build.
+         * @return The compiled graph, or nullptr on failure.
          */
         static std::unique_ptr<RenderGraph> BuildFromAsset(
             ScriptRuntime &bindings,

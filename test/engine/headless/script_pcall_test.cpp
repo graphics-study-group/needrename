@@ -1,10 +1,3 @@
-// The VM's call boundary, exercised the way the browser build uses it: a script
-// catches its own error through `pcall`, and an error that escapes a callback is
-// contained by the runtime instead of tearing down the loop.
-//
-// The browser preset compiles the same engine and VM code; this test runs the
-// observable half of that smoke on the host, where the suite can assert it.
-
 #include <SDL3/SDL.h>
 
 #include <Asset/AssetManager/AssetManager.h>
@@ -41,8 +34,7 @@ namespace {
         return asset;
     }
 
-    // Catches through the VM's own pcall, then keeps running: the page-continues
-    // behaviour of the browser smoke.
+    // Script-local recovery through pcall.
     const char *CATCHING_SOURCE = R"LUAU(
 local Catching = {}
 
@@ -55,7 +47,7 @@ function Catching:OnStart()
 end
 
 function Catching:OnUpdate()
-    -- The VM is still usable after a caught error.
+    -- Continue execution after a caught error.
     local ok = pcall(error, "caught again")
     self.updates = (self.updates or 0) + 1
     if not ok then
@@ -66,7 +58,7 @@ end
 return Catching
 )LUAU";
 
-    // Raises out of every callback: the runtime must contain each one.
+    // The host handles errors that escape a callback.
     const char *RAISING_SOURCE = R"LUAU(
 local Raising = {}
 

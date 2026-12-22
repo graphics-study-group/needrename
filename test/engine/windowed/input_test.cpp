@@ -70,8 +70,6 @@ int main(int argc, char **argv) {
 
     auto cmc = MainClass::GetInstance();
     cmc->Initialize(&opt, SDL_INIT_VIDEO | SDL_INIT_GAMEPAD, SDL_LOG_PRIORITY_VERBOSE);
-    // The frame pipeline is a script asset: the VM comes up with the engine, before
-    // anything (a level or this test) can install a graph.
     cmc->LoadBuiltinAssets(BuiltinAssetsDir());
 
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Loading project");

@@ -189,7 +189,7 @@ namespace Engine {
     void ScriptSystem::Seal() {
         if (!m_impl->sealed) {
             luaL_sandbox(GetState());
-            // Resolved objects may disappear or change between calls. Never cache global field imports.
+            // Resolve host objects afresh on each access.
             lua_setsafeenv(GetState(), LUA_GLOBALSINDEX, false);
             m_impl->sealed = true;
         }

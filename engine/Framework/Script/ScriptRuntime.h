@@ -23,109 +23,139 @@ namespace Engine {
     class ScriptComponent;
     class ScriptPropertyBag;
 
-    /// @brief A live script instance: the VM registry reference to its table.
+    /** @brief Handle to a component instance in one Framework VM. */
     using ScriptInstanceHandle = int32_t;
 
-    /// @brief The value of an invalid instance handle.
+    /** @brief Sentinel for an unbound instance. */
     constexpr ScriptInstanceHandle k_invalid_script_instance = 0;
 
-    /// @brief Scene, asset and reflection bindings for one ScriptSystem.
+    /** @brief Connects scene components, assets and render pipelines to a ScriptSystem. */
     class FRAMEWORK_API ScriptRuntime {
     public:
-        /// @brief Bind this host before the VM is sandboxed.
+        /**
+         * @brief Install Framework bindings and seal the VM.
+         *
+         * @param system VM that outlives these bindings.
+         * @param systems Registry shared by the host and its scenes.
+         */
         ScriptRuntime(ScriptSystem &system, SystemManager &systems);
-        /// @brief Track the lifetime of this binding without extending VM ownership.
+
+        /**
+         * @brief Track the lifetime of these bindings.
+         *
+         * @return A token that expires on teardown.
+         */
         std::weak_ptr<void> Lifetime() const noexcept {
             return m_lifetime;
         }
-        /// @brief Resolve the bindings of the calling VM.
+
+        /**
+         * @brief Find the Framework bindings for a VM.
+         *
+         * @param state Calling Luau state.
+         * @return The active bindings or nullptr.
+         */
         static ScriptRuntime *FromState(lua_State *state) noexcept;
-        /// @brief Decode declarations on first use within this VM.
+
+        /**
+         * @brief Cache property declarations on first use in this VM.
+         *
+         * @param asset Script defining the properties.
+         * @return Declarations for the asset GUID.
+         */
         const std::vector<ScriptPropertyDeclaration> &Properties(const ScriptAsset &asset);
+        /** @brief Release module and instance references. */
         ~ScriptRuntime();
         ScriptRuntime(const ScriptRuntime &) = delete;
         ScriptRuntime &operator=(const ScriptRuntime &) = delete;
 
+        /** @brief Borrow the host VM. */
         lua_State *GetState() const noexcept;
 
         /**
-         * @brief Create a script instance for a component.
+         * @brief Create a component instance with scene overrides applied to class defaults.
          *
-         * Compiles the asset's source once per VM, creates the instance table with
-         * the merged property values, and wires the engine-side handles the script
-         * base class exposes. The instance is not started here: the component's
-         * deferred initialization calls the start callback.
-         *
-         * @return The instance handle, or k_invalid_script_instance on failure.
+         * @param asset Script class to instantiate.
+         * @param component Owner of the instance and its property overrides.
+         * @return The instance handle or k_invalid_script_instance on failure.
          */
         ScriptInstanceHandle Instantiate(ScriptAsset &asset, ScriptComponent &component);
 
-        /// @brief Run the instance's stop callback and release it.
+        /**
+         * @brief Run OnStop and release the instance.
+         *
+         * @param instance Handle returned by Instantiate.
+         */
         void DestroyInstance(ScriptInstanceHandle instance);
 
-        /// @brief Call a lifecycle callback if the instance defines it.
-        /// @return False when the call failed; the error has been reported.
+        /**
+         * @brief Invoke an optional lifecycle callback.
+         *
+         * @param instance Target instance.
+         * @param callback_name Lifecycle method name.
+         * @return True on success or when the callback is absent.
+         */
         bool CallCallback(ScriptInstanceHandle instance, const char *callback_name);
 
-        /// @brief Push one declared property value into a live instance.
-        /// @return False when the assignment failed; the error has been reported.
+        /**
+         * @brief Update a live instance field.
+         *
+         * @param instance Target instance.
+         * @param name Property name.
+         * @param value Value to assign.
+         * @return True if the field was updated.
+         */
         bool PushProperty(ScriptInstanceHandle instance, const std::string &name, const ScriptPropertyValue &value);
 
-        /// @brief The script class name an instance reports.
+        /**
+         * @brief Look up the class of a live instance.
+         *
+         * @param instance Target instance.
+         * @return The class name or an empty string for an invalid handle.
+         */
         const std::string &GetInstanceClassName(ScriptInstanceHandle instance) const;
 
         /**
-         * @brief Read a script class's declared properties out of its module table.
+         * @brief Read the script class Properties table.
          *
-         * Executes the asset's chunk in the VM (compiling it on first use) and reads
-         * the `Properties` table its class returns. Called when the asset loads, so
-         * the declarations and defaults exist before any component instantiates it.
-         *
-         * @return False when the source does not compile; the error has been logged.
+         * @param asset Script defining the class.
+         * @param out Receives the declared names, kinds and defaults.
+         * @return True if the class table loaded successfully.
          */
         bool ReadPropertyDeclarations(const ScriptAsset &asset, std::vector<ScriptPropertyDeclaration> &out);
 
         /**
-         * @brief Push an asset's class table onto the VM stack.
+         * @brief Push the script class table onto the VM stack.
          *
-         * Compiles and executes the asset once per VM, the same way component
-         * instantiation does. Exposed for host code that drives a script outside a
-         * component (the pipeline-script kind), which needs the class table to call
-         * one of its functions.
-         *
-         * @return False with nothing pushed when the source does not compile or does
-         *         not return a table.
+         * @param asset Script to load in this VM.
+         * @return True if the table was pushed. Failure preserves the stack.
          */
         bool PushAssetClass(ScriptAsset &asset);
 
         /**
-         * @brief Invoke a method on every live instance of a script class.
+         * @brief Invoke a method on running instances of a class in the main scene.
          *
-         * Instances are found by scanning the main scene's components (the
-         * established system-scans-components pattern); there is no name registry to
-         * keep in sync with component lifetimes.
-         *
-         * @param class_name The script class name (the asset's class name).
-         * @param method The method name inside the instance table.
-         * @param args Argument values; numbers, strings, booleans and vectors cross.
-         * @return How many instances received the call.
+         * @param class_name Script class to match.
+         * @param method Instance method name.
+         * @param args Arguments passed after self.
+         * @return Number of successful calls.
          */
         uint32_t InvokeByClassName(
             const std::string &class_name, const std::string &method, const std::vector<ScriptValue> &args
         );
 
-        /**
-         * @brief The number of proxy crossings (member reads/writes and calls) the
-         * runtime has performed.
-         *
-         * The benchmark in the change's tests reads it to report the cost of the
-         * bridge itself, separately from the frame cost of driving components.
-         */
+        /** @brief Count proxy reads, writes and calls since the last reset. */
         uint64_t GetProxyCrossingCount() const noexcept;
+        /** @brief Count a proxy access. */
         void IncrementProxyCrossingCount() noexcept;
+        /** @brief Start a new proxy measurement. */
         void ResetProxyCrossingCount() noexcept;
 
-        /// @brief Report a script error with its chunk name and location.
+        /**
+         * @brief Log a script diagnostic.
+         *
+         * @param message Diagnostic text.
+         */
         void ReportError(const std::string &message) const;
 
     private:

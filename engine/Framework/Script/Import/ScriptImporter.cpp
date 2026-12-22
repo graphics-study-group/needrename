@@ -17,7 +17,6 @@
 
 namespace Engine::ScriptImporter {
     namespace {
-        /// @brief The extension this module imports.
         constexpr const char *SCRIPT_EXTENSION = ".luau";
     } // namespace
 
@@ -40,16 +39,11 @@ namespace Engine::ScriptImporter {
         auto *asset = runtime.asset_manager->CreateAsset<ScriptAsset>();
         const std::string name = detail::import_shared::SanitizeAssetName(resource_path.stem().string());
         asset->m_name = name;
-        // The class name defaults to the file name, so a scene that only records the
-        // asset still reports a stable name to `Invoke` and the inspector.
         asset->m_class_name = name;
         asset->SetSource(buffer.str());
 
-        // Persist first: the asset's project path is what a relative `require` inside
-        // it resolves against, and the database only knows it once it is registered.
         detail::import_shared::SaveAsset(*database, *asset, path_in_project, name);
 
-        // Then compile through the VM, so a broken script is reported at import time.
         std::string error;
         if (!CompileScriptSource(asset->GetSource(), name, error)) {
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "[script] imported script %s does not compile", name.c_str());

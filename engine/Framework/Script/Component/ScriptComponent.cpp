@@ -12,14 +12,11 @@ namespace Engine {
         if (m_instance == k_invalid_script_instance) {
             return;
         }
-        // The VM outlives the world on purpose, so the stop callback still runs.
         if (auto *runtime = TryGetSystem<ScriptRuntime>()) {
             runtime->DestroyInstance(m_instance);
         }
         m_instance = k_invalid_script_instance;
 
-        // Release here rather than in a teardown virtual: the destructor is the
-        // component machinery's teardown step.
         m_script_asset.Release();
     }
 
@@ -59,8 +56,6 @@ namespace Engine {
             return;
         }
         if (!runtime->CallCallback(m_instance, "OnUpdate")) {
-            // Per-instance containment: this instance stops, the loop and the other
-            // instances keep going.
             m_failed = true;
         }
     }
@@ -102,7 +97,6 @@ namespace Engine {
 
         m_properties.Set(name, value);
         if (m_instance == k_invalid_script_instance) {
-            // No live instance: the value applies at the next instantiation.
             return true;
         }
         auto *runtime = TryGetSystem<ScriptRuntime>();
@@ -119,8 +113,6 @@ namespace Engine {
             return;
         }
 
-        // Eager acquisition, in the pattern the mesh components established: the
-        // asset is loaded now, not when the first update happens.
         auto *asset = m_script_asset.as<ScriptAsset>();
         if (asset == nullptr) {
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "[script] the assigned asset is not a ScriptAsset");

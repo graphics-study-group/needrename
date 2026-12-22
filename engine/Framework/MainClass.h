@@ -30,24 +30,23 @@ namespace Engine {
     enum class RGTextureHandle : int32_t;
     struct XpbdConfig;
 
+    /** @brief Owns the systems and installed render graph for one engine run. */
     class FRAMEWORK_API MainClass {
     public:
         /**
-         * @brief Obtain a shared pointer to the main class singleton.
+         * @brief Acquire the engine host.
          *
-         * @note Due to shared library unloading problems, the application
-         * that calls this member must hold the returned shared pointer
-         * until exit of main function.
+         * @return Shared host to retain until main returns.
          */
         [[nodiscard]]
         static std::shared_ptr<MainClass> GetInstance();
 
+        /** @brief Create a host ready for Initialize. */
         MainClass();
+        /** @brief Shut down the host and its systems. */
         virtual ~MainClass();
 
-        /**
-         * @brief Stop the main loop and release systems before tearing down the device and SDL.
-         */
+        /** @brief Drain the GPU and release the graph, systems and device in dependency order. */
         void Shutdown() noexcept;
 
         /**
@@ -73,6 +72,15 @@ namespace Engine {
             return m_systems.TryGet<T>();
         }
 
+        /**
+         * @brief Start engine systems and register types before creating the script VM.
+         *
+         * @param opt Host startup options.
+         * @param sdl_init_flags SDL subsystems to initialize.
+         * @param sdl_logPrior SDL log threshold.
+         * @param sdl_window_flags Window flags, or zero for backend defaults.
+         * @param register_types Optional application type registration after engine types.
+         */
         void Initialize(
             const StartupOptions *opt,
             Uint32 sdl_init_flags,
@@ -81,99 +89,111 @@ namespace Engine {
             std::function<void()> register_types = {}
         );
 
-        void LoadBuiltinAssets(const std::filesystem::path &path);
         /**
-         * @brief Load a project and register the default physics solver.
+         * @brief Mount the builtin assets for this host.
+         *
+         * @param path Builtin asset directory.
+         */
+        void LoadBuiltinAssets(const std::filesystem::path &path);
+
+        /**
+         * @brief Load project assets, the default level and its physics solver.
          *
          * @param path Project directory.
-         * @param solver_config Optional XPBD solver configuration applied at
-         *        solver creation. Null keeps the engine defaults. This is a
-         *        temporary seam until project-level configuration exists: pass
-         *        the config once here, do not add per-field overrides.
+         * @param solver_config Optional XPBD configuration for the solver.
          */
         void LoadProject(const std::filesystem::path &path, const XpbdConfig *solver_config = nullptr);
+        /** @brief Run frames until the host receives a quit request. */
         void MainLoop();
+
+        /**
+         * @brief Run frames until a limit or quit request ends the loop.
+         *
+         * @param max_frame_count Frame count limit, or zero for unlimited.
+         * @param max_time_seconds Frame time threshold in seconds, or zero for unlimited.
+         */
         void LoopFinite(uint64_t max_frame_count = 0u, float max_time_seconds = 0.0f);
 
+        /**
+         * @brief Take ownership of a compiled frame graph.
+         *
+         * @param render_graph Graph to install.
+         * @param final_color_attachment_id Present texture in this graph.
+         */
         void SetRenderGraph(std::unique_ptr<RenderGraph> render_graph, RGTextureHandle final_color_attachment_id);
 
-        /// @brief Whether a render graph has been installed (by a host or by a level).
+        /** @brief Check whether a frame graph is installed. */
         [[nodiscard]]
         bool HasRenderGraph() const noexcept;
 
-        /// @brief The installed frame graph, or nullptr when none is installed.
+        /**
+         * @brief Borrow the installed frame graph.
+         *
+         * @return The graph until replacement or shutdown, or nullptr if absent.
+         */
         [[nodiscard]]
         RenderGraph *GetRenderGraph() const noexcept;
 
-        /// @brief The handle of the installed graph's present texture.
+        /** @brief Get the installed graph's present texture handle. */
         [[nodiscard]]
         RGTextureHandle GetFinalColorAttachmentId() const noexcept;
 
-        /// @brief The background colour the default and level pipelines clear to.
+        /**
+         * @brief Set the linear clear colour for subsequent pipeline builds.
+         *
+         * @param r Red channel.
+         * @param g Green channel.
+         * @param b Blue channel.
+         */
         void SetPipelineBackgroundColor(float r, float g, float b) noexcept;
 
         /**
-         * @brief State whether the host draws a GUI overlay into the frame.
+         * @brief Configure GUI composition for subsequent pipeline builds.
          *
-         * A `GUISystem` existing is not the same thing as "the host prepares an ImGui
-         * frame and has a backend to draw it": a windowed run that never creates the
-         * backend owns a GUI system it cannot draw with. The overlay pass is therefore
-         * declared only when the host says it composes one.
+         * @param has_overlay True when the host prepares ImGui draw data and its backend.
          */
         void SetPipelineGuiOverlay(bool has_overlay) noexcept;
 
         /**
-         * @brief Build and install a pipeline script's graph, atomically.
+         * @brief Install a script pipeline after successful graph compilation.
          *
-         * A failed build leaves the installed graph untouched and is reported at
-         * critical level.
-         *
-         * @return True when a new graph is installed.
+         * @param pipeline_script ScriptAsset defining BuildGraph.
+         * @return True on success. Failure preserves the installed graph and present handle.
          */
         bool InstallPipelineScript(AssetRef pipeline_script);
 
         /**
-         * @brief Build and install the engine's default pipeline, a built-in asset.
+         * @brief Install the builtin pipeline after loading builtin assets.
          *
-         * The default frame pipeline is a script asset (`builtin://pipeline/
-         * default_pipeline.asset`), not engine C++. A host that wants a default
-         * frame installs this one when the level named no pipeline of its own.
-         * This requires the script runtime to be initialized and the builtin
-         * assets to be loaded.
-         *
-         * @return True when the default graph is installed.
+         * @return True if the graph was installed.
          */
         bool InstallDefaultPipeline();
 
-        /// @brief Parts of the frame a diagnostic run may leave out.
+        /** @brief Parts of the frame a diagnostic run may leave out. */
         enum class DiagnosticSkip : uint32_t {
             None = 0,
-            /// @brief Skip the physics solvers' compute passes.
+            /** @brief Skip the physics solvers' compute passes. */
             Physics = 1u << 0,
-            /// @brief Skip the model-matrix compute dispatch.
+            /** @brief Skip the model-matrix compute dispatch. */
             ModelMatrices = 1u << 1,
-            /// @brief Skip the render graph's passes.
+            /** @brief Skip the render graph's passes. */
             Passes = 1u << 2,
-            /// @brief Skip the shadow map passes only.
+            /** @brief Skip the shadow map passes only. */
             ShadowPasses = 1u << 3,
-            /// @brief Skip the compute passes only.
+            /** @brief Skip the compute passes only. */
             ComputePasses = 1u << 4,
-            /// @brief Skip the draws inside the shadow map passes, keeping their clears.
+            /** @brief Skip the draws inside the shadow map passes, keeping their clears. */
             ShadowDraws = 1u << 5
         };
 
         /**
-         * @brief Leave part of the frame out, for bisecting a fault that only one runtime shows.
+         * @brief Select frame stages to skip during diagnostics.
          *
-         * The browser has no environment to set before the page starts, so the switches are
-         * stated here rather than read from `getenv` alone: an example parses them from its
-         * arguments, and a desktop run can also set the matching `NEEDRENAME_SKIP_*` variable.
-         *
-         * @param skip The parts to leave out, or `None` to record everything.
+         * @param skip Diagnostic flags, or None for a full frame.
          */
         static void SetDiagnosticSkip(DiagnosticSkip skip) noexcept;
 
-        /// @brief What the last @ref SetDiagnosticSkip left out.
+        /** @brief Get the active diagnostic flags. */
         static DiagnosticSkip GetDiagnosticSkip() noexcept;
 
     protected:
@@ -192,15 +212,11 @@ namespace Engine {
         uint32_t m_last_present_width{0};
         uint32_t m_last_present_height{0};
 
+        /** @brief Process host events and advance the simulation and rendering. */
         void RunOneFrame();
 
-        /// @brief The skips stated through @ref SetDiagnosticSkip, as a bit mask.
         static inline uint32_t diagnostic_skip{0};
-
-        /// @brief The linear clear colour pipeline scripts are given, in rgb.
         float m_pipeline_background[3]{0.0f, 0.0f, 0.0f};
-
-        /// @brief Whether the host composes a GUI overlay pass.
         bool m_pipeline_gui_overlay{false};
     };
 } // namespace Engine

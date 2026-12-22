@@ -20,19 +20,7 @@
 #include <webgpu/webgpu.h>
 
 namespace Engine::Rhi {
-    /**
-     * @brief A compute pipeline and the bindings it was built around.
-     *
-     * The Vulkan kernel reflects its module and derives the binding table from that. This
-     * one is handed the table by the bake, which is the point of D9: no reflection library
-     * is linked into the build that runs here.
-     *
-     * `parameter_block_size` is the size the bake recorded for the kernel's constant block,
-     * and it is bound as a dynamic uniform window rather than as push constants, which is
-     * what this backend substitutes for them. A caller that dispatches with a value gets the
-     * value into the shader; a caller that dispatches without one is refused rather than
-     * having the block read whatever the window held.
-     */
+    // WebGPU uses the baked shader interface and a dynamic uniform block for constants.
     struct ComputeKernel::impl {
         DeviceContext *device_context{nullptr};
         std::string name{};
@@ -43,24 +31,9 @@ namespace Engine::Rhi {
         DescriptorSetLayoutRef set_layout_ref{};
         std::map<uint32_t, DescriptorSetLayoutRef> set_layouts_by_index;
         ShaderInterfaceDescription description{};
-        /// Name to the description entry that declares it, for matching a dispatch.
-        ///
-        /// The comparator is transparent so a dispatch can look up the `std::string_view` its
-        /// dictionary is keyed by directly: a `std::less<void>` map is searched without building
-        /// a temporary `std::string` for every name of every dispatch.
         std::map<std::string, const ShaderInterfaceBinding *, std::less<>> interface_by_name{};
-        /// A set with nothing bound, used for the groups a padded pipeline layout declares.
-        ///
-        /// The constant block lives at group 3, so groups 1 and 2 exist in every kernel's
-        /// pipeline layout whether or not the kernel has anything to put there - and the
-        /// interface requires every group of a layout to be bound before a dispatch. This is
-        /// what those groups get.
+        // Padded layouts require a binding for every group up to the constant block.
         DescriptorSetLayoutHandle empty_set_layout{};
-        /// @brief Whether the device built this kernel's pipeline.
-        ///
-        /// True until a creation says otherwise: a kernel that reaches a dispatch without having
-        /// gone through `CreateFromModule` has not been refused by anything, and silently skipping
-        /// its work would turn a missing call into a black frame.
         bool available{true};
     };
 
@@ -97,30 +70,20 @@ namespace Engine::Rhi {
     ) {
         pimpl->name = std::string{name};
         pimpl->description = description;
-        // A dispatch names its resources, so each declared interface needs to be findable by
-        // name. The map's values point into the description the kernel now owns, which does not
-        // move again.
         for (const ShaderInterfaceBinding &declared : pimpl->description.bindings) {
             pimpl->interface_by_name[declared.name] = &declared;
         }
         pimpl->empty_set_layout = pimpl->device_context->GetIRCache().GetDescriptorSetLayout(
             DescriptorSetLayout{}, "Empty Descriptor Set Layout"
         );
-        // One set layout per set the description names. Grouping by set is the shape the
-        // Vulkan kernel produces from its reflected table, so a shader that bakes the same
-        // way binds the same way.
         std::map<uint32_t, DescriptorSetLayout> sets;
         for (const ShaderInterfaceBinding &binding : description.bindings) {
             DescriptorBinding entry{};
             entry.binding = binding.binding;
             entry.type = ShaderInterfaceDescription::ToDescriptorType(binding.kind);
             entry.count = 1;
-            // A storage image's format and access are what the shader declared them as; the
-            // bind group can only satisfy them if the layout names the same pair.
             entry.storage_format = binding.storage_format;
             entry.storage_read_only = binding.storage_read_only;
-            // A combined binding's sampler goes in the slot the bake recorded: the layout this
-            // builds expands the pair into the two bindings the shader declares.
             entry.sampler_binding = binding.sampler_binding;
             sets[binding.set].push_back(entry);
         }
@@ -134,8 +97,7 @@ namespace Engine::Rhi {
             if (set_index >= k_constant_bind_group) {
                 continue;
             }
-            // One stage: these bindings belong to a compute pipeline, and a layout that also claims
-            // the fragment stage is one the device may refuse for the number of storage buffers.
+            // Compute-only visibility keeps storage bindings within the per-stage limit.
             const DescriptorSetLayoutRef resolved = cache.GetDescriptorSetLayoutRef(layout, name.data(), true);
             set_layouts[set_index] = resolved.handle;
             pimpl->set_layouts_by_index[set_index] = resolved;
@@ -145,14 +107,8 @@ namespace Engine::Rhi {
             }
         }
 
-        // A kernel that declares a constant block reads it from the group the bake moved it to,
-        // so its pipeline layout has to declare that group. The seam spells "this pipeline has a
-        // constant block" as a push-constant range, which is where the backend learns the size -
-        // the block itself is a uniform buffer here.
         std::vector<Rhi::PushConstantRange> constant_ranges;
         if (description.has_constant_block) {
-            // The size the caller is held to is the block the bake recorded: a kernel's `Dispatch`
-            // asserts that what it pushes fits, and a size of zero would refuse every push.
             pimpl->parameter_block_size = description.constant_block.size;
             constant_ranges.push_back(Rhi::PushConstantRange{0, description.constant_block.size, true});
         }
@@ -184,7 +140,6 @@ namespace Engine::Rhi {
     }
 
     void ComputeKernel::Create(const std::vector<uint32_t> &, std::string_view) {
-        // Reflecting SPIR-V is what this backend does not do; the bake already did it.
         throw std::logic_error(
             "ComputeKernel::Create takes SPIR-V words, which this backend cannot reflect. Use "
             "CreateFromModule with the interface description the bake produced."
@@ -239,14 +194,9 @@ namespace Engine::Rhi {
             throw std::logic_error("WebGPU: dispatching a kernel that was never created.");
         }
         if (!pimpl->available) {
-            // The device refused this kernel, so there is nothing to record. The refusal was
-            // logged when the pipeline came back empty, so this path is silent.
             return;
         }
 
-        // One record per supplied name: the declared interface it matched, plus the binding
-        // content it resolved to. Resolving once is what removes the repeated work this used to
-        // do - three passes over the dictionary, each building a `std::string` to look a name up.
         struct ResolvedRecord {
             const ShaderInterfaceBinding *declared{nullptr};
             ResolvedBinding binding{};
@@ -298,9 +248,7 @@ namespace Engine::Rhi {
             resolved.push_back(record);
         }
 
-        // Order by set and then by binding, once. The arena keys a bind group on its content, so
-        // the caller's dictionary order must not leak into the entries it is handed; ordering here
-        // is also what makes each set's entries one contiguous span below.
+        // Bind group cache keys require a stable order across dispatches.
         std::sort(resolved.begin(), resolved.end(), [](const ResolvedRecord &lhs, const ResolvedRecord &rhs) {
             if (lhs.declared->set != rhs.declared->set) {
                 return lhs.declared->set < rhs.declared->set;
@@ -308,15 +256,8 @@ namespace Engine::Rhi {
             return lhs.declared->binding < rhs.declared->binding;
         });
 
-        // WebGPU rejects a dispatch that reaches one buffer through two storage bindings when
-        // either of them is writable ("writable storage buffer binding aliasing"). Vulkan accepts
-        // it, and the previous desktop implementation accepted it too, so a browser-only rule
-        // would otherwise stay undiscovered until the page runs it. Checking it here makes the
-        // desktop validation build fail the same way the browser does.
+        // A writable storage buffer must occupy a single binding per dispatch.
         {
-            // A device cannot offer more storage bindings than this in one dispatch, and the
-            // entries are pointers into the interface description, so the scan costs no
-            // allocation and builds a message only when it finds a conflict.
             constexpr size_t k_max_tracked_storage_uses = 64;
             constexpr std::string_view k_storage_buffer_kind{"storage-buffer"};
             struct StorageUse {
@@ -337,8 +278,6 @@ namespace Engine::Rhi {
                     }
                     const ShaderInterfaceBinding &earlier = *uses[seen].declared;
                     if (earlier.storage_read_only && declared.storage_read_only) {
-                        // Two read-only bindings of one buffer are what every shader that reads
-                        // the same data twice does, and WebGPU allows it.
                         continue;
                     }
                     throw std::runtime_error(
@@ -364,8 +303,6 @@ namespace Engine::Rhi {
             }
         }
 
-        // Re-acquire on every dispatch: the arena keys on content, so an identical dictionary
-        // reuses one bind group and a changed one does not.
         encoder.BindComputePipeline(pimpl->pipeline, pimpl->pipeline_layout);
 
         std::vector<ResolvedBinding> bindings;
@@ -392,8 +329,7 @@ namespace Engine::Rhi {
         if (push != nullptr && push_size != 0) {
             encoder.SetKernelParams(std::span{static_cast<const std::byte *>(push), static_cast<size_t>(push_size)});
         }
-        // The compute scope stays open: the next dispatch of this or another kernel records into
-        // the same pass, and whatever cannot be recorded inside it closes it first.
+        // Consecutive dispatches can share the compute pass.
         encoder.DispatchCompute(group_count_x, group_count_y, group_count_z);
     }
 } // namespace Engine::Rhi

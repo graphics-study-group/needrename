@@ -39,7 +39,6 @@ namespace Engine {
 
     namespace {
 
-        /// @brief Message handler that appends a traceback, so an error names its source.
         int ScriptErrorHandler(lua_State *L) {
             const char *message = lua_tostring(L, 1);
             if (message == nullptr) {
@@ -53,13 +52,11 @@ namespace Engine {
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "[script] %s", message.c_str());
         }
 
-        /// @brief The directory part of a `res://a/b.luau` path.
         std::string DirectoryOf(const std::string &path) {
             const size_t slash = path.find_last_of('/');
             return slash == std::string::npos ? std::string{} : path.substr(0, slash);
         }
 
-        /// @brief Resolve a require path against the requiring chunk's own path.
         std::string ResolveRequirePath(const std::string &requirer, const std::string &path) {
             if (path.find("://") != std::string::npos) {
                 return path;
@@ -88,7 +85,6 @@ namespace Engine {
         explicit impl(ScriptSystem &scripts) : system(scripts), state(scripts.GetState()) {
         }
 
-        /// @brief A live instance: its class name and the asset it came from.
         struct InstanceInfo {
             std::string class_name{};
             std::string asset_name{};
@@ -96,21 +92,13 @@ namespace Engine {
 
         std::unordered_map<ScriptInstanceHandle, InstanceInfo> instances{};
 
-        /// @brief Module tables by asset GUID: one execution per asset per VM.
+        // Each asset module runs once per VM.
         std::unordered_map<GUID, int> module_refs{};
-        /// @brief Engine-preloaded module tables by their `engine://` name.
         std::unordered_map<std::string, int> engine_module_refs{};
 
         std::unordered_map<GUID, std::vector<ScriptPropertyDeclaration>> properties;
         uint64_t proxy_crossings{0};
 
-        /**
-         * @brief Call the function (with `argument_count` arguments above it).
-         *
-         * A traceback handler is the only error function: a script error is reported
-         * with its source, and the stack returns to where it was before the call.
-         * @return False when the call failed (the error has been reported).
-         */
         bool Call(int argument_count, int result_count, const char *what) {
             const int function_index = lua_gettop(state) - argument_count;
             const int base = function_index - 1;
@@ -130,7 +118,6 @@ namespace Engine {
             return false;
         }
 
-        /// @brief Push the engine-preloaded base module; false with nothing pushed.
         bool PushEngineModule(const std::string &name) {
             const auto it = engine_module_refs.find(name);
             if (it == engine_module_refs.end()) {
@@ -140,7 +127,6 @@ namespace Engine {
             return lua_istable(state, -1);
         }
 
-        /// @brief Make a class table inherit the engine base class, if it has no metatable.
         void ChainToBaseClass() {
             if (lua_getmetatable(state, -1)) {
                 lua_pop(state, 1);
@@ -150,18 +136,12 @@ namespace Engine {
                 return;
             }
             lua_createtable(state, 0, 1);
-            lua_pushvalue(state, -2); // the base module
+            lua_pushvalue(state, -2);
             lua_setfield(state, -2, "__index");
             lua_setmetatable(state, -3);
             lua_pop(state, 1);
         }
 
-        /**
-         * @brief Push the class table of a script asset, executing it once per VM.
-         *
-         * @return False with nothing pushed when the source does not compile or does
-         *         not return a table.
-         */
         bool PushAssetModule(const ScriptAsset &asset) {
             const GUID guid = asset.GetGUID();
             const auto cached = module_refs.find(guid);
@@ -170,9 +150,7 @@ namespace Engine {
                 return lua_istable(state, -1);
             }
 
-            // Name the chunk by the asset's project path, so a relative `require`
-            // inside it resolves against the folder the asset lives in. An asset that
-            // is not persisted yet (an import in progress) has no path to report.
+            // Relative imports resolve from the project path in the chunk name.
             std::string chunk_name = "@" + asset.m_name + ".luau";
             auto &asset_runtime = GetAssetRuntime();
             if (asset_runtime.asset_database != nullptr) {
@@ -184,7 +162,7 @@ namespace Engine {
                         chunk_name = "@" + std::string(path.GetScheme()) + "://" + as_path.generic_string();
                     }
                 } catch (const std::runtime_error &) {
-                    // Not in the database: keep the asset-name chunk name.
+                    // Use the asset name for scripts pending registration.
                 }
             }
 
@@ -201,15 +179,13 @@ namespace Engine {
                 return false;
             }
 
-            // lua_ref does not pop: the class table stays for the caller.
+            // Keep the class table on the stack for the caller.
             const int reference = lua_ref(state, -1);
             module_refs[guid] = reference;
             return true;
         }
 
-        /// @brief Resolve and push the module for a require path.
         bool Require(const std::string &requirer, const std::string &path) {
-            // The base module is versioned with the DLL, not with the project's assets.
             if (path.rfind(detail::ENGINE_MODULE_SCHEME, 0) == 0) {
                 if (PushEngineModule(path)) {
                     return true;
@@ -225,15 +201,11 @@ namespace Engine {
             }
 
             const std::string resolved = ResolveRequirePath(requirer, path);
-            // A chunk with no project path (an asset being imported) cannot anchor a
-            // relative path; the require is reported rather than thrown.
             const std::string project_path =
                 resolved.find("://") != std::string::npos ? resolved : std::string{"res://"} + resolved;
             AssetPath asset_path{project_path};
             std::optional<GUID> guid = asset_runtime.asset_database->GetGUID(asset_path);
             if (!guid.has_value()) {
-                // A project script is stored as `<name>.asset`; a require names it
-                // without the extension, so try the stored spelling too.
                 AssetPath with_extension{project_path + ".asset"};
                 guid = asset_runtime.asset_database->GetGUID(with_extension);
                 if (guid.has_value()) {
@@ -265,10 +237,8 @@ namespace Engine {
         void InstallRequire();
     };
 
-    // --- impl: bootstrap -------------------------------------------------
-
     void ScriptRuntime::impl::RegisterFacade() {
-        lua_newtable(state); // facade
+        lua_newtable(state);
         const int facade_index = lua_gettop(state);
 
         lua_pushcfunction(
@@ -305,7 +275,6 @@ namespace Engine {
                     const auto actual = AnnoRefl::GetTypeFromObject(*component);
                     bool matches = actual->GetName() == class_name;
                     if (!matches && requested != nullptr && actual->IsReflectable() && requested->IsReflectable()) {
-                        // Asking for a base class finds the derived component too.
                         auto requested_base = requested;
                         matches = actual->IsDerivedFrom(requested_base);
                     }
@@ -370,7 +339,6 @@ namespace Engine {
                     luaL_errorL(L, "require: the script runtime is gone");
                 }
 
-                // The requiring chunk's own source is the base for relative paths.
                 std::string requirer{};
                 lua_Debug debug{};
                 if (lua_getinfo(L, 1, "s", &debug) != 0 && debug.source != nullptr) {
@@ -387,8 +355,6 @@ namespace Engine {
         lua_setglobal(state, "require");
     }
 
-    // --- runtime ---------------------------------------------------------
-
     ScriptRuntime *ScriptRuntime::FromState(lua_State *state) noexcept {
         return static_cast<ScriptRuntime *>(lua_callbacks(state)->userdata);
     }
@@ -401,10 +367,7 @@ namespace Engine {
         pimpl->RegisterEngineModules();
         pimpl->InstallRequire();
 
-        // Sandbox last: it freezes every table in the globals (including the libraries
-        // and the facade), so the engine's own globals have to be in place first. From
-        // here a script cannot retune the standard library or the engine surface it
-        // shares with every other instance in the VM.
+        // Seal the VM after installing all Framework globals.
         system.Seal();
         lua_callbacks(L)->userdata = this;
     }
@@ -471,7 +434,6 @@ namespace Engine {
 
         lua_pushnil(L);
         while (lua_next(L, properties_index) != 0) {
-            // Stack: ..., properties, key, value
             if (lua_type(L, -2) != LUA_TSTRING || !lua_istable(L, -1)) {
                 lua_pop(L, 1);
                 continue;
@@ -511,8 +473,6 @@ namespace Engine {
                 );
                 declaration.default_value = ScriptPropertyValue{};
             }
-            // Drop the default (and any error message it left) so the key stays on
-            // top for lua_next.
             lua_settop(L, default_index - 1);
 
             out.push_back(std::move(declaration));
@@ -544,15 +504,14 @@ namespace Engine {
         pimpl->ChainToBaseClass();
         const int class_index = lua_gettop(L);
 
-        lua_newtable(L); // instance
+        lua_newtable(L);
         const int instance_index = lua_gettop(L);
 
-        lua_createtable(L, 0, 1); // the instance's metatable
+        lua_createtable(L, 0, 1);
         lua_pushvalue(L, class_index);
         lua_setfield(L, -2, "__index");
         lua_setmetatable(L, instance_index);
 
-        // The engine-side handles the base class exposes.
         ScriptBridge::PushComponent(L, component.GetHandle());
         lua_setfield(L, instance_index, "component");
         ScriptBridge::PushGameObject(L, component.GetParentGameObject()->GetHandle());
@@ -562,7 +521,6 @@ namespace Engine {
         lua_pushlstring(L, class_name.data(), class_name.size());
         lua_setfield(L, instance_index, "__class");
 
-        // Declared properties: class defaults, overridden by what the scene stored.
         for (const auto &declaration : Properties(asset)) {
             const ScriptPropertyValue *stored = component.m_properties.Find(declaration.name);
             ScriptBridge::PushPropertyValue(L, stored != nullptr ? *stored : declaration.default_value);
@@ -570,7 +528,6 @@ namespace Engine {
         }
 
         lua_pushvalue(L, instance_index);
-        // The registry reference is the instance handle: it identifies the instance table.
         const ScriptInstanceHandle handle = lua_ref(L, -1);
         lua_settop(L, base);
 
@@ -587,8 +544,6 @@ namespace Engine {
             return;
         }
 
-        // The stop callback runs while the VM is alive, so a script can still touch
-        // engine state during scene teardown.
         lua_State *L = pimpl->state;
         const int base = lua_gettop(L);
         lua_getref(L, instance);
@@ -620,11 +575,10 @@ namespace Engine {
         }
         lua_getfield(L, -1, callback_name);
         if (!lua_isfunction(L, -1)) {
-            // The callback is optional.
             lua_settop(L, base);
             return true;
         }
-        lua_pushvalue(L, -2); // self
+        lua_pushvalue(L, -2);
         const bool ok = pimpl->Call(1, 0, it->second.asset_name.c_str());
         lua_settop(L, base);
         return ok;
@@ -663,7 +617,7 @@ namespace Engine {
             return 0;
         }
 
-        // Collect first: a script may destroy components while it runs.
+        // Callbacks can destroy components during dispatch.
         std::vector<ScriptInstanceHandle> targets{};
         for (const auto &component : world->GetMainSceneRef().GetComponents()) {
             auto *script = dynamic_cast<ScriptComponent *>(component.get());
@@ -693,7 +647,7 @@ namespace Engine {
                 lua_settop(L, base);
                 continue;
             }
-            lua_pushvalue(L, -2); // self
+            lua_pushvalue(L, -2);
             int argument_count = 1;
             for (const auto &argument : args) {
                 ScriptBridge::PushScriptValue(L, argument);

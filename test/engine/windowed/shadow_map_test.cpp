@@ -1,34 +1,4 @@
-/*
- * Cascaded directional shadow map test.
- *
- * A large scale scene (200x200 ground, objects one to a hundred and twenty
- * world units away from the camera's orbit) is rendered with the engine's
- * cascaded shadow maps, while the light sweeps from straight down to almost
- * horizontal and the camera orbits the scene. The run asserts what a
- * frame-running program can check without reading pixels:
- *
- *   - every cascade matrix of every shadow-casting light is finite, and the
- *     light has exactly the cascades it was configured with;
- *   - translating the light's GameObject leaves the uploaded cascade matrices
- *     unchanged (the cascades follow the camera, not the light);
- *   - the render-owned shadow storage exists for every budgeted slot and is
- *     never replaced;
- *   - handing the shadow-caster role to another light at runtime starts or stops
- *     shadows on the next frame with no render-graph rebuild, and a role holder
- *     that is removed is taken over by the remaining flagged light;
- *   - destroying and rebuilding the render graph mid-run keeps rendering shadows
- *     from the same storage;
- *   - no Vulkan validation error is reported during the run.
- *
- * Remaining acceptance is visual; see the change's acceptance checklist.
- *
- * Run it with a frame count to get exactly that: the light and the camera are
- * animated from the frame counter and the program exits on its own. Run it
- * without arguments to get an interactive session instead, where a control
- * window drives the light's orientation, the light settings that feed the
- * cascade fit and the camera placement, and the same per frame checks keep
- * running so the window cannot hide a regression.
- */
+// Verify cascade transforms and stable shadow storage during light changes and graph rebuilds.
 #include "Asset/AssetDatabase/AssetDatabase.h"
 #include "Render/RenderSystem.h"
 #include <Core/FileSystem/DataRoot.h>
@@ -733,13 +703,9 @@ int main(int argc, char **argv) {
         assert(storage.height == RenderSystemState::SceneDataManager::SHADOWMAP_SIZE);
         assert(storage.array_layers == RenderSystemState::SceneDataManager::MAX_SHADOW_CASCADES);
     }
-    // The storage object is never replaced, which is what lets graphs import it
-    // once and what the runtime hand-over and rebuild checks below rely on.
+    // Graph imports share the renderer-owned shadow texture.
     auto *const shadow_texture = &rsys->GetSceneDataManager().GetShadowMapTexture(0);
 
-    // The shadow pass draws only renderers that opted in. Everything except the
-    // two blue primitives casts, and the ones created without touching the flag
-    // prove the default still casts.
     const auto all_renderers = rsys->GetRendererManager().FilterAndSortRenderers({});
     const auto shadow_casters = rsys->GetRendererManager().FilterAndSortRenderers(
         {RenderSystemState::RendererManager::FilterCriteria::BinaryCriterion::Yes}

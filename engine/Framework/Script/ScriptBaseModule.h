@@ -1,30 +1,17 @@
 #ifndef SCRIPT_SCRIPTBASEMODULE_INCLUDED
 #define SCRIPT_SCRIPTBASEMODULE_INCLUDED
 
-// Internal to the Script module: the one engine module preloaded into every VM.
-//
-// It is written in Luau rather than C so a script author can read it, and it ships
-// with the DLL rather than as an asset: the VM needs the base class before asset
-// scanning is meaningful, which is the bootstrap cycle this avoids.
-
 namespace Engine::detail {
-    /// @brief The prefix reserved for modules the engine preloads into the VM.
+    /** @brief URI prefix for Framework modules. */
     constexpr const char *ENGINE_MODULE_SCHEME = "engine://";
 
-    /// @brief The script base class every script instance inherits from.
+    /** @brief Base module for script components. */
     constexpr const char *SCRIPT_BEHAVIOUR_MODULE = "engine://ScriptBehaviour";
 
-    /**
-     * The module source.
-     *
-     * A script's class table gets this table as its own metatable, so a script may
-     * use these helpers without requiring anything, and may override any of them.
-     */
+    /** @brief Luau helpers inherited by component instances. */
     constexpr const char *SCRIPT_BEHAVIOUR_SOURCE = R"LUAU(
 local ScriptBehaviour = {}
 
--- The engine facade is the only engine surface a script reaches directly; every
--- object it hands back is a reflection proxy.
 function ScriptBehaviour:GetComponent(className)
     return Engine.GetComponent(self.gameObject, className)
 end

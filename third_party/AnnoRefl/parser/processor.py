@@ -153,9 +153,7 @@ class ReflectionParser:
         self.enums[current_type.full_name] = current_type
         assert node.location.file is not None
         path = str(Path(node.location.file.name).resolve())
-        # Recorded alongside classes so a child module can tell that this name is a
-        # reflected type its parent declares (and reference it instead of treating it
-        # as an unknown type).
+        # Publish reflected names for dependent modules.
         self.type_file_map[current_type.full_name] = path
         if path not in self.file_enum_map:
             self.file_enum_map[path] = []

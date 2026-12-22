@@ -25,14 +25,9 @@ namespace Engine {
     class RenderSystem;
 
     /**
-     * @brief Scene is a container for GameObjects and Components.
-     * The Scene manages the creation, storage, and lookup of all GameObject and Component instances.
-     * The Scene contains a event queue, which manages the events of all Components in the scene.
-     * Usually only the main scene in WorldSystem will process the events.
+     * @brief Owns game objects, components and their event queue.
      *
-     * A Scene can be gotten by its ID from WorldSystem.
-     * Creation and deletion operations about GameObjects and Components are queued and
-     * processed via Scene::FlushCmdQueue() for safe lifetime management.
+     * FlushCmdQueue applies queued changes to scene membership.
      */
     class FRAMEWORK_API Scene {
     protected:
@@ -83,47 +78,34 @@ namespace Engine {
             return GetSystems().TryGet<T>();
         }
 
-        /**
-         * @brief Get the ID of the scene.
-         * @return The ID of the scene.
-         */
+        /** @brief Get the scene identifier assigned by the world. */
         uint32_t GetID() const noexcept;
 
-        /**
-         * @brief Get a null handle for GameObjects of the scene.
-         * @return A null handle for GameObjects.
-         */
+        /** @brief Get the null object handle for this scene. */
         ObjectHandle GetNullObjectHandle() const noexcept;
 
-        /**
-         * @brief Get a null handle for Components of the scene.
-         * @return A null handle for Components.
-         */
+        /** @brief Get the null component handle for this scene. */
         ComponentHandle GetNullComponentHandle() const noexcept;
 
-        /**
-         * @brief Add the init events of all Components in the scene to the scene event queue.
-         */
+        /** @brief Queue initialization for scene components. */
         void AddInitEvent();
 
-        /**
-         * @brief Add the tick events of all Components in the scene to the scene event queue.
-         */
+        /** @brief Queue a tick for scene components. */
         void AddTickEvent();
 
         /**
-         * @brief Create a new GameObject in the scene.
-         * The adding operation is queued and processed via Scene::FlushCmdQueue().
-         * @return The reference to the created GameObject.
+         * @brief Queue a new game object.
+         *
+         * @return The object pending insertion into the scene.
          */
         GameObject &CreateGameObject();
 
         /**
-         * @brief Create a new Component in the scene.
-         * The adding operation is queued and processed via Scene::FlushCmdQueue().
-         * @param parent The parent GameObject of the Component.
-         * @param type The type of the Component.
-         * @return The reference to the created Component.
+         * @brief Queue a component by reflected type.
+         *
+         * @param parent Owning game object.
+         * @param type Reflected component type.
+         * @return The component pending insertion into the scene.
          */
         Component &CreateComponent(GameObject &parent, const AnnoRefl::Type &type);
 
@@ -141,31 +123,23 @@ namespace Engine {
         }
 
         /**
-         * @brief Remove a GameObject and all its descendants from the scene.
+         * @brief Queue a game object and its descendants for destruction.
          *
-         * The remove operation is queued and processed via Scene::FlushCmdQueue().
-         * All child GameObjects in the subtree rooted at the given handle will
-         * also be removed recursively.
-         *
-         * @param handle The root GameObject handle to remove.
+         * @param handle Root object of the subtree.
          */
         void RemoveGameObject(ObjectHandle handle);
 
         /**
-         * @brief Remove a Component from the scene.
-         * The remove operation is queued and processed via Scene::FlushCmdQueue().
-         * @param handle The Component handle to remove.
+         * @brief Queue a component for destruction.
+         *
+         * @param handle Target component.
          */
         void RemoveComponent(ComponentHandle handle);
 
-        /**
-         * @brief Load or remove all GameObjects or Components in the command queue.
-         */
+        /** @brief Apply pending object and component changes. */
         void FlushCmdQueue();
 
-        /**
-         * @brief Process all events in the event queue.
-         */
+        /** @brief Dispatch queued component events. */
         void ProcessEvents();
 
         /**
@@ -221,16 +195,10 @@ namespace Engine {
             return dynamic_cast<T &>(GetComponentRef(handle));
         }
 
-        /**
-         * @brief Get all GameObjects in the scene.
-         * @return A vector of pointers to the GameObjects.
-         */
+        /** @brief Access the game objects owned by the scene. */
         const std::vector<std::unique_ptr<GameObject>> &GetGameObjects() const;
 
-        /**
-         * @brief Get all Components in the scene.
-         * @return A vector of pointers to the Components.
-         */
+        /** @brief Access the components owned by the scene. */
         const std::vector<std::unique_ptr<Component>> &GetComponents() const;
 
         Scene(const Scene &) = delete;
@@ -243,16 +211,21 @@ namespace Engine {
          */
         void Clear();
 
-        /**
-         * @brief Check if rendering is enabled for the scene.
-         * @return True if rendering is enabled, False otherwise.
-         */
+        /** @brief Check whether the scene participates in rendering. */
         bool IsRenderingEnabled() const noexcept;
 
+        /** @brief Get the physics scene or nullptr when physics is disabled. */
         PhysicsScene *GetPhysicsScene();
+        /** @brief Get the physics scene or nullptr when physics is disabled. */
         const PhysicsScene *GetPhysicsScene() const;
 
+        /** @brief Access the adaptor for a scene with physics enabled. */
         PhysicsAdaptor &GetPhysicsAdaptor();
+        /**
+         * @brief Synchronize pending physics changes.
+         *
+         * @param render_system Renderer providing shared resources.
+         */
         void FlushPhysics(RenderSystem &render_system);
 
     protected:

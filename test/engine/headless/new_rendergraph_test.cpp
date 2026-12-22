@@ -31,8 +31,6 @@ int main() {
     auto gbuffer = rgb.RequestRenderTargetTexture(rttd, {}, "G-Buffer");
     auto fbuffer = rgb.RequestRenderTargetTexture(rttd, {}, "Main buffer");
 
-    // Two buffers the graph owns, and one it only borrows. The handle sign is the
-    // ownership contract: what is requested is positive, what is imported is negative.
     constexpr size_t TRANSIENT_BYTES = 4096;
     const Rhi::BufferType storage_usage{Rhi::BufferTypeBits::ShaderWrite};
     auto transient_a = rgb.RequestBuffer(storage_usage, TRANSIENT_BYTES, "Transient A");
@@ -104,8 +102,6 @@ int main() {
 
     auto rg = rgb.BuildRenderGraph();
 
-    // Compilation materialized both declarations, and the graph resolves every kind of
-    // handle a pass body can hold - including none at all for a handle it never saw.
     for (const auto handle : {transient_a, transient_b}) {
         const auto *buffer = rg->GetInternalBufferResource(handle);
         if (buffer == nullptr) {

@@ -402,8 +402,6 @@ int main(int argc, char **argv) {
     try {
         return RunExample(argc, argv);
     } catch (const std::exception &error) {
-        // The other examples have caught at this level all along; this one did not. The shared
-        // report keeps the desktop contract and adds the page overlay on the browser.
         return ExampleSupport::ReportFatal(error.what());
     }
 }

@@ -1,22 +1,10 @@
--- The engine's default frame pipeline, authored as a script.
---
--- The script is the asset `builtin://pipeline/default_pipeline.asset`; this file is
--- its readable source sidecar. It builds what the engine used to build in C++
--- (`ComplexRenderGraphBuilder`, deleted): shadow cascades, the main lit pass, bloom,
--- and the optional GUI overlay, with the same diagnostic toggles. A host installs it
--- with `MainClass::InstallDefaultPipeline()`; a level can name its own instead.
---
--- The script only declares topology and records high-level commands. Barrier
--- synthesis, transient lifetimes and the present texture's final access stay with
--- the graph compiler, and nothing here can touch a barrier, a descriptor set or the
--- frame lifecycle.
+-- Default frame graph with shadow cascades, lighting, bloom and an optional GUI overlay.
 
 --!strict
 
 local Pipeline = {}
 
--- Mirrors `MainClass::DiagnosticSkip`: a host may leave parts of the frame out.
--- (Luau has no bitwise operators; the bit library is part of the runtime's stdlib.)
+-- Bit values follow MainClass::DiagnosticSkip.
 local function skip_flag(mask, bit)
     if mask == nil then
         return false
@@ -30,8 +18,6 @@ function Pipeline:BuildGraph(rg: RenderGraphBuilder)
     local shadow_draws = not skip_flag(skip, 32) -- ShadowDraws
     local compute_passes = not skip_flag(skip, 16) -- ComputePasses
 
-    -- Every texture the frame uses is resizable: its declared size follows the
-    -- window through the RTT manager, so a resize needs no rebuild here.
     local hdr = rg:CreateTexture{
         width = 1, height = 1, format = "R11G11B10UFloat", resizable = true, name = "HDR Color",
     }
@@ -42,8 +28,7 @@ function Pipeline:BuildGraph(rg: RenderGraphBuilder)
         width = 1, height = 1, format = "R8G8B8A8UNorm", resizable = true, name = "Final Color",
     }
 
-    -- The shadow slots are imported unconditionally (the helper does that), so a
-    -- light appearing later needs no graph rebuild.
+    -- Reserve all cascade slots so lights can join the scene at runtime.
     local model_matrices = rg:ImportModelMatrices()
     local shadow_maps = rg:AddShadowCascadePasses(shadow_passes, shadow_draws)
 
@@ -70,8 +55,6 @@ function Pipeline:BuildGraph(rg: RenderGraphBuilder)
         render_pass = true,
         execute = function(cmd: RenderCommandTable)
             cmd:SetViewport()
-            -- No active camera: the frame keeps the cleared attachments, exactly as
-            -- the C++ pass does when the scene has none.
             if not cmd:UseActiveCamera() then
                 return
             end
@@ -105,8 +88,6 @@ function Pipeline:BuildGraph(rg: RenderGraphBuilder)
         end,
     }
 
-    -- The GUI overlay exists only when the host has a GUI system; without one the
-    -- graph ends at bloom, exactly like the C++ builder.
     if self.gui_overlay then
         rg:AddPass{
             name = "GUI Overlay pass",

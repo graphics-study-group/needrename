@@ -4,8 +4,7 @@
 #include <AnnoRefl/macros.h>
 #include <string>
 
-// A base with reflected methods of its own, so enumeration can be checked for
-// inherited entries.
+/** @brief Fixture for inherited method metadata. */
 class REFL_SER_CLASS(REFL_WHITELIST) MetadataBase {
     REFL_SER_BODY(MetadataBase)
 public:
@@ -20,8 +19,7 @@ protected:
     int m_base_value = 7;
 };
 
-// Overloads, a const method, a reference parameter and a by-value string return:
-// the shape a dynamic caller has to reconstruct from metadata alone.
+/** @brief Fixture for overloads, reference parameters and const methods. */
 class REFL_SER_CLASS(REFL_WHITELIST) MetadataDerived : public MetadataBase {
     REFL_SER_BODY_OVERRIDE(MetadataDerived)
 public:
@@ -75,6 +73,7 @@ inline void MetadataDerived::Mark(const std::string &label) {
     m_label = label;
 }
 
+/** @brief Verify reflected signatures and dynamic calls. */
 void RunReflectionMethodMetadataTest();
 
 #endif // CTEST_REFLECTION_METHOD_METADATA_H

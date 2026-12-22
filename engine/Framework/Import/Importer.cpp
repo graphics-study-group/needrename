@@ -9,7 +9,6 @@
 
 namespace Engine::Importer {
     namespace {
-        /// @brief Import handlers registered by the modules that own an asset kind.
         std::unordered_map<std::string, ImportHandler> &Handlers() {
             static std::unordered_map<std::string, ImportHandler> handlers{};
             return handlers;

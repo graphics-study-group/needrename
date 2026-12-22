@@ -1,10 +1,4 @@
--- The render-graph facade a pipeline script builds against, for tooling.
---
--- This is the declaration half of the builder table and the command table the
--- engine hands a pipeline script (engine/Script/Render/RenderGraphFacade.cpp).
--- It states the high-level surface only: there is deliberately no barrier,
--- descriptor-set, frame-lifecycle or present-access entry point, so a script that
--- tries to author synchronization does not type-check.
+-- Framework provides the builder during BuildGraph and commands during each pass callback.
 
 export type RenderTextureDesc = {
     width: number,
@@ -46,19 +40,16 @@ declare extern type RenderGraphBuilder with
     function CreateBuffer(self, usage: string, size: number, name: string?): number
     function ImportModelMatrices(self): number
     function ImportShadowCascade(self, slot: number): number
-    -- The engine's own cascade helper: it imports every budgeted slot and adds one
-    -- pass per slot, so the script owns where the cascades sit in the graph.
+    -- Returns all reserved shadow cascade handles.
     function AddShadowCascadePasses(self, add_passes: boolean?, add_draws: boolean?): { number }
     function AddPass(self, spec: RenderPassSpec)
-    -- Declares the texture the frame is presented from; the graph is installed by
-    -- the engine once the script returns.
+    -- Select the texture to present.
     function Build(self, present: number)
 end
 
 declare extern type RenderCommandTable with
     function SetViewport(self)
-    -- Selects the world's active camera; false means the scene has none and the
-    -- pass should record nothing.
+    -- Returns true when the scene supplies an active camera.
     function UseActiveCamera(self): boolean
     function DrawRenderers(self, tag: string)
     function DrawMesh(self, tag: string, renderer_index: number)

@@ -285,11 +285,7 @@ install(
     PATTERN "*.pyc" EXCLUDE
 )
 
-# --- SDK Luau definitions -------------------------------------------------
-# The declaration files scripts are checked against: the hand-written half of the
-# runtime's surface (the base class and the facade) and the generated half (each
-# module's reflected types). A language server or `luau-analyze` reads the whole
-# directory; a project's own declarations come from its own reflection pass.
+# Install generated and handwritten Luau definitions together.
 set(ENGINE_LUAU_DEFINITIONS_DIR "share/needrename/luau-definitions")
 install(
     DIRECTORY "${ENGINE_SOURCE_DIR}/Script/luau/"

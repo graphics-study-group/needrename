@@ -35,9 +35,7 @@ namespace {
     }
 } // namespace
 
-// Implemented by the engine modules and exported to consumers; registering them in
-// dependency order makes every engine type known before a consumer's registrar (or
-// the script runtime) runs.
+// Register types in module dependency order.
 extern "C" void RegisterCoreTypes();
 extern "C" void RegisterRhiTypes();
 extern "C" void RegisterAssetCoreTypes();
@@ -93,7 +91,6 @@ int main() {
         ok ? "PASSED" : "FAILED"
     );
 
-    // Register metadata without opening a VM or mounting a project.
     const bool script_types =
         AnnoRefl::GetType("Engine::ScriptComponent") != nullptr && AnnoRefl::GetType("Engine::ScriptAsset") != nullptr;
     std::printf(

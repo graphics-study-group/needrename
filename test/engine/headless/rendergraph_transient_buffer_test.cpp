@@ -1,14 +1,4 @@
-// A buffer the render graph declares must be created by the graph, resolved by pass bodies, and
-// synchronized for real.
-//
-// The graph has always been able to import a buffer, which leaves allocation and lifetime to the
-// caller. This test covers the other half: a transient buffer is requested with a usage and a size,
-// a compute pass writes it, a later pass copies it into a mapped readback buffer, and the contents
-// are compared. The write-then-read chain is what exercises the per-buffer barrier emission: if the
-// copy ran ahead of the dispatch, the comparison fails.
-//
-// It also resolves the three handle kinds a pass body can hold - transient, imported, and one the
-// graph never saw - because resolution is how a pass body reaches its buffer at all.
+// Verify GPU writes to a transient buffer through a copy to an imported readback buffer.
 
 #include "Framework/MainClass.h"
 #include "Render/Asset/Shader/ShaderCompiler.h"
@@ -33,10 +23,8 @@ using namespace Engine;
 using namespace Engine::Rhi;
 
 namespace {
-    /// One float per invocation, and a dispatch that covers exactly this many of them.
     constexpr size_t ELEMENT_COUNT = 32;
     constexpr size_t BUFFER_BYTES = ELEMENT_COUNT * sizeof(float);
-    /// The value the shader writes at index `p`.
     float ExpectedValue(size_t p) {
         return static_cast<float>(p) + 0.5f;
     }
@@ -84,8 +72,6 @@ int main() {
     Rhi::ComputeKernel &kernel =
         dc.RequestComputeKernel("test/rendergraph-transient-buffer", spirv, "Transient Buffer Writer");
 
-    // The destination of the copy is the graph's external input: a buffer the graph only borrows,
-    // whose window opens with the submission's completion.
     const BufferType readback_type{BufferTypeBits::ReadbackFromDevice};
     auto readback = DeviceBuffer::CreateUnique(alloc, readback_type, BUFFER_BYTES, "Readback buffer");
     if (!readback) {
@@ -93,8 +79,6 @@ int main() {
         return 1;
     }
 
-    // Written by the dispatch, then read by the copy: the transient buffer has to be a storage
-    // buffer and a transfer source.
     const BufferType transient_type{BufferTypeBits::ShaderWrite, BufferTypeBits::CopyFrom};
 
     RenderGraphBuilder rgb{*rsys};
@@ -144,7 +128,6 @@ int main() {
 
     auto rg = rgb.BuildRenderGraph();
 
-    // Every handle kind a pass body can hold resolves, and a handle the graph never saw does not.
     if (rg->GetInternalBufferResource(transient) == nullptr) {
         std::cerr << "RenderGraph transient buffer test FAILED: the transient handle did not materialize." << std::endl;
         return 1;
@@ -170,8 +153,6 @@ int main() {
     const Rhi::Fence fence = Rhi::Fence::Create(dc.GetDeviceInterface(), false);
     Rhi::Submission submission{};
     submission.command_buffers.push_back(command_buffer.GetHandle());
-    // The copy's destination is declared on the submission: the window opens with the
-    // submission's completion, which the idle wait observes.
     submission.readbacks.push_back(readback->GetAllocation());
     dc.Submit(submission, fence.GetHandle());
     rsys->WaitForIdle();

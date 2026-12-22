@@ -21,7 +21,6 @@
 namespace Engine::ScriptBridge {
     using namespace AnnoRefl;
     namespace {
-        /// @brief Read a proxy argument that must name the given handle kind.
         template <typename THandle, typename TGetter>
         bool WriteHandle(lua_State *L, int index, Var &target, TGetter getter) {
             if (lua_isnil(L, index)) {
@@ -81,8 +80,7 @@ namespace Engine::ScriptBridge {
     }
 
     bool ReadPropertyValue(lua_State *L, int index, ScriptPropertyValue::Kind kind, ScriptPropertyValue &out) {
-        // A nil default is the "unset" value for the kinds that name an engine
-        // object: the property exists and is empty until something assigns it.
+        // A nil default represents an empty scene or asset reference.
         if (lua_isnil(L, index)) {
             switch (kind) {
             case ScriptPropertyValue::Kind::ObjectHandle:
