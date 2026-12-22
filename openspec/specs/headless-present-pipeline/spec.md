@@ -231,25 +231,6 @@ The system SHALL provide an `IPresentProvider` interface that abstracts how fram
 - **THEN** it calls `RenderSystem::CompleteFrame(final_rtt, last_access)` to submit the frame-completion batch and present
 - **AND** CPU-side post-processing (e.g. `physics->PostGPUStep`) runs after `CompleteFrame` (the batch is already submitted)
 
-### Requirement: Extent and color format consumers use IPresentProvider
-
-All engine code that previously called `RenderSystem::GetSwapchain().GetExtent()` or `GetSwapchain().GetColorFormat()` SHALL obtain these values from `IPresentProvider` instead.
-
-#### Scenario: CommandBuffer::DrawRenderers reads extent from provider
-
-- **WHEN** the two-parameter `DrawRenderers` overload is called
-- **THEN** it calls `m_system.GetPresentProvider().GetExtent()` instead of `m_system.GetSwapchain().GetExtent()`
-
-#### Scenario: ComplexRenderGraphBuilder accepts explicit extent
-
-- **WHEN** `BuildDefaultRenderGraph` is called
-- **THEN** it uses the `texture_width` and `texture_height` parameters directly (already the case)
-
-#### Scenario: GUISystem reads color format from provider
-
-- **WHEN** `GUISystem` needs the color attachment format
-- **THEN** it calls `render_system.GetPresentProvider().GetColorFormat()` instead of `render_system.GetSwapchain().GetColorFormat()`
-
 ### Requirement: Headless mode skips window-dependent subsystems
 
 In headless mode, `MainClass::Initialize` SHALL not create `SDLWindow`, `GUISystem`, or `Input`.
@@ -274,3 +255,23 @@ In headless mode, `MainClass::Initialize` SHALL not create `SDLWindow`, `GUISyst
 - **THEN** `OffscreenPresentProvider::PrepareCopy` records an offscreen copy (lazily allocating targets) and `Present` returns `false`
 - **AND** no `vkQueuePresentKHR` is called
 - **AND** the frame-completion batch still signals `own@4` + fence
+
+### Requirement: Extent and color format consumption goes through IPresentProvider
+
+All engine code that previously called `RenderSystem::GetSwapchain().GetExtent()` or `GetSwapchain().GetColorFormat()` SHALL obtain these values from `IPresentProvider` instead.
+
+#### Scenario: CommandBuffer::DrawRenderers reads extent from provider
+
+- **WHEN** the two-parameter `DrawRenderers` overload is called
+- **THEN** it calls `m_system.GetPresentProvider().GetExtent()` instead of `m_system.GetSwapchain().GetExtent()`
+
+#### Scenario: The default pipeline takes its size from the present provider at record time
+
+- **WHEN** the default pipeline's lit pass records
+- **THEN** its viewport and scissor come from `RenderSystem::GetPresentProvider().GetExtent()`, read during recording rather than baked into the graph
+- **AND** its resizable color, HDR and depth targets resolve to the extent the render system keeps in step with the swapchain
+
+#### Scenario: GUISystem reads color format from provider
+
+- **WHEN** `GUISystem` needs the color attachment format
+- **THEN** it calls `render_system.GetPresentProvider().GetColorFormat()` instead of `render_system.GetSwapchain().GetColorFormat()`

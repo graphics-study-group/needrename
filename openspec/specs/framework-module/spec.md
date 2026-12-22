@@ -8,28 +8,27 @@ Define the Framework module as the top-level standalone shared library `EngineFr
 
 ### Requirement: Framework builds as EngineFramework shared library
 
-The Framework module SHALL build as a shared library target named `EngineFramework` producing `EngineFramework.dll`, compiled from all sources under `engine/Framework/`. The target SHALL define `FRAMEWORK_DLL_EXPORTS` privately.
-
-The target SHALL declare the following dependencies:
-
-- PUBLIC: `EngineLibHeaderInterface`, `AnnoRefl`, `EngineDepGlm`
-- PRIVATE: `EngineRender`, `EnginePhysics`, `EngineAssetCore`, `EngineRhi`, `EngineCore`, `EngineDepVulkan`, `EngineDepSdl`, `EngineDepJson`, `EngineDepImgui`, `tinyxml2`, `fastgltf`, `tinyobjloader`, `stb`, `ktx`, `meta_framework`
-
-The `EngineLibFramework` OBJECT library target SHALL NOT exist.
+Framework SHALL build from `engine/Framework/` as EngineFramework with private `FRAMEWORK_DLL_EXPORTS` and a private link to EngineScript. Native builds SHALL produce EngineFramework.dll on Windows. Browser builds SHALL retain static linkage. `EngineLibFramework` SHALL remain absent.
 
 #### Scenario: EngineFramework target exists
-- **WHEN** the CMake configuration is generated
+- **WHEN** the CMake configuration is generated for a native build
 - **THEN** a target named `EngineFramework` exists and is a SHARED library
 - **AND** no target named `EngineLibFramework` exists
 
 #### Scenario: Build produces EngineFramework.dll
-- **WHEN** `cmake --build --preset debug` completes
+- **WHEN** `cmake --build --preset msvc-debug` completes
 - **THEN** `EngineFramework.dll` exists in the build output directory
-- **AND** the DLL was copied by the post-build step
+- **AND** the DLL is available alongside the other engine modules
 
 #### Scenario: Framework links Rhi symbols directly
 - **WHEN** `EngineFramework` is linked
 - **THEN** symbols used by `PhysicsAdaptor.cpp` (e.g. `Rhi::DeviceContext`, `Rhi::SubmissionHelper`) resolve through the explicit PRIVATE `EngineRhi` link
+
+#### Scenario: Framework dependency direction
+- **WHEN** the Framework target is inspected
+- **THEN** its public dependencies include `EngineLibHeaderInterface`, `AnnoRefl` and `EngineDepGlm`
+- **AND** its private dependencies include `EngineScript`, `EngineRender`, `EnginePhysics`, `EngineAssetCore`, `EngineRhi`, `EngineCore`, `EngineDepRhiBackend`, `EngineDepSdl`, `EngineDepJson`, `EngineDepImgui`, `tinyxml2`, `fastgltf`, `tinyobjloader`, `stb`, `ktx` and `meta_framework`
+- **AND** EngineScript has no reverse dependency on EngineFramework
 
 ### Requirement: MainClass is owned by Framework
 
@@ -46,27 +45,39 @@ The `EngineLibFramework` OBJECT library target SHALL NOT exist.
 
 ### Requirement: Framework internal directory layout
 
-The Framework module SHALL organize its sources into PascalCase directories:
+Framework SHALL organize its sources into PascalCase directories and keep host integration and component types in Framework.
 
-- `Framework/` root: `MainClass.h`, `MainClass.cpp`
-- `World/`: Scene, WorldSystem, Handle, EventQueue (moved from `world/`)
-- `Object/`: GameObject (moved from `object/`)
-- `Component/`: component base + TransformComponent/RenderComponent/physics components (moved from `component/`)
-- `Scene/`: SceneAsset, LevelAsset
-- `Import/`: GltfLoader, ObjLoader, Importer, ImportSharedUtil, ImportTypes, MaterialUtils, TextureImportUtils, UrdfLoader, UrdfTypes
-- `Bridge/`: PhysicsAdaptor, PhysicsDescriptors, Internal (moved from `world/physics/`)
-- `Input/`: Input
-- `Tools/`: ComplexRenderGraphBuilder
+#### Scenario: Framework source ownership
+
+- **WHEN** the installed headers and source tree are inspected
+- **THEN** `Framework/` root contains `MainClass.h`, `MainClass.cpp`, SystemManager
+- **AND** `World/` contains Scene, WorldSystem, Handle, EventQueue
+- **AND** `Object/` contains GameObject
+- **AND** `Component/` contains component base + TransformComponent/RenderComponent/physics components and ScriptComponent
+- **AND** `Scene/` contains SceneAsset, LevelAsset
+- **AND** `Import/` contains GltfLoader, ObjLoader, Importer, ImportSharedUtil, ImportTypes, ScriptImporter, MaterialUtils, TextureImportUtils, UrdfLoader, UrdfTypes
+- **AND** `Bridge/` contains PhysicsAdaptor, PhysicsDescriptors, Internal
+- **AND** `Input/` contains Input
+- **AND** `Script/` contains behavior bindings and render-graph script facade
+- **AND** `Tools/` contains ShadowCascadeResources
 
 #### Scenario: PascalCase directories exist
+
 - **WHEN** the source tree is inspected
 - **THEN** directories `World/`, `Object/`, `Component/`, `Import/`, `Bridge/`, `Input/`, and `Tools/` exist under `engine/Framework/`
 - **AND** no lowercase `world/`, `object/`, or `component/` directories remain
 
 #### Scenario: Import layer owned by Framework
+
 - **WHEN** the source tree is inspected
 - **THEN** `GltfLoader`, `ObjLoader`, `Importer`, `UrdfLoader`, and the import utilities exist under `engine/Framework/Import/`
 - **AND** no loader or importer sources remain under `engine/Render/Loader/`
+
+#### Scenario: Framework carries no C++ default frame builder
+
+- **WHEN** the source tree is inspected
+- **THEN** `engine/Framework/Tools/` contains no frame-pipeline builder
+- **AND** the default frame pipeline exists only as the builtin script asset `builtin://pipeline/default_pipeline.asset`
 
 ### Requirement: External asset import uses the AssetRuntime registry
 
@@ -103,27 +114,25 @@ The Framework module SHALL organize its sources into PascalCase directories:
 - **WHEN** the `meta_framework` reflection parser runs
 - **THEN** `Input.h` is scanned and its generated registration is compiled into `EngineFramework.dll`
 
-### Requirement: Temporary render-graph builder is a Framework tool
-
-`ComplexRenderGraphBuilder` SHALL reside under `Framework/Tools/` as a temporary utility, documented as a placeholder to be moved into the scripting system once it exists.
-
-#### Scenario: Builder located in Tools
-- **WHEN** the source tree is inspected
-- **THEN** `ComplexRenderGraphBuilder.h/.cpp` exist under `engine/Framework/Tools/`
-
 ### Requirement: Per-DLL reflection registration for Framework
 
-The Framework module SHALL be parsed by its own reflection task `meta_framework` (scanning all `engine/Framework/` headers, including `MainClass.h` and `Input.h`), exposing `extern "C" FRAMEWORK_API void RegisterFrameworkTypes()`. `MainClass` SHALL invoke `RegisterFrameworkTypes()` after `RegisterRenderTypes()` in the registration chain.
+The Framework module SHALL be parsed by its own reflection task `meta_framework` (scanning all `engine/Framework/` headers, including `MainClass.h` and `Input.h`), exposing `extern "C" FRAMEWORK_API void RegisterFrameworkTypes()`. `MainClass` SHALL invoke `RegisterFrameworkTypes()` after `RegisterScriptTypes()` in the registration chain.
 
 #### Scenario: Registration chain order
 - **WHEN** `MainClass::Initialize` runs the reflection registration chain
-- **THEN** the invocation order SHALL be `RegisterCoreTypes()`, `RegisterRhiTypes()`, `RegisterAssetCoreTypes()`, `RegisterPhysicsTypes()`, `RegisterRenderTypes()`, `RegisterFrameworkTypes()`
+- **THEN** the invocation order SHALL be `RegisterCoreTypes()`, `RegisterRhiTypes()`, `RegisterAssetCoreTypes()`, `RegisterPhysicsTypes()`, `RegisterRenderTypes()`, `RegisterScriptTypes()`, `RegisterFrameworkTypes()`
+
+#### Scenario: Metadata follows library ownership
+- **WHEN** metadata and SDK declarations are generated from a clean tree
+- **THEN** `meta_script` provides ScriptAsset without depending on `meta_framework`
+- **AND** `meta_framework` consumes script metadata and provides ScriptComponent and ScriptPropertyBag exactly once
 
 ### Requirement: Framework export contract
 
-`Framework/framework_export.h` SHALL define `FRAMEWORK_API` keyed on `FRAMEWORK_DLL_EXPORTS` (dllexport when building the module, dllimport otherwise, empty on non-Windows). Every public class in the Framework module SHALL be annotated, including at minimum: `MainClass`, `WorldSystem`, `Scene`, `GameObject`, `Component`, all components, `SceneAsset`, `LevelAsset`, `Handle`, `EventQueue`, `Input`, `PhysicsAdaptor`, `GltfLoader`, `ObjLoader`, `Importer`, and `ComplexRenderGraphBuilder`.
+`Framework/framework_export.h` SHALL define `FRAMEWORK_API` keyed on `FRAMEWORK_DLL_EXPORTS` (dllexport when building the module, dllimport otherwise, empty on non-Windows). Every public class in the Framework module SHALL be annotated, including at minimum: `MainClass`, `SystemManager`, `WorldSystem`, `Scene`, `GameObject`, `Component`, all components, `SceneAsset`, `LevelAsset`, `Handle`, `EventQueue`, `Input`, `PhysicsAdaptor`, `GltfLoader`, `ObjLoader`, `Importer`, and the import utilities.
 
 #### Scenario: Export macro exists and is applied
+
 - **WHEN** the Framework headers are inspected
 - **THEN** `framework_export.h` defines `FRAMEWORK_API`
 - **AND** each public Framework class declaration carries `FRAMEWORK_API`

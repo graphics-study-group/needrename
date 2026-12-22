@@ -8,7 +8,7 @@ Make render target textures and the present path follow the runtime swapchain si
 
 ### Requirement: Presentable frame follows the swapchain size
 
-The default render graph (`ComplexRenderGraphBuilder`) SHALL size its Final Color, HDR Color, and Depth render target textures to the current swapchain size (scale 1.0 resizable render targets), so the present blit is always 1:1 with the swapchain. The window's default size SHALL still be controlled by the caller-provided initialization parameters.
+The default frame pipeline SHALL request its Final Color, HDR Color, and Depth textures as resizable render targets (scale 1.0), so they follow the current swapchain size and the present blit is always 1:1 with the swapchain. The window's default size SHALL still be controlled by the caller-provided initialization parameters.
 
 #### Scenario: Window enlarged beyond the initial size
 
@@ -27,12 +27,17 @@ The default render graph (`ComplexRenderGraphBuilder`) SHALL size its Final Colo
 
 ### Requirement: Default graph derives render-time sizes at record time
 
-`ComplexRenderGraphBuilder::BuildDefaultRenderGraph` SHALL NOT accept texture width/height arguments. Render-time dimensions (raster viewport, rendering area, compute dispatch) SHALL be derived at record time from the currently-resolved textures or the present provider extent, so they remain correct across resizes without rebuilding the graph.
+The default frame pipeline SHALL NOT take build-time texture dimensions. Its textures SHALL be requested through the facade as resizable (`resizable = true`), and its render-time dimensions (raster viewport and scissor, render area, compute dispatch) SHALL be derived at record time from the currently-resolved textures or the present provider extent, so they remain correct across resizes without rebuilding the graph.
 
 #### Scenario: Resize requires no graph rebuild
 
-- **WHEN** the swapchain size changes while the compiled render graph stays alive
+- **WHEN** the swapchain size changes while the default graph stays installed
 - **THEN** every recorded pass uses dimensions matching the new texture sizes with no graph rebuild and no stale build-time size
+
+#### Scenario: The script declares no absolute size
+
+- **WHEN** the default pipeline script is inspected
+- **THEN** every texture it requests is resizable and its passes derive viewport, render area and dispatch counts from `cmd:TextureExtent` or the active camera, never from a literal size
 
 ### Requirement: Bloom dispatch covers the full HDR texture
 

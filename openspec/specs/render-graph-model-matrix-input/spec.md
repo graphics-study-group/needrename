@@ -6,33 +6,6 @@ Defines the render-owned model matrices buffer (produced by GPU physics into a b
 
 ## Requirements
 
-### Requirement: ComplexRenderGraphBuilder imports the render-owned model matrices buffer
-
-`ComplexRenderGraphBuilder::BuildDefaultRenderGraph` SHALL take no model matrices parameter. It SHALL import the render system's model matrices buffer unconditionally and SHALL:
-1. Import the buffer with `prev_access = MemoryAccessTypeBuffer(MemoryAccessTypeBufferBits::ShaderRandomWrite)`
-2. Declare `UseBuffer(mm_handle, ShaderRandomRead)` on all shadow map passes
-3. Declare `UseBuffer(mm_handle, ShaderRandomRead)` on the main lit pass
-
-The import SHALL NOT depend on any build-time condition, and the built graph SHALL NOT need to be rebuilt when the producer starts writing. The graph SHALL hold a reference to the buffer object, which stays valid for the graph's lifetime because the object is never replaced — only its storage may be reallocated in place.
-
-#### Scenario: Physics model matrices used in shadow pass
-
-- **WHEN** the default render graph is built
-- **THEN** each shadow map pass SHALL declare `UseBuffer(mm_handle, ShaderRandomRead)`
-- **AND** a barrier from `COMPUTE_SHADER | SHADER_STORAGE_WRITE` to graphics read SHALL be inserted
-
-#### Scenario: The import is unconditional
-
-- **WHEN** `BuildDefaultRenderGraph` is called before any physics work has been recorded
-- **THEN** the model matrices buffer SHALL still be imported and declared on the shadow map and lit passes
-- **AND** the built graph SHALL NOT be rebuilt when the producer later starts writing the buffer
-
-#### Scenario: Reallocation after graph construction does not dangle
-
-- **WHEN** the model matrices buffer's storage is reallocated after the render graph has been built
-- **THEN** the graph SHALL continue to reference a live buffer, because the buffer object is not replaced
-- **AND** the buffer handle the graph resolves when recording SHALL be the current one
-
 ### Requirement: SceneDataManager owns the model matrices buffer
 
 `SceneDataManager` SHALL uniquely own the model matrices buffer: it SHALL create it once, SHALL never replace the buffer object, and SHALL expose it so that the frame's producer can write into it. This SHALL be the only model matrices storage in the engine.
@@ -72,3 +45,29 @@ That initialization SHALL be an initialization submission of its own: it SHALL b
 - **WHEN** the engine is built and the assembly layers are inspected
 - **THEN** `SceneDataManager` exposes no setter that accepts a model matrices buffer
 - **AND** no code outside the render system assigns the model matrices buffer
+
+### Requirement: The default pipeline imports the render-owned model matrices buffer
+
+The builtin default SHALL take no model matrices argument. It SHALL always call `rg:ImportModelMatrices()` with the facade's fixed `prev_access = ShaderRandomWrite` and declare reads on every shadow cascade and the main lit pass. The graph SHALL keep the same render-owned buffer object across storage reallocations and require no rebuild when the producer starts writing.
+
+#### Scenario: Lit pass consumes model matrices
+- **WHEN** the builtin graph is compiled
+- **THEN** the main lit pass declares a read of the buffer imported with previous access `ShaderRandomWrite`
+
+#### Scenario: Model matrices used in the shadow passes
+
+- **WHEN** the default pipeline builds its graph
+- **THEN** every shadow cascade pass declares a read of the imported model matrices buffer
+- **AND** the compiler inserts a barrier from the producer's write to that read
+
+#### Scenario: The import is unconditional
+
+- **WHEN** the default pipeline is installed before any physics work has been recorded
+- **THEN** the model matrices buffer is still imported and declared on the shadow and lit passes
+- **AND** the graph is not rebuilt when the producer later starts writing
+
+#### Scenario: Reallocation after graph construction does not dangle
+
+- **WHEN** the model matrices buffer's storage is reallocated after the default graph has been built
+- **THEN** the graph still references a live buffer, because the buffer object is not replaced
+- **AND** the buffer handle the graph resolves when recording is the current one
