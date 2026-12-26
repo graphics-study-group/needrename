@@ -1,10 +1,10 @@
 #ifndef SCRIPT_COMPONENT_SCRIPTCOMPONENT_INCLUDED
 #define SCRIPT_COMPONENT_SCRIPTCOMPONENT_INCLUDED
 
-#include "Framework/Script/Asset/ScriptPropertyBag.h"
+#include "Framework/Script/Asset/ScriptAsset.h"
 #include "Framework/Script/ScriptSystem.h"
 #include "Framework/framework_export.h"
-#include "Framework/Script/Asset/ScriptAsset.h"
+#include "ScriptPropertyBag.h"
 
 #include <AnnoRefl/macros.h>
 #include <Asset/AssetRef.h>
@@ -32,6 +32,8 @@ namespace Engine {
 
         /** @brief Read the current session field or the configured edit-time value. */
         ScriptPropertyValue DisplayedValue(const ScriptPropertyDeclaration &property) const;
+        /** @brief Restore the authored value in play or remove the override in edit mode. */
+        void ResetProperty(const ScriptPropertyDeclaration &property);
         /** @brief Run OnStart after component activation. */
         void Init() override;
         /** @brief Run OnUpdate for an active instance. */
@@ -46,7 +48,7 @@ namespace Engine {
         bool IsRunning() const noexcept;
 
         /**
-         * @brief Identify the instance for class-based calls.
+         * @brief Display the assigned asset name.
          *
          * @return The script class name, defaulting to the asset name.
          */
@@ -60,9 +62,9 @@ namespace Engine {
         ScriptInstance GetInstanceHandle() const noexcept;
 
         /**
-         * @brief Store a declared property override and apply it to any live instance.
+         * @brief Edit a live property or store an edit-time override.
          *
-         * A failed live update leaves the validated override in the scene.
+         * Play mode never changes serialized values.
          * @param name Declared property name.
          * @param value Value matching the declared kind.
          * @return True if the edit and any live update succeeded.

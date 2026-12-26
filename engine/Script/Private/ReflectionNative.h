@@ -33,4 +33,4 @@ namespace Engine::ScriptBridge {
      */
     bool ReadVar(lua_State *L, int index, AnnoRefl::Var &target);
 
-}
+} // namespace Engine::ScriptBridge

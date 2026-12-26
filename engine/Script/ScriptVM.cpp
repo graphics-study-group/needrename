@@ -1,5 +1,5 @@
-#include "Private/ReflectionNative.h"
 #include "ScriptVM.h"
+#include "Private/ReflectionNative.h"
 #include "ReflectionBridge.h"
 #include "lua.h"
 #include "luacode.h"
@@ -54,15 +54,27 @@ namespace Engine {
         };
 
         /** @brief Push a host scalar or nil onto the Luau stack. */
-        void Push(lua_State *vm, const ScriptVM::Value &value) {
+        bool Push(lua_State *vm, const ScriptVM::Value &value) {
             if (auto number = std::get_if<double>(&value)) lua_pushnumber(vm, *number);
             else if (auto flag = std::get_if<bool>(&value)) lua_pushboolean(vm, *flag);
             else if (auto text = std::get_if<std::string>(&value)) lua_pushlstring(vm, text->data(), text->size());
-            else lua_pushnil(vm);
+            else if (auto v = std::get_if<glm::vec3>(&value)) lua_pushvector(vm, v->x, v->y, v->z);
+            else if (std::holds_alternative<std::monostate>(value)) lua_pushnil(vm);
+            else {
+                auto frame = ContextAccess::Frame(vm);
+                return std::visit(
+                    [&](const auto &item) {
+                        if constexpr (requires { item.Push(frame); }) return item.Push(frame);
+                        else return false;
+                    },
+                    value
+                );
+            }
+            return true;
         }
 
         /** @brief Convert a Luau result to a host scalar or an empty value. */
-        ScriptVM::Value Read(lua_State *vm, int index) {
+        ScriptVM::Value Read(lua_State *vm, int index, ScriptCallContext &root, std::weak_ptr<void> lifetime) {
             switch (lua_type(vm, index)) {
             case LUA_TNUMBER:
                 return lua_tonumber(vm, index);
@@ -73,6 +85,16 @@ namespace Engine {
                 auto text = lua_tolstring(vm, index, &length);
                 return std::string(text, length);
             }
+            case LUA_TVECTOR: {
+                auto v = lua_tovector(vm, index);
+                return glm::vec3(v[0], v[1], v[2]);
+            }
+            case LUA_TTABLE:
+                return ScriptTable(root, lifetime, lua_ref(vm, index));
+            case LUA_TFUNCTION:
+                return ScriptFunction(root, lifetime, lua_ref(vm, index));
+            case LUA_TUSERDATA:
+                return ScriptUserdata(root, lifetime, lua_ref(vm, index));
             case LUA_TNIL:
                 return {};
             default:
@@ -90,13 +112,14 @@ namespace Engine {
         Resolver resolver;
         std::unordered_map<std::string, Function> functions;
         std::unordered_map<std::string, std::string> sources;
-        std::unordered_map<std::string, int> modules;
-        std::unordered_map<int, std::string> names;
+        std::unordered_map<std::string, ScriptModule> modules;
+        std::shared_ptr<void> lifetime = std::make_shared<int>();
+        std::shared_ptr<ScriptBytecodeCache> cache;
         std::unordered_set<std::string> loading;
-        std::unordered_set<int> instances;
 
         /** @brief Close the VM and release its script objects. */
         ~Impl() {
+            lifetime.reset();
             if (vm) lua_close(vm);
         }
 
@@ -107,6 +130,13 @@ namespace Engine {
 
         /** @brief Compile source and push the executable chunk onto the target stack. */
         bool PushChunk(lua_State *state, const std::string &name, const std::string &source) {
+            if (auto it = cache->chunks.find(source); it != cache->chunks.end()) {
+                const auto &bytes = it->second;
+                if (!luau_load(state, name.c_str(), bytes.data(), bytes.size(), 0)) return true;
+                error = name + " cached bytecode failed to load";
+                lua_pop(state, 1);
+                return false;
+            }
             size_t size = 0;
             std::unique_ptr<char, decltype(&std::free)> code(
                 luau_compile(source.data(), source.size(), nullptr, &size), std::free
@@ -121,60 +151,73 @@ namespace Engine {
                 lua_pop(state, 1);
                 return false;
             }
+            cache->chunks.emplace(source, std::string(code.get(), size));
             return true;
         }
 
-        /** @brief Cache each module by name and detect circular imports. */
-        int Load(lua_State *state, const std::string &name, const std::string &source) {
-            if (auto it = modules.find(name); it != modules.end()) return it->second;
-            if (!loading.insert(name).second) {
-                error = "Circular require " + name;
-                return 0;
-            }
-
-            /** @brief Track the current module for the duration of its load. */
+        /** @brief Only successful non-nil exports enter the per-VM cache. */
+        ScriptModule Load(
+            lua_State *state,
+            const std::string &key,
+            const std::string &chunk,
+            const std::string &source,
+            ScriptError &diagnostic
+        ) {
+            diagnostic = {};
+            if (auto it = modules.find(key); it != modules.end()) return it->second;
+            auto fail = [&](ScriptError::Code code, std::string message) {
+                diagnostic = {code, chunk, message, {}};
+                error = chunk + " " + message;
+                return ScriptModule{};
+            };
+            if (!loading.insert(key).second) return fail(ScriptError::Code::Cycle, "Circular require " + key);
             struct Guard {
                 Impl &owner;
-                const std::string &name;
-
-                /** @brief Mark the module load as complete on every exit. */
+                const std::string &key;
                 ~Guard() {
-                    owner.loading.erase(name);
+                    owner.loading.erase(key);
                 }
-            } guard{*this, name};
+            } guard{*this, key};
             Stack stack(state);
-            if (!PushChunk(state, name, source)) return 0;
-            if (lua_pcall(state, 0, 1, 0)) {
+            lua_pushcfunction(state, Trace, "ModuleError");
+            if (!PushChunk(state, chunk, source)) return fail(ScriptError::Code::Compile, error);
+            if (lua_pcall(state, 0, 1, stack.top + 1)) {
                 const char *message = lua_tostring(state, -1);
-                error = name + " " + (message ? message : "module error");
-                return 0;
+                auto result = fail(ScriptError::Code::Execute, message ? message : "module error");
+                diagnostic.traceback = diagnostic.message;
+                return result;
             }
-            if (!lua_istable(state, -1)) {
-                error = name + " must return a table";
-                return 0;
-            }
-            int ref = lua_ref(state, -1);
-            modules.emplace(name, ref);
-            names.emplace(ref, name);
-            return ref;
+            if (lua_isnil(state, -1)) return fail(ScriptError::Code::InvalidExport, "must return a non-nil value");
+            ScriptModule module(context, lifetime, lua_ref(state, -1));
+            modules.emplace(key, module);
+            return module;
+        }
+
+        static int Trace(lua_State *state) {
+            auto frame = ContextAccess::Frame(state);
+            const char *message = frame.String(1);
+            frame.Traceback(message ? message : "module error", 1);
+            return 1;
         }
 
         /** @brief Resolve imports through preloaded sources and the host resolver. */
         static int Require(lua_State *L) {
             auto &self = *static_cast<Impl *>(lua_touserdata(L, lua_upvalueindex(1)));
             const char *path = luaL_checkstring(L, 1);
-            int ref = 0;
+            ScriptModule ref;
+            ScriptError diagnostic;
             try {
                 if (auto it = self.modules.find(path); it != self.modules.end()) ref = it->second;
                 else if (auto source = self.sources.find(path); source != self.sources.end())
-                    ref = self.Load(L, path, source->second);
-                else if (self.resolver) ref = self.Load(L, path, self.resolver(path));
+                    ref = self.Load(L, path, path, source->second, diagnostic);
+                else if (self.resolver) ref = self.Load(L, path, path, self.resolver(path), diagnostic);
                 else self.error = std::string("Unknown module ") + path;
             } catch (const std::exception &ex) {
                 self.error = ex.what();
             }
             if (!ref) luaL_errorL(L, "%s", self.error.c_str());
-            lua_getref(L, ref);
+            auto frame = ContextAccess::Frame(L);
+            ref.Push(frame);
             return 1;
         }
 
@@ -182,9 +225,10 @@ namespace Engine {
         static int Invoke(lua_State *L) {
             auto &function = *static_cast<Function *>(lua_touserdata(L, lua_upvalueindex(1)));
             try {
+                auto &self = *static_cast<Impl *>(lua_touserdata(L, lua_upvalueindex(2)));
                 Arguments args;
-                for (int i = 1; i <= lua_gettop(L); ++i) args.push_back(Read(L, i));
-                Push(L, function(args));
+                for (int i = 1; i <= lua_gettop(L); ++i) args.push_back(Read(L, i, self.context, self.lifetime));
+                if (!Push(L, function(args))) throw std::runtime_error("Foreign VM reference");
                 return 1;
             } catch (const std::exception &ex) {
                 lua_pushstring(L, ex.what());
@@ -194,7 +238,8 @@ namespace Engine {
     };
 
     /** @brief Initialize the VM with selected libraries and module loading. */
-    ScriptVM::ScriptVM() : m_impl(std::make_unique<Impl>()) {
+    ScriptVM::ScriptVM(std::shared_ptr<ScriptBytecodeCache> cache) : m_impl(std::make_unique<Impl>()) {
+        m_impl->cache = cache ? std::move(cache) : std::make_shared<ScriptBytecodeCache>();
         auto L = m_impl->vm;
         if (!L) throw std::bad_alloc();
         auto open = [L](lua_CFunction fn, const char *name) {
@@ -239,7 +284,8 @@ namespace Engine {
         auto [it, ok] = m_impl->functions.emplace(name, std::move(function));
         if (!ok) throw std::logic_error("Duplicate script binding");
         lua_pushlightuserdata(L, &it->second);
-        lua_pushcclosure(L, Impl::Invoke, it->first.c_str(), 1);
+        lua_pushlightuserdata(L, m_impl.get());
+        lua_pushcclosure(L, Impl::Invoke, it->first.c_str(), 2);
         lua_setglobal(L, name.c_str());
     }
 
@@ -275,33 +321,36 @@ namespace Engine {
     }
 
     /** @brief Seal globals and load a named module. */
-    int ScriptVM::Load(const std::string &name, const std::string &source) {
-        Seal();
-        return m_impl->Load(m_impl->vm, name, source);
+    ScriptModule ScriptVM::Load(const std::string &name, const std::string &source) {
+        ScriptError error;
+        return LoadModule({name}, name, source, error);
     }
 
-    /** @brief Create an instance that inherits from the module table. */
-    int ScriptVM::Instantiate(int module) {
+    ScriptModule ScriptVM::LoadModule(
+        const ScriptModuleID &id, const std::string &chunk, const std::string &source, ScriptError &error
+    ) {
+        Seal();
+        return m_impl->Load(m_impl->vm, id.key, chunk, source, error);
+    }
+
+    ScriptModule ScriptVM::FindModule(const ScriptModuleID &id) const {
+        auto it = m_impl->modules.find(id.key);
+        return it == m_impl->modules.end() ? ScriptModule{} : it->second;
+    }
+
+    bool ScriptVM::PushValue(const ScriptValue &value) {
+        return Push(m_impl->vm, value);
+    }
+
+    ScriptInstance ScriptVM::Instantiate(const ScriptModule &module) {
         auto L = m_impl->vm;
         Stack stack(L);
-        if (!m_impl->names.contains(module) || m_impl->instances.contains(module)) return 0;
         lua_newtable(L);
         lua_newtable(L);
-        lua_getref(L, module);
+        if (!module.Push(m_impl->context) || !lua_istable(L, -1)) return {};
         lua_setfield(L, -2, "__index");
         lua_setmetatable(L, -2);
-        int ref = lua_ref(L, -1);
-        m_impl->instances.insert(ref);
-        m_impl->names.emplace(ref, m_impl->names.at(module));
-        return ref;
-    }
-
-    /** @brief Release the VM reference to a script instance. */
-    void ScriptVM::Release(int instance) {
-        if (m_impl->instances.erase(instance)) {
-            m_impl->names.erase(instance);
-            lua_unref(m_impl->vm, instance);
-        }
+        return {m_impl->context, m_impl->lifetime, lua_ref(L, -1)};
     }
 
     /** @brief Return the latest script diagnostic. */
@@ -310,17 +359,21 @@ namespace Engine {
     }
 
     /** @brief Call a module function or an instance method with host values. */
-    bool ScriptVM::Call(int target, const std::string &method, const Arguments &args, Value &result) {
+    bool ScriptVM::Call(
+        const std::variant<ScriptModule, ScriptInstance> &target,
+        const std::string &method,
+        const Arguments &args,
+        Value &result
+    ) {
         auto L = m_impl->vm;
         Stack stack(L);
         auto &impl = *m_impl;
-        if (!impl.names.contains(target)) {
+        if (!std::visit([&](const auto &ref) { return ref.Push(impl.context); }, target) || !lua_istable(L, -1)) {
             impl.error = "Invalid target";
             return false;
         }
-        auto prefix = impl.names.at(target) + "." + method + " ";
-        bool instance = impl.instances.contains(target);
-        lua_getref(L, target);
+        auto prefix = method + " ";
+        bool instance = std::holds_alternative<ScriptInstance>(target);
         lua_getfield(L, -1, method.c_str());
         if (!lua_isfunction(L, -1)) {
             impl.error = prefix + "missing function";
@@ -331,14 +384,18 @@ namespace Engine {
             return false;
         }
         if (instance) lua_pushvalue(L, -2);
-        for (auto &arg : args) Push(L, arg);
+        for (auto &arg : args)
+            if (!Push(L, arg)) {
+                impl.error = "Foreign VM reference";
+                return false;
+            }
         if (lua_pcall(L, int(args.size()) + instance, 1, 0)) {
             auto message = lua_tostring(L, -1);
             impl.error = prefix + (message ? message : "call failed");
             return false;
         }
         try {
-            result = Read(L, -1);
+            result = Read(L, -1, impl.context, impl.lifetime);
             return true;
         } catch (const std::exception &ex) {
             impl.error = prefix + ex.what();

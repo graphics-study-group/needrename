@@ -5,6 +5,7 @@
 #include <Asset/AssetManager/AssetManager.h>
 #include <Asset/AssetRuntime.h>
 #include <Framework/MainClass.h>
+#include <Framework/Script/Asset/ScriptAsset.h>
 #include <Framework/Script/ScriptBridge.h>
 #include <Framework/Script/ScriptSystem.h>
 #include <Framework/Tools/ShadowCascadeResources.h>
@@ -26,12 +27,8 @@
 #include <Render/UserInterface/GUISystem.h>
 #include <Rhi/Buffer/ComputeBuffer.h>
 #include <Rhi/Pipeline/ComputeKernel.h>
-#include <Framework/Script/Asset/ScriptAsset.h>
 
 #include <SDL3/SDL.h>
-
-
-
 
 #include <cstring>
 #include <string>
@@ -50,7 +47,7 @@ namespace Engine {
         /** @brief Add a traceback to a render script error. */
         int FacadeErrorHandler(ScriptCallContext *L) {
             const char *message = L->String(1);
-            L->Traceback( message != nullptr ? message : "(non-string error)", 1);
+            L->Traceback(message != nullptr ? message : "(non-string error)", 1);
             return 1;
         }
 
@@ -245,15 +242,13 @@ namespace Engine {
             void *address;
         };
 
-        template<class T>
+        template <class T>
         void PushScope(ScriptCallContext *vm, T *context) {
-            void *storage = vm->Allocate(sizeof(Scope), [](void *data) {
-                static_cast<Scope *>(data)->~Scope();
-            });
+            void *storage = vm->Allocate(sizeof(Scope), [](void *data) { static_cast<Scope *>(data)->~Scope(); });
             new (storage) Scope{context->lifetime, context};
         }
 
-        template<class T>
+        template <class T>
         T *ResolveScope(ScriptCallContext *vm) {
             auto *scope = static_cast<Scope *>(vm->Data(ScriptCallContext::Capture(1)));
             if (scope->lifetime.expired()) vm->Fail("expired render context");

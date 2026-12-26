@@ -5,6 +5,7 @@
 #include <Asset/AssetManager/AssetManager.h>
 #include <Framework/MainClass.h>
 #include <Framework/Scene/LevelAsset.h>
+#include <Framework/Script/Asset/ScriptAsset.h>
 #include <Framework/Script/Render/RenderGraphFacade.h>
 #include <Framework/Script/ScriptSystem.h>
 #include <Framework/World/Scene.h>
@@ -18,7 +19,6 @@
 #include <Render/RenderSystem/IPresentProvider.h>
 #include <Render/Resource/RenderTargetTexture.h>
 #include <Rhi/Buffer/DeviceBuffer.h>
-#include <Framework/Script/Asset/ScriptAsset.h>
 
 #include <array>
 #include <cassert>
@@ -51,6 +51,7 @@ namespace {
 
     const char *PIPELINE_SOURCE = R"LUAU(
 local Pipeline = {}
+local lastCommand
 
 function Pipeline:BuildGraph(rg)
     local intermediate = rg:CreateTexture{
@@ -70,6 +71,8 @@ function Pipeline:BuildGraph(rg)
         },
         render_pass = true,
         execute = function(cmd)
+            assert(not pcall(function() rg:CreateBuffer("storage", 64, "expired") end))
+            lastCommand = cmd
             cmd:SetViewport()
         end,
     }
@@ -82,6 +85,7 @@ function Pipeline:BuildGraph(rg)
             { present, "transfer_write" },
         },
         execute = function(cmd)
+            assert(lastCommand and not pcall(function() lastCommand:SetViewport() end))
             cmd:BlitColor(intermediate, present)
         end,
     }

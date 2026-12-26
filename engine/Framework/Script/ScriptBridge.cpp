@@ -1,6 +1,6 @@
-#include <Script/Binding/ScriptBindingRegistry.h>
-#include <Core/Math/Transform.h>
 #include "ScriptBridge.h"
+#include <Core/Math/Transform.h>
+#include <Script/Binding/ScriptBindingRegistry.h>
 
 #include "ScriptSystem.h"
 
@@ -10,9 +10,6 @@
 #include <Framework/World/Scene.h>
 
 #include <SDL3/SDL.h>
-
-
-
 
 #include <cstring>
 #include <memory>
@@ -32,7 +29,8 @@ namespace Engine::ScriptBridge {
             }
             auto *ref = GetRef(L, index);
             if (ref == nullptr) {
-                L->Format("expected an engine object for %s, got %s",
+                L->Format(
+                    "expected an engine object for %s, got %s",
                     target.GetType()->GetName().c_str(),
                     DescribeLuaValue(L, index).c_str()
                 );
@@ -40,7 +38,8 @@ namespace Engine::ScriptBridge {
             }
             const THandle handle = getter(*ref);
             if (!handle.IsValid()) {
-                L->Format("the engine object passed for %s refers to a different kind", target.GetType()->GetName().c_str()
+                L->Format(
+                    "the engine object passed for %s refers to a different kind", target.GetType()->GetName().c_str()
                 );
                 return false;
             }
@@ -101,7 +100,7 @@ namespace Engine::ScriptBridge {
         }
         switch (kind) {
         case ScriptPropertyValue::Kind::Number:
-            if (!L->IsNumber(index)) {
+            if (L->Type(index) != ScriptCallContext::Kind::Number) {
                 L->Format("expected number, got %s", DescribeLuaValue(L, index).c_str());
                 return false;
             }
@@ -109,7 +108,7 @@ namespace Engine::ScriptBridge {
             return true;
         case ScriptPropertyValue::Kind::String: {
             size_t length = 0;
-            const char *text = L->Bytes(index, &length);
+            const char *text = L->Type(index) == ScriptCallContext::Kind::String ? L->Bytes(index, &length) : nullptr;
             if (text == nullptr) {
                 L->Format("expected string, got %s", DescribeLuaValue(L, index).c_str());
                 return false;
@@ -119,7 +118,7 @@ namespace Engine::ScriptBridge {
         }
         case ScriptPropertyValue::Kind::Enum: {
             size_t length = 0;
-            const char *text = L->Bytes(index, &length);
+            const char *text = L->Type(index) == ScriptCallContext::Kind::String ? L->Bytes(index, &length) : nullptr;
             if (text == nullptr) {
                 L->Format("expected an enum value name, got %s", DescribeLuaValue(L, index).c_str());
                 return false;
@@ -145,7 +144,7 @@ namespace Engine::ScriptBridge {
             return true;
         case ScriptPropertyValue::Kind::Asset: {
             size_t length = 0;
-            const char *text = L->Bytes(index, &length);
+            const char *text = L->Type(index) == ScriptCallContext::Kind::String ? L->Bytes(index, &length) : nullptr;
             if (text == nullptr) {
                 L->Format("expected an asset GUID, got %s", DescribeLuaValue(L, index).c_str());
                 return false;
@@ -174,57 +173,6 @@ namespace Engine::ScriptBridge {
         case ScriptPropertyValue::Kind::None:
         default:
             L->PushString("unsupported property kind");
-            return false;
-        }
-    }
-
-    /** @brief Push a callback value onto the Luau stack. */
-    void PushScriptValue(ScriptCallContext *L, const ScriptValue &value) {
-        switch (value.kind) {
-        case ScriptValue::Kind::Bool:
-            L->PushBoolean(value.boolean ? 1 : 0);
-            return;
-        case ScriptValue::Kind::Number:
-            L->PushNumber(value.number);
-            return;
-        case ScriptValue::Kind::String:
-            L->PushBytes(value.text.data(), value.text.size());
-            return;
-        case ScriptValue::Kind::Vector:
-            L->PushVector(value.vector.x, value.vector.y, value.vector.z);
-            return;
-        case ScriptValue::Kind::None:
-        default:
-            L->PushNil();
-            return;
-        }
-    }
-
-    /** @brief Convert a Luau callback result to a host value. */
-    bool ReadScriptValue(ScriptCallContext *L, int index, ScriptValue &out) {
-        switch (L->Type(index)) {
-        case ScriptCallContext::Kind::Boolean:
-            out = ScriptValue::MakeBool(L->Boolean(index) != 0);
-            return true;
-        case ScriptCallContext::Kind::Number:
-            out = ScriptValue::MakeNumber(L->Number(index));
-            return true;
-        case ScriptCallContext::Kind::String: {
-            size_t length = 0;
-            const char *text = L->Bytes(index, &length);
-            out = ScriptValue::MakeString(std::string{text, length});
-            return true;
-        }
-        case ScriptCallContext::Kind::Vector:
-            out = ScriptValue::MakeVector(
-                glm::vec3{L->Vector(index)[0], L->Vector(index)[1], L->Vector(index)[2]}
-            );
-            return true;
-        case ScriptCallContext::Kind::Nil:
-            out = ScriptValue{};
-            return true;
-        default:
-            L->Format("unsupported argument type %s", DescribeLuaValue(L, index).c_str());
             return false;
         }
     }
@@ -263,12 +211,12 @@ namespace Engine::ScriptBridge {
 
     /** @brief Register scene handle conversions with the reflection bridge. */
     void BindHandles(ScriptCallContext *L, ProxyHooks &hooks, ScriptBindingRegistry &registry) {
-#include <meta_core/meta_core.script.inc>
-#include <meta_framework/meta_framework.script.inc>
+#include "ScriptContributions.inc"
         hooks = ProxyHooks{
             &registry,
             [](const Type &type) {
-                return type.GetName() == "Engine::AssetRef" || type.GetName() == "Engine::ObjectHandle" || type.GetName() == "Engine::ComponentHandle";
+                return type.GetName() == "Engine::AssetRef" || type.GetName() == "Engine::ObjectHandle"
+                       || type.GetName() == "Engine::ComponentHandle";
             },
             [](ScriptCallContext *vm, Var &value) {
                 const auto &name = value.GetType()->GetName();

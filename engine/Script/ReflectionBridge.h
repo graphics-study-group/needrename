@@ -17,7 +17,9 @@ namespace AnnoRefl {
     class Type;
 }
 
-namespace Engine { class ScriptBindingRegistry; }
+namespace Engine {
+    class ScriptBindingRegistry;
+}
 namespace Engine::ScriptBridge {
     /** @brief Per-VM hooks for host types and proxy access tracking. */
     struct ProxyHooks {

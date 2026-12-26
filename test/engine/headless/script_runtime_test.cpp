@@ -9,11 +9,11 @@
 #include <Asset/AssetManager/AssetManager.h>
 #include <Framework/MainClass.h>
 #include <Framework/Object/GameObject.h>
+#include <Framework/Script/Asset/ScriptAsset.h>
 #include <Framework/Script/Component/ScriptComponent.h>
 #include <Framework/Script/ScriptSystem.h>
 #include <Framework/World/Scene.h>
 #include <Framework/World/WorldSystem.h>
-#include <Framework/Script/Asset/ScriptAsset.h>
 
 #include <cassert>
 #include <iostream>
@@ -31,9 +31,7 @@ namespace {
         }
     }
 
-    ScriptAsset *MakeScript(
-        AssetManager &asset_manager, const std::string &name, const std::string &class_name, const std::string &source
-    ) {
+    ScriptAsset *MakeScript(AssetManager &asset_manager, const std::string &name, const std::string &source) {
         auto *asset = asset_manager.CreateAsset<ScriptAsset>();
         asset->m_name = name;
         asset->SetSource(source);
@@ -59,6 +57,13 @@ Probe.Properties = {
 }
 
 function Probe:OnStart()
+    assert(self:GetComponent(Engine.ScriptComponent))
+    assert(#self:GetComponents(Engine.ScriptComponent) >= 1)
+    assert(not pcall(function() self:GetComponent("Engine::ScriptComponent") end))
+    assert(type(Engine.Input.IsKeyDown(Engine.Key.W)) == "boolean")
+    assert(self.gameObject.m_name == nil and self.gameObject.GetTransformRef == nil)
+    assert(not pcall(function() self.gameObject.transform = {} end))
+    assert(not pcall(function() self.gameObject.transform.position = "no" end))
     self.starts = (self.starts or 0) + 1
     self.gameObject.name = "started:" .. self.label
     -- A nil handle clears the parent.
@@ -191,7 +196,7 @@ int main() {
     );
     AssetManager &asset_manager = main_class->GetSystem<AssetManager>();
 
-    ScriptAsset *probe_asset = MakeScript(asset_manager, "probe", "Probe", PROBE_SOURCE);
+    ScriptAsset *probe_asset = MakeScript(asset_manager, "probe", PROBE_SOURCE);
     Check(
         main_class->GetSystem<ScriptSystem>().Game().Properties(*probe_asset).size() == 3,
         "the probe declares three properties"
@@ -224,7 +229,7 @@ int main() {
     Check(game_object.m_name == "probe|4|10", "the pushed value reaches the running instance on its next update");
 
     // An update error disables only the failing instance.
-    ScriptAsset *failer_asset = MakeScript(asset_manager, "failer", "Failer", FAILER_SOURCE);
+    ScriptAsset *failer_asset = MakeScript(asset_manager, "failer", FAILER_SOURCE);
     GameObject &failing_object = scene.CreateGameObject();
     failing_object.m_name = "failing";
     ScriptComponent *failer = AddScriptComponent(scene, failing_object, *failer_asset);
@@ -242,13 +247,13 @@ int main() {
 
     {
         ScriptEnvironment &runtime = main_class->GetSystem<ScriptSystem>().Game();
-        Check(runtime.CallPublic(*probe, "OnScriptCall", {ScriptValue::MakeString("ping")}), "public call");
+        Check(runtime.CallPublic(*probe, "OnScriptCall", {std::string("ping")}), "public call");
         Check(game_object.m_name == "called:ping", "argument values reach the script faithfully");
         Check(!runtime.CallPublic(*probe, "OnStart", {}), "lifecycle methods are private");
     }
 
-    ScriptAsset *observer_asset = MakeScript(asset_manager, "observer", "Observer", OBSERVER_SOURCE);
-    ScriptAsset *dead_caller_asset = MakeScript(asset_manager, "dead_caller", "DeadCaller", DEAD_CALLER_SOURCE);
+    ScriptAsset *observer_asset = MakeScript(asset_manager, "observer", OBSERVER_SOURCE);
+    ScriptAsset *dead_caller_asset = MakeScript(asset_manager, "dead_caller", DEAD_CALLER_SOURCE);
 
     GameObject &target_object = scene.CreateGameObject();
     target_object.m_name = "target";
@@ -295,7 +300,7 @@ int main() {
 
     GameObject &moving = scene.CreateGameObject();
     moving.GetTransformRef().SetPosition({1.0f, 2.0f, 0.0f});
-    auto *motion_asset = MakeScript(asset_manager, "motion", "Motion", MOTION_SOURCE);
+    auto *motion_asset = MakeScript(asset_manager, "motion", MOTION_SOURCE);
     auto *motion = AddScriptComponent(scene, moving, *motion_asset);
     scene.FlushCmdQueue();
     auto &time = main_class->GetSystem<TimeSystem>();

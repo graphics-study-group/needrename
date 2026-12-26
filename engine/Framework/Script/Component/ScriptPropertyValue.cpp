@@ -1,65 +1,10 @@
-#include "ScriptValue.h"
+#include "ScriptPropertyValue.h"
 
 #include <SDL3/SDL.h>
 
 #include <cstdio>
 
 namespace Engine {
-    /** @brief Wrap a boolean for a script call. */
-    ScriptValue ScriptValue::MakeBool(bool value) {
-        ScriptValue ret{};
-        ret.kind = Kind::Bool;
-        ret.boolean = value;
-        return ret;
-    }
-
-    /** @brief Wrap a number for a script call. */
-    ScriptValue ScriptValue::MakeNumber(double value) {
-        ScriptValue ret{};
-        ret.kind = Kind::Number;
-        ret.number = value;
-        return ret;
-    }
-
-    /** @brief Wrap a string for a script call. */
-    ScriptValue ScriptValue::MakeString(std::string value) {
-        ScriptValue ret{};
-        ret.kind = Kind::String;
-        ret.text = std::move(value);
-        return ret;
-    }
-
-    /** @brief Wrap a vector for a script call. */
-    ScriptValue ScriptValue::MakeVector(glm::vec3 value) {
-        ScriptValue ret{};
-        ret.kind = Kind::Vector;
-        ret.vector = value;
-        return ret;
-    }
-
-    /** @brief Format a script value for display. */
-    std::string ScriptValue::ToString() const {
-        switch (kind) {
-        case Kind::Bool:
-            return boolean ? "true" : "false";
-        case Kind::Number: {
-            char buffer[32]{};
-            std::snprintf(buffer, sizeof(buffer), "%g", number);
-            return buffer;
-        }
-        case Kind::String:
-            return "\"" + text + "\"";
-        case Kind::Vector: {
-            char buffer[96]{};
-            std::snprintf(buffer, sizeof(buffer), "vector(%g, %g, %g)", vector.x, vector.y, vector.z);
-            return buffer;
-        }
-        case Kind::None:
-        default:
-            return "nil";
-        }
-    }
-
     /** @brief Create a numeric property value. */
     ScriptPropertyValue ScriptPropertyValue::MakeNumber(double value) {
         ScriptPropertyValue ret{};

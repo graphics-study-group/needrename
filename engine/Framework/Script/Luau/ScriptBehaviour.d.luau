@@ -1,7 +1,7 @@
 export type ScriptBehaviour = {
     read gameObject: Engine_GameObject,
     read component: Engine_Component,
-    GetComponent: (ScriptBehaviour, Engine_CameraToken) -> Engine_CameraComponent?,
-    GetComponents: (ScriptBehaviour, Engine_CameraToken) -> {Engine_CameraComponent},
+    GetComponent: <T>(ScriptBehaviour, ComponentToken<T>) -> T?,
+    GetComponents: <T>(ScriptBehaviour, ComponentToken<T>) -> {T},
     Log: (ScriptBehaviour, string) -> (),
 }

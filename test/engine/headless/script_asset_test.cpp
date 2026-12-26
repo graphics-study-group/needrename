@@ -8,11 +8,11 @@
 #include <Framework/MainClass.h>
 #include <Framework/Object/GameObject.h>
 #include <Framework/Scene/SceneAsset.h>
+#include <Framework/Script/Asset/ScriptAsset.h>
 #include <Framework/Script/Component/ScriptComponent.h>
 #include <Framework/Script/ScriptSystem.h>
 #include <Framework/World/Scene.h>
 #include <Framework/World/WorldSystem.h>
-#include <Framework/Script/Asset/ScriptAsset.h>
 
 #include <cassert>
 #include <filesystem>
@@ -43,7 +43,7 @@ local Script = require("engine://Script")
 local Probe = {}
 
 Probe.Properties = {
-    speed = Engine.Property.Number(1),
+    speed = Engine.Property.Number(1, {min=0, max=20, description="speed"}),
     label = { kind = "string", default = "default" },
 }
 
@@ -64,14 +64,25 @@ return { id = {} }
 )LUAU";
 
     const char *MAIN_SOURCE = R"LUAU(
-local relative = require("./helper")
+local relative = require("./helper.luau")
 local absolute = require("res://scripts/helper")
 
 local Probe = require("./probe")
 local Main = {}
 
 function Main:OnStart()
+    local peers = self:GetScripts(Probe)
+    if #peers > 1 then
+        assert(not pcall(function() self:GetScript(Probe) end))
+        self.gameObject.name = "ambiguous"
+        return
+    end
     local peer = self:GetScript(Probe)
+    if self.gameObject.name == "early" then
+        assert(peer and not pcall(function() peer:SetSpeed(2) end))
+        self.gameObject.name = "blocked"
+        return
+    end
     assert(peer and peer.speed == 1)
     peer:SetSpeed(4)
     assert(peer.speed == 4)
@@ -122,7 +133,9 @@ int main() {
     Check(probe_guid.has_value(), "the imported script is registered through the database");
     Check(helper_guid.has_value(), "the required module is registered through the database");
 
-    Check(std::filesystem::exists(database.GetProjectAssetsPath() / "scripts/probe.luau"), "source uses the natural name");
+    Check(
+        std::filesystem::exists(database.GetProjectAssetsPath() / "scripts/probe.luau"), "source uses the natural name"
+    );
     Importer::ImportExternalResource(source_dir / "probe.luau", "scripts");
     Check(database.GetGUID(AssetPath{"res://scripts/probe.asset"}) == probe_guid, "reimport preserves GUID");
     auto *probe_asset = dynamic_cast<ScriptAsset *>(asset_manager.LoadAssetImmediately(*probe_guid));
@@ -193,13 +206,31 @@ int main() {
     scene.ProcessEvents();
     Check(requiring_object.m_name == "shared", "two requires of the same module share one execution");
 
+    auto &early = scene.CreateGameObject();
+    early.m_name = "early";
+    auto &first = scene.CreateComponent<ScriptComponent>(early);
+    first.m_script_asset = AssetRef(main_asset);
+    scene.CreateComponent<ScriptComponent>(early).m_script_asset = AssetRef(probe_asset);
+    auto &duplicate = scene.CreateGameObject();
+    scene.CreateComponent<ScriptComponent>(duplicate).m_script_asset = AssetRef(probe_asset);
+    scene.CreateComponent<ScriptComponent>(duplicate).m_script_asset = AssetRef(probe_asset);
+    scene.CreateComponent<ScriptComponent>(duplicate).m_script_asset = AssetRef(main_asset);
+    scene.FlushCmdQueue();
+    scene.ProcessEvents();
+    Check(duplicate.m_name == "ambiguous", "GetScript rejects duplicate modules");
+    Check(first.IsRunning() && early.m_name == "default|1", "ready target starts independently");
     auto &sessions = main_class->GetSystem<ScriptSystem>();
     auto game_lifetime = sessions.Game().Lifetime();
     auto pipeline_lifetime = sessions.Pipeline().Lifetime();
-    sessions.EndPlay(scene);
+    sessions.EndPlay();
     Check(game_lifetime.expired() && !pipeline_lifetime.expired(), "stop retires only gameplay");
     Check(!peer.IsRunning() && peer.GetDeclaredProperties().size() == 2, "edit without a game instance");
-    sessions.BeginPlay(scene);
+    Check(!peer.SetProperty("speed", ScriptPropertyValue::MakeNumber(-1)), "reject invalid range");
+    Check(peer.SetProperty("speed", ScriptPropertyValue::MakeNumber(8)), "edit stores override");
+    peer.ResetProperty(peer.GetDeclaredProperties().back());
+    Check(!peer.m_properties.Has("speed"), "reset removes stored override");
+    early.m_name = "early";
+    sessions.BeginPlay();
     scene.AddInitEvent();
     scene.ProcessEvents();
     Check(peer.IsRunning() && requiring.IsRunning(), "a fresh play session gets fresh instances");

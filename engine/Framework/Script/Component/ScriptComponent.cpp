@@ -14,6 +14,10 @@ namespace Engine {
 
     void ScriptComponent::OnDestroy() {
         StopInstance();
+        const auto id = GetHandle();
+        std::erase_if(GetSystem<ScriptSystem>().m_components, [id](auto other) {
+            return id.GetID() == other.GetID() && id.GetSceneID() == other.GetSceneID();
+        });
         if (m_script_asset.IsAcquired()) m_script_asset.Release();
     }
 
@@ -29,11 +33,11 @@ namespace Engine {
             runtime->DestroyInstance(m_instance, started);
         }
         m_instance = ScriptInstance{};
-
     }
 
     /** @brief Create the instance when a script asset is assigned. */
     void ScriptComponent::Awake() {
+        GetSystem<ScriptSystem>().m_components.push_back(GetHandle());
         if (!m_script_asset.IsValid()) {
             SDL_LogWarn(
                 SDL_LOG_CATEGORY_APPLICATION,
@@ -47,7 +51,8 @@ namespace Engine {
     }
 
     void ScriptComponent::PrepareInstance() {
-        if (m_script_asset.IsValid() && m_instance == ScriptInstance{} && GetSystem<ScriptSystem>().ActiveGame()) Instantiate();
+        if (m_script_asset.IsValid() && m_instance == ScriptInstance{} && GetSystem<ScriptSystem>().ActiveGame())
+            Instantiate();
     }
 
     /** @brief Start the instance through OnStart. */
@@ -111,9 +116,20 @@ namespace Engine {
     /** @brief Validate and store an override, then update any live instance. */
     ScriptPropertyValue ScriptComponent::DisplayedValue(const ScriptPropertyDeclaration &property) const {
         ScriptPropertyValue value;
-        if (m_instance != ScriptInstance{} && GetSystem<ScriptSystem>().Game().ReadProperty(m_instance, property, value)) return value;
+        if (m_instance != ScriptInstance{}
+            && GetSystem<ScriptSystem>().Game().ReadProperty(m_instance, property, value))
+            return value;
         const auto *stored = m_properties.Find(property.name);
-        return stored && stored->kind == property.kind ? *stored : property.default_value;
+        return stored && property.Accepts(*stored) ? *stored : property.default_value;
+    }
+
+    void ScriptComponent::ResetProperty(const ScriptPropertyDeclaration &property) {
+        if (!GetSystem<ScriptSystem>().IsPlaying()) {
+            m_properties.Remove(property.name);
+            return;
+        }
+        const auto *stored = m_properties.Find(property.name);
+        SetProperty(property.name, stored && property.Accepts(*stored) ? *stored : property.default_value);
     }
 
     bool ScriptComponent::SetProperty(const std::string &name, const ScriptPropertyValue &value) {
@@ -122,11 +138,12 @@ namespace Engine {
             std::find_if(declarations.begin(), declarations.end(), [&name](const ScriptPropertyDeclaration &candidate) {
                 return candidate.name == name;
             });
-        if (declaration == declarations.end() || declaration->kind != value.kind) {
+        if (declaration == declarations.end() || !declaration->Accepts(value)) {
             return false;
         }
 
         if (m_instance == ScriptInstance{}) {
+            if (GetSystem<ScriptSystem>().IsPlaying()) return false;
             m_properties.Set(name, value);
             return true;
         }

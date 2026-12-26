@@ -29,4 +29,14 @@ function FloatingMotion.OnUpdate(self: Motion)
     self.gameObject.transform.position = self.origin + self.direction * offset
 end
 
+FloatingMotion.Public = Script.Expose({
+    phase = Script.ReadOnly(function(self: Motion): number
+        return self.phase
+    end),
+    Reset = function(self: Motion)
+        self.phase = 0
+        self.gameObject.transform.position = self.origin
+    end,
+})
+
 return FloatingMotion

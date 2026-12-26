@@ -1,11 +1,11 @@
 #include "ScriptSystem.h"
 #include <Script/Binding/ScriptBindingRegistry.h>
 
-#include "Component/ScriptComponent.h"
 #include "Asset/ScriptImporter.h"
-#include "Render/RenderGraphFacade.h"
-#include "Framework/Script/Asset/ScriptAsset.h"
+#include "Component/ScriptComponent.h"
 #include "EmbeddedModules.h"
+#include "Framework/Script/Asset/ScriptAsset.h"
+#include "Render/RenderGraphFacade.h"
 #include "ScriptBridge.h"
 
 #include <AnnoRefl/reflection.h>
@@ -24,9 +24,6 @@
 #include <Render/UserInterface/GUISystem.h>
 
 #include <SDL3/SDL.h>
-
-
-
 
 #include <algorithm>
 #include <cstdlib>
@@ -47,7 +44,7 @@ namespace Engine {
             if (message == nullptr) {
                 message = "(non-string error)";
             }
-            L->Traceback( message, 1);
+            L->Traceback(message, 1);
             return 1;
         }
 
@@ -97,10 +94,10 @@ namespace Engine {
         }
 
         std::weak_ptr<void> lifetime;
-        std::unordered_map<GUID, ScriptModule> module_refs{};
-        std::unordered_map<GUID, bool> loading;
         std::unordered_map<std::string, ScriptModule> engine_module_refs{};
 
+        // Tokens are compared by VM identity. A string never grants access to a reflected class.
+        std::unordered_map<std::string, ScriptTable> component_tokens;
         std::unordered_map<GUID, std::vector<ScriptPropertyDeclaration>> properties;
         uint64_t proxy_crossings{0};
 
@@ -137,22 +134,13 @@ namespace Engine {
         /** @brief Load an asset class once per VM and push its cached table. */
         bool PushAssetModule(const ScriptAsset &asset, bool require_table = true) {
             const GUID guid = asset.GetGUID();
-            const auto cached = module_refs.find(guid);
-            if (cached != module_refs.end()) {
-                cached->second.Push(*state);
+            const ScriptModuleID id{guid.string()};
+            if (auto cached = system.FindModule(id)) {
+                cached.Push(*state);
                 if (!require_table || state->IsTable(-1)) return true;
                 state->Pop(1);
                 return false;
             }
-            if (!loading.emplace(guid, true).second) {
-                ReportScriptError("Circular require: " + asset.m_name);
-                return false;
-            }
-            struct Guard {
-                impl &host;
-                GUID key;
-                ~Guard() { host.loading.erase(key); }
-            } guard{*this, guid};
 
             // Relative imports resolve from the project path in the chunk name.
             std::string chunk_name = "@" + asset.m_name + ".luau";
@@ -170,21 +158,16 @@ namespace Engine {
                 }
             }
 
-            if (!system.PushChunk(chunk_name, asset.GetSource())) {
-                ReportScriptError(system.LastError());
+            ScriptError error;
+            if (!system.LoadModule(id, chunk_name, asset.GetSource(), error).Push(*state)) {
+                ReportScriptError(error.source + " " + error.message);
                 return false;
             }
-            if (!Call(0, 1, chunk_name.c_str())) {
-                return false;
-            }
-            if (state->IsNil(-1) || (require_table && !state->IsTable(-1))) {
-                ReportScriptError("invalid script export: " + asset.m_name);
+            if (require_table && !state->IsTable(-1)) {
+                ReportScriptError("expected table export: " + asset.m_name);
                 state->Pop(1);
                 return false;
             }
-
-            ScriptModule reference(*state, lifetime, state->Reference(-1));
-            module_refs[guid] = reference;
             return true;
         }
 
@@ -204,7 +187,8 @@ namespace Engine {
                 return false;
             }
 
-            const std::string resolved = ResolveRequirePath(requirer, path);
+            auto resolved = ResolveRequirePath(requirer, path);
+            if (resolved.ends_with(".luau")) resolved.resize(resolved.size() - 5);
             const std::string project_path =
                 resolved.find("://") != std::string::npos ? resolved : std::string{"res://"} + resolved;
             AssetPath asset_path{project_path};
@@ -221,11 +205,7 @@ namespace Engine {
                 return false;
             }
 
-            const auto cached = module_refs.find(*guid);
-            if (cached != module_refs.end()) {
-                cached->second.Push(*state);
-                return true;
-            }
+            if (system.FindModule({guid->string()}).Push(*state)) return true;
 
             Asset *asset = asset_runtime.asset_manager->LoadAssetImmediately(*guid);
             auto *script_asset = dynamic_cast<ScriptAsset *>(asset);
@@ -246,7 +226,8 @@ namespace Engine {
         state->NewTable();
         const int facade_index = state->Top();
 
-        state->PushCallback([](ScriptCallContext *L) -> int {
+        state->PushCallback(
+            [](ScriptCallContext *L) -> int {
                 const char *message = L->RequireString(1);
                 SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "[script] %s", message);
                 return 0;
@@ -258,83 +239,125 @@ namespace Engine {
         state->WriteField(-2, "Info");
         state->WriteField(facade_index, "Log");
 
-        if (gameplay) {
-        state->PushCallback([](ScriptCallContext *L) -> int {
-                auto *runtime = ScriptEnvironment::FromState(L);
-                auto *time = runtime ? runtime->m_systems.TryGet<TimeSystem>() : nullptr;
-                if (!time) L->Fail("Engine.GetDeltaTime requires a TimeSystem");
-                L->PushNumber(time->GetDeltaTimeInSeconds());
-                return 1;
-            },
-            "Engine.GetDeltaTime"
-        );
         state->NewTable();
-        state->Copy(-2);
-        state->WriteField(-2, "GetDeltaTime");
-        state->WriteField(facade_index, "Time");
-        state->WriteField(facade_index, "GetDeltaTime");
-
-        state->PushCallback([](ScriptCallContext *L) -> int {
-                auto *game_object_ref = ScriptBridge::GetRef(L, 1);
-                if (game_object_ref == nullptr || !std::any_cast<ObjectHandle>(&game_object_ref->identity)) {
-                    L->Fail("Engine.GetComponent expects a game object");
-                }
-                const char *class_name = L->RequireString(2);
-                GameObject *game_object = std::any_cast<ObjectHandle>(game_object_ref->identity).GetGameObject();
-                if (game_object == nullptr) {
-                    L->PushNil();
-                    return 1;
-                }
-
-                const bool multiple = L->Boolean(3);
-                int count = 0;
-                if (multiple) L->NewTable();
-                const std::shared_ptr<const AnnoRefl::Type> requested = AnnoRefl::GetType(class_name);
-                for (const ComponentHandle handle : game_object->m_components) {
-                    Component *component = handle.GetComponent();
-                    if (component == nullptr) {
-                        continue;
-                    }
-                    const auto actual = AnnoRefl::GetTypeFromObject(*component);
-                    bool matches = actual->GetName() == class_name;
-                    if (!matches && requested != nullptr && actual->IsReflectable() && requested->IsReflectable()) {
-                        auto requested_base = requested;
-                        matches = actual->IsDerivedFrom(requested_base);
-                    }
-                    if (matches) {
-                        ScriptBridge::PushComponent(L, handle);
-                        if (!multiple) return 1;
-                        L->WriteIndex(-2, ++count);
-                    }
-                }
-                if (!multiple) L->PushNil();
-                return 1;
-            },
-            "Engine.GetComponent"
-        );
-        state->WriteField(facade_index, "GetComponent");
-
-        state->PushCallback([](ScriptCallContext *L) -> int {
-                auto *component_ref = ScriptBridge::GetRef(L, 1);
-                if (component_ref == nullptr || !std::any_cast<ComponentHandle>(&component_ref->identity)) {
-                    L->PushNil();
-                    return 1;
-                }
-                Component *component = std::any_cast<ComponentHandle>(component_ref->identity).GetComponent();
-                if (component == nullptr) {
-                    L->PushNil();
-                    return 1;
-                }
-                ScriptBridge::PushGameObject(L, component->GetParentGameObject()->GetHandle());
-                return 1;
-            },
-            "Engine.GetGameObject"
-        );
-        state->WriteField(facade_index, "GetGameObject");
-
+        for (const auto &[key, code] : std::initializer_list<std::pair<const char *, SDL_Scancode>>{
+                 {"W", SDL_SCANCODE_W},
+                 {"A", SDL_SCANCODE_A},
+                 {"S", SDL_SCANCODE_S},
+                 {"D", SDL_SCANCODE_D},
+                 {"Space", SDL_SCANCODE_SPACE}
+             }) {
+            state->PushNumber(code);
+            state->WriteField(-2, key);
         }
-        for (const char *name : {"CameraComponent", "ScriptComponent", "TransformComponent", "LightComponent", "RigidBodyComponent"}) {
-            state->Format("Engine::%s", name);
+        state->WriteField(facade_index, "Key");
+        if (gameplay) {
+            state->NewTable();
+            state->PushCallback(
+                [](ScriptCallContext *vm) -> int {
+                    int count{};
+                    auto *keys = SDL_GetKeyboardState(&count);
+                    double key = vm->RequireNumber(1);
+                    if (!(key >= 0 && key < count) || key != static_cast<int>(key)) vm->Fail("invalid key");
+                    vm->PushBoolean(keys && keys[static_cast<int>(key)]);
+                    return 1;
+                },
+                "Engine.Input.IsKeyDown"
+            );
+            state->WriteField(-2, "IsKeyDown");
+            state->WriteField(facade_index, "Input");
+            state->PushCallback(
+                [](ScriptCallContext *L) -> int {
+                    auto *runtime = ScriptEnvironment::FromState(L);
+                    auto *time = runtime ? runtime->m_systems.TryGet<TimeSystem>() : nullptr;
+                    if (!time) L->Fail("Engine.Time.GetDeltaTime requires a TimeSystem");
+                    L->PushNumber(time->GetDeltaTimeInSeconds());
+                    return 1;
+                },
+                "Engine.Time.GetDeltaTime"
+            );
+            state->NewTable();
+            state->Copy(-2);
+            state->WriteField(-2, "GetDeltaTime");
+            state->WriteField(facade_index, "Time");
+            state->Pop(1);
+
+            state->PushCallback(
+                [](ScriptCallContext *L) -> int {
+                    auto *game_object_ref = ScriptBridge::GetRef(L, 1);
+                    if (game_object_ref == nullptr || !std::any_cast<ObjectHandle>(&game_object_ref->identity)) {
+                        L->Fail("Engine.GetComponent expects a game object");
+                    }
+                    const char *class_name = nullptr;
+                    auto *host = ScriptEnvironment::FromState(L);
+                    for (const auto &[name, token] : host->pimpl->component_tokens) {
+                        token.Push(*L);
+                        const bool match = L->Same(-1, 2);
+                        L->Pop(1);
+                        if (match) {
+                            class_name = name.c_str();
+                            break;
+                        }
+                    }
+                    if (!class_name) L->Fail("expected a component token");
+                    GameObject *game_object = std::any_cast<ObjectHandle>(game_object_ref->identity).GetGameObject();
+                    if (game_object == nullptr) {
+                        L->PushNil();
+                        return 1;
+                    }
+
+                    const bool multiple = L->Boolean(3);
+                    int count = 0;
+                    if (multiple) L->NewTable();
+                    const std::shared_ptr<const AnnoRefl::Type> requested = AnnoRefl::GetType(class_name);
+                    for (const ComponentHandle handle : game_object->m_components) {
+                        Component *component = handle.GetComponent();
+                        if (component == nullptr) {
+                            continue;
+                        }
+                        const auto actual = AnnoRefl::GetTypeFromObject(*component);
+                        bool matches = actual->GetName() == class_name;
+                        if (!matches && requested != nullptr && actual->IsReflectable() && requested->IsReflectable()) {
+                            auto requested_base = requested;
+                            matches = actual->IsDerivedFrom(requested_base);
+                        }
+                        if (matches) {
+                            ScriptBridge::PushComponent(L, handle);
+                            if (!multiple) return 1;
+                            L->WriteIndex(-2, ++count);
+                        }
+                    }
+                    if (!multiple) L->PushNil();
+                    return 1;
+                },
+                "Engine.GetComponent"
+            );
+            state->WriteField(facade_index, "GetComponent");
+
+            state->PushCallback(
+                [](ScriptCallContext *L) -> int {
+                    auto *component_ref = ScriptBridge::GetRef(L, 1);
+                    if (component_ref == nullptr || !std::any_cast<ComponentHandle>(&component_ref->identity)) {
+                        L->PushNil();
+                        return 1;
+                    }
+                    Component *component = std::any_cast<ComponentHandle>(component_ref->identity).GetComponent();
+                    if (component == nullptr) {
+                        L->PushNil();
+                        return 1;
+                    }
+                    ScriptBridge::PushGameObject(L, component->GetParentGameObject()->GetHandle());
+                    return 1;
+                },
+                "Engine.GetGameObject"
+            );
+            state->WriteField(facade_index, "GetGameObject");
+        }
+        for (const char *name : detail::COMPONENT_NAMES) {
+            state->NewTable();
+            component_tokens.emplace(
+                std::string("Engine::") + name, ScriptTable(*state, lifetime, state->Reference(-1))
+            );
             state->WriteField(facade_index, name);
         }
         state->Copy(facade_index);
@@ -347,37 +370,41 @@ namespace Engine {
         if (!system.PushChunk(std::string{"@"} + detail::SCRIPT_BEHAVIOUR_MODULE, detail::SCRIPT_BEHAVIOUR_SOURCE)) {
             throw std::runtime_error(system.LastError());
         }
-        state->PushCallback([](ScriptCallContext *vm) -> int {
-            auto *ref = ScriptBridge::GetRef(vm, 1);
-            const auto *owner = ref ? std::any_cast<ObjectHandle>(&ref->identity) : nullptr;
-            auto *object = owner ? owner->GetGameObject() : nullptr;
-            if (!object || !vm->IsTable(2)) vm->Fail("expected owner and script module");
-            auto *host = ScriptEnvironment::FromState(vm);
-            vm->NewTable();
-            int count = 0;
-            for (auto handle : object->m_components) {
-                auto *script = dynamic_cast<ScriptComponent *>(handle.GetComponent());
-                if (!script || !script->m_script_asset.IsValid()) continue;
-                auto &modules = host->pimpl->module_refs;
-                const auto found = modules.find(script->m_script_asset.GetGUID());
-                if (found == modules.end()) continue;
-                found->second.Push(*vm);
-                const bool matches = vm->Same(2, -1);
-                vm->Pop(1);
-                if (!matches) continue;
-                ScriptBridge::PushComponent(vm, handle);
-                vm->PushCallback([](ScriptCallContext *call) -> int {
-                    auto *proxy = ScriptBridge::GetRef(call, ScriptCallContext::Capture(1));
-                    auto *id = proxy ? std::any_cast<ComponentHandle>(&proxy->identity) : nullptr;
-                    auto *target = id ? dynamic_cast<ScriptComponent *>(id->GetComponent()) : nullptr;
-                    if (!target || !target->IsRunning()) call->Fail("script is not running");
-                    target->GetInstanceHandle().Push(*call);
-                    return 1;
-                }, "ResolveScript", 1);
-                vm->WriteIndex(-2, ++count);
-            }
-            return 1;
-        }, "FindScripts");
+        state->PushCallback(
+            [](ScriptCallContext *vm) -> int {
+                auto *ref = ScriptBridge::GetRef(vm, 1);
+                const auto *owner = ref ? std::any_cast<ObjectHandle>(&ref->identity) : nullptr;
+                auto *object = owner ? owner->GetGameObject() : nullptr;
+                if (!object || !vm->IsTable(2)) vm->Fail("expected owner and script module");
+                auto *host = ScriptEnvironment::FromState(vm);
+                vm->NewTable();
+                int count = 0;
+                for (auto handle : object->m_components) {
+                    auto *script = dynamic_cast<ScriptComponent *>(handle.GetComponent());
+                    if (!script || !script->m_script_asset.IsValid()) continue;
+                    if (!host->m_vm.FindModule({script->m_script_asset.GetGUID().string()}).Push(*vm)) continue;
+                    const bool matches = vm->Same(2, -1);
+                    vm->Pop(1);
+                    if (!matches) continue;
+                    ScriptBridge::PushComponent(vm, handle);
+                    vm->PushCallback(
+                        [](ScriptCallContext *call) -> int {
+                            auto *proxy = ScriptBridge::GetRef(call, ScriptCallContext::Capture(1));
+                            auto *id = proxy ? std::any_cast<ComponentHandle>(&proxy->identity) : nullptr;
+                            auto *target = id ? dynamic_cast<ScriptComponent *>(id->GetComponent()) : nullptr;
+                            if (!target || !target->IsRunning()) call->Fail("script is not running");
+                            target->GetInstanceHandle().Push(*call);
+                            return 1;
+                        },
+                        "ResolveScript",
+                        1
+                    );
+                    vm->WriteIndex(-2, ++count);
+                }
+                return 1;
+            },
+            "FindScripts"
+        );
         if (!Call(1, 1, detail::SCRIPT_BEHAVIOUR_MODULE) || !state->IsTable(-1)) {
             ReportScriptError("the engine base module did not return a table");
             state->Restore(0);
@@ -390,14 +417,16 @@ namespace Engine {
             throw std::runtime_error("Cannot load engine://Script");
         engine_module_refs["engine://Script"] = ScriptModule(*state, lifetime, state->Reference(-1));
         state->Pop(1);
-        state->NewTable();
+        if (!system.PushChunk("@engine://Types", detail::TYPES_SOURCE) || !Call(0, 1, "engine://Types"))
+            throw std::runtime_error("Cannot load engine://Types");
         engine_module_refs["engine://Types"] = ScriptModule(*state, lifetime, state->Reference(-1));
         state->Pop(1);
     }
 
     /** @brief Install the framework import handler. */
     void ScriptEnvironment::impl::InstallRequire() {
-        state->PushCallback([](ScriptCallContext *L) -> int {
+        state->PushCallback(
+            [](ScriptCallContext *L) -> int {
                 const char *path = L->RequireString(1);
                 auto *runtime = ScriptEnvironment::FromState(L);
                 if (runtime == nullptr) {
@@ -422,13 +451,16 @@ namespace Engine {
     }
 
     /** @brief Install framework bindings before sealing the VM. */
-    ScriptEnvironment::ScriptEnvironment(SystemManager &systems, bool gameplay) :
-        m_systems(systems), pimpl(std::make_unique<impl>(m_vm)) {
+    ScriptEnvironment::ScriptEnvironment(
+        SystemManager &systems, ScriptEnvironmentKind kind, std::shared_ptr<ScriptBytecodeCache> cache
+    ) : m_vm(std::move(cache)), m_systems(systems), pimpl(std::make_unique<impl>(m_vm)) {
         ScriptCallContext *L = pimpl->state;
         pimpl->lifetime = Lifetime();
         ScriptBridge::BindHandles(L, pimpl->hooks, pimpl->bindings);
-        pimpl->RegisterFacade(gameplay);
-        pimpl->RegisterEngineModules();
+        if (kind != ScriptEnvironmentKind::Pipeline) {
+            pimpl->RegisterFacade(kind == ScriptEnvironmentKind::Game);
+            pimpl->RegisterEngineModules();
+        }
         pimpl->InstallRequire();
 
         m_vm.Seal();
@@ -440,7 +472,7 @@ namespace Engine {
         if (pimpl == nullptr) {
             return;
         }
-        pimpl->module_refs.clear();
+
         pimpl->engine_module_refs.clear();
 
         pimpl->state->Host() = nullptr;
@@ -523,6 +555,15 @@ namespace Engine {
             }
             L->Pop(1);
 
+            L->ReadField(-1, "description");
+            if (L->Type(-1) == ScriptCallContext::Kind::String) declaration.description = L->String(-1);
+            L->Pop(1);
+            L->ReadField(-1, "min");
+            if (L->Type(-1) == ScriptCallContext::Kind::Number) declaration.minimum = L->Number(-1);
+            L->Pop(1);
+            L->ReadField(-1, "max");
+            if (L->Type(-1) == ScriptCallContext::Kind::Number) declaration.maximum = L->Number(-1);
+            L->Pop(1);
             L->ReadField(-1, "default");
             const int default_index = L->Top();
             if (!ScriptBridge::ReadPropertyValue(L, default_index, declaration.kind, declaration.default_value)) {
@@ -531,14 +572,23 @@ namespace Engine {
                     "property '" + declaration.name + "' of " + asset.m_name
                     + " declares an unusable default: " + (message != nullptr ? message : "?")
                 );
-                declaration.default_value = ScriptPropertyValue{};
+                L->Restore(base);
+                out.clear();
+                return false;
             }
             L->Restore(default_index - 1);
 
+            if (!declaration.Accepts(declaration.default_value)) {
+                ReportScriptError("Invalid default for " + declaration.name);
+                L->Restore(base);
+                out.clear();
+                return false;
+            }
             out.push_back(std::move(declaration));
             L->Pop(1);
         }
 
+        std::sort(out.begin(), out.end(), [](const auto &a, const auto &b) { return a.name < b.name; });
         L->Restore(base);
         return true;
     }
@@ -546,7 +596,11 @@ namespace Engine {
     /** @brief Cache property declarations on first access to an asset. */
     const std::vector<ScriptPropertyDeclaration> &ScriptEnvironment::Properties(const ScriptAsset &asset) {
         auto [it, inserted] = pimpl->properties.try_emplace(asset.GetGUID());
-        if (inserted) ReadPropertyDeclarations(asset, it->second);
+        if (inserted && !ReadPropertyDeclarations(asset, it->second)) {
+            pimpl->properties.erase(it);
+            static const std::vector<ScriptPropertyDeclaration> EMPTY;
+            return EMPTY;
+        }
         return it->second;
     }
 
@@ -576,15 +630,19 @@ namespace Engine {
             L->Restore(base);
             return ScriptInstance{};
         }
-        L->PushCallback([](ScriptCallContext *vm) -> int {
-            vm->Copy(2);
-            vm->ReadKey(ScriptCallContext::Capture(1));
-            if (vm->IsNil(-1)) {
+        L->PushCallback(
+            [](ScriptCallContext *vm) -> int {
                 vm->Copy(2);
-                vm->ReadKey(ScriptCallContext::Capture(2));
-            }
-            return 1;
-        }, "ScriptBehaviour.index", 2);
+                vm->ReadKey(ScriptCallContext::Capture(1));
+                if (vm->IsNil(-1)) {
+                    vm->Copy(2);
+                    vm->ReadKey(ScriptCallContext::Capture(2));
+                }
+                return 1;
+            },
+            "ScriptBehaviour.index",
+            2
+        );
         L->WriteField(-2, "__index");
         L->SetMetatable(instance_index);
 
@@ -593,9 +651,16 @@ namespace Engine {
         ScriptBridge::PushGameObject(L, component.GetParentGameObject()->GetHandle());
         L->WriteField(instance_index, "gameObject");
 
-        for (const auto &declaration : Properties(asset)) {
+        const auto &schema = Properties(asset);
+        if (!pimpl->properties.contains(asset.GetGUID())) {
+            L->Restore(base);
+            return {};
+        }
+        for (const auto &declaration : schema) {
             const ScriptPropertyValue *stored = component.m_properties.Find(declaration.name);
-            ScriptBridge::PushPropertyValue(L, stored && stored->kind == declaration.kind ? *stored : declaration.default_value);
+            ScriptBridge::PushPropertyValue(
+                L, stored && declaration.Accepts(*stored) ? *stored : declaration.default_value
+            );
             L->WriteField(instance_index, declaration.name.c_str());
         }
 
@@ -634,7 +699,9 @@ namespace Engine {
     }
 
     /** @brief Apply a property value to a live instance. */
-    bool ScriptEnvironment::ReadProperty(ScriptInstance instance, const ScriptPropertyDeclaration &property, ScriptPropertyValue &value) {
+    bool ScriptEnvironment::ReadProperty(
+        ScriptInstance instance, const ScriptPropertyDeclaration &property, ScriptPropertyValue &value
+    ) {
         if (!instance.BelongsTo(*pimpl->state)) return false;
         auto *vm = pimpl->state;
         const int base = vm->Top();
@@ -664,8 +731,9 @@ namespace Engine {
         return true;
     }
 
-    bool ScriptEnvironment::CallPublic(const ScriptComponent &component, const std::string &method,
-        const std::vector<ScriptValue> &args) {
+    bool ScriptEnvironment::CallPublic(
+        const ScriptComponent &component, const std::string &method, const std::vector<ScriptValue> &args
+    ) {
         auto *vm = pimpl->state;
         const int base = vm->Top();
         if (!component.IsRunning() || !component.GetInstanceHandle().Push(*vm)) return false;
@@ -674,7 +742,11 @@ namespace Engine {
             vm->ReadField(-1, method.c_str());
             if (vm->IsFunction(-1)) {
                 vm->Copy(base + 1);
-                for (const auto &arg : args) ScriptBridge::PushScriptValue(vm, arg);
+                for (const auto &arg : args)
+                    if (!m_vm.PushValue(arg)) {
+                        vm->Restore(base);
+                        return false;
+                    }
                 bool ok = pimpl->Call(static_cast<int>(args.size()) + 1, 0, method.c_str());
                 vm->Restore(base);
                 return ok;
@@ -685,7 +757,7 @@ namespace Engine {
     }
 
     ScriptEnvironment &ScriptSystem::Game() {
-        if (!m_game) m_game = std::make_unique<ScriptEnvironment>(m_systems, true);
+        if (!m_game) m_game = std::make_unique<ScriptEnvironment>(m_systems, ScriptEnvironmentKind::Game, m_cache);
         return *m_game;
     }
 
@@ -694,28 +766,32 @@ namespace Engine {
     }
 
     ScriptEnvironment &ScriptSystem::Pipeline() {
-        if (!m_pipeline) m_pipeline = std::make_unique<ScriptEnvironment>(m_systems, false);
+        if (!m_pipeline)
+            m_pipeline = std::make_unique<ScriptEnvironment>(m_systems, ScriptEnvironmentKind::Pipeline, m_cache);
         return *m_pipeline;
     }
 
     ScriptEnvironment &ScriptSystem::Inspection() {
         if (m_playing) return Game();
-        if (!m_editor) m_editor = std::make_unique<ScriptEnvironment>(m_systems, false);
+        if (!m_editor)
+            m_editor = std::make_unique<ScriptEnvironment>(m_systems, ScriptEnvironmentKind::Inspection, m_cache);
         return *m_editor;
     }
 
-    void ScriptSystem::BeginPlay(Scene &scene) {
+    void ScriptSystem::BeginPlay() {
         if (m_playing) return;
         m_playing = true;
-        for (const auto &component : scene.GetComponents()) {
-            if (auto *script = dynamic_cast<ScriptComponent *>(component.get())) script->PrepareInstance();
+        for (auto handle : m_components) {
+            if (auto *script = dynamic_cast<ScriptComponent *>(handle.GetComponent())) script->PrepareInstance();
         }
     }
 
-    void ScriptSystem::EndPlay(Scene &scene) {
+    void ScriptSystem::EndPlay() {
         if (!m_playing) return;
-        for (const auto &component : scene.GetComponents()) {
-            if (auto *script = dynamic_cast<ScriptComponent *>(component.get())) script->StopInstance();
+        // A script can enqueue scene commands during OnStop. Resolve each handle afresh.
+        const auto components = m_components;
+        for (auto handle : components) {
+            if (auto *script = dynamic_cast<ScriptComponent *>(handle.GetComponent())) script->StopInstance();
         }
         m_playing = false;
         m_game.reset();

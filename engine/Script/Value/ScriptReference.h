@@ -10,13 +10,17 @@ namespace Engine {
      * All copies share a single slot. The owner is the stable root context,
      * never a transient callback frame. Access is serial on the VM thread.
      */
-    template<class Tag>
+    template <class Tag>
     class ScriptReference {
     public:
         ScriptReference() = default;
-        ScriptReference(ScriptCallContext &owner, std::weak_ptr<void> lifetime, int slot)
-            : m_entry(std::make_shared<Entry>(owner, std::move(lifetime), slot)) {}
+        ScriptReference(ScriptCallContext &owner, std::weak_ptr<void> lifetime, int slot) :
+            m_entry(std::make_shared<Entry>(owner, std::move(lifetime), slot)) {
+        }
 
+        explicit operator bool() const noexcept {
+            return m_entry && !m_entry->lifetime.expired();
+        }
         bool BelongsTo(const ScriptCallContext &context) const noexcept {
             return m_entry && !m_entry->lifetime.expired() && m_entry->owner.SameVM(context);
         }
@@ -32,8 +36,9 @@ namespace Engine {
             ScriptCallContext &owner;
             std::weak_ptr<void> lifetime;
             int slot;
-            Entry(ScriptCallContext &vm, std::weak_ptr<void> token, int index)
-                : owner(vm), lifetime(std::move(token)), slot(index) {}
+            Entry(ScriptCallContext &vm, std::weak_ptr<void> token, int index) :
+                owner(vm), lifetime(std::move(token)), slot(index) {
+            }
             ~Entry() {
                 if (!lifetime.expired()) owner.Release(slot);
             }
@@ -41,8 +46,9 @@ namespace Engine {
         std::shared_ptr<Entry> m_entry;
     };
 
+    using ScriptUserdata = ScriptReference<struct ScriptUserdataTag>;
     using ScriptTable = ScriptReference<struct ScriptTableTag>;
     using ScriptFunction = ScriptReference<struct ScriptFunctionTag>;
     using ScriptInstance = ScriptReference<struct ScriptInstanceTag>;
     using ScriptModule = ScriptReference<struct ScriptModuleTag>;
-}
+} // namespace Engine

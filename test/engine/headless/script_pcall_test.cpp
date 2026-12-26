@@ -3,10 +3,10 @@
 #include <Asset/AssetManager/AssetManager.h>
 #include <Framework/MainClass.h>
 #include <Framework/Object/GameObject.h>
+#include <Framework/Script/Asset/ScriptAsset.h>
 #include <Framework/Script/Component/ScriptComponent.h>
 #include <Framework/World/Scene.h>
 #include <Framework/World/WorldSystem.h>
-#include <Framework/Script/Asset/ScriptAsset.h>
 
 #include <cassert>
 #include <iostream>
@@ -24,9 +24,7 @@ namespace {
         }
     }
 
-    ScriptAsset *MakeScript(
-        AssetManager &asset_manager, const std::string &name, const std::string &class_name, const std::string &source
-    ) {
+    ScriptAsset *MakeScript(AssetManager &asset_manager, const std::string &name, const std::string &source) {
         auto *asset = asset_manager.CreateAsset<ScriptAsset>();
         asset->m_name = name;
         asset->SetSource(source);
@@ -87,13 +85,13 @@ int main() {
     Scene &scene = main_class->GetSystem<WorldSystem>().GetMainSceneRef();
     AssetManager &asset_manager = main_class->GetSystem<AssetManager>();
 
-    ScriptAsset *catching_asset = MakeScript(asset_manager, "catching", "Catching", CATCHING_SOURCE);
+    ScriptAsset *catching_asset = MakeScript(asset_manager, "catching", CATCHING_SOURCE);
     GameObject &catching_object = scene.CreateGameObject();
     catching_object.m_name = "catching";
     ScriptComponent &catching = scene.CreateComponent<ScriptComponent>(catching_object);
     catching.m_script_asset = AssetRef(catching_asset);
 
-    ScriptAsset *raising_asset = MakeScript(asset_manager, "raising", "Raising", RAISING_SOURCE);
+    ScriptAsset *raising_asset = MakeScript(asset_manager, "raising", RAISING_SOURCE);
     GameObject &raising_object = scene.CreateGameObject();
     raising_object.m_name = "raising";
     ScriptComponent &raising = scene.CreateComponent<ScriptComponent>(raising_object);

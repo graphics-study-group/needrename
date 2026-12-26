@@ -301,6 +301,13 @@ function(add_reflection_parser)
     generate_cpp_names("${reflection_search_files}")
 
     file(GLOB_RECURSE parser_sources CONFIGURE_DEPENDS "${_ANROREFL_PARSER_CMAKE_DIR}/*.py")
+    set(parent_stamps)
+    foreach(parent IN LISTS parent_projects)
+        get_property(stamp TARGET ${parent} PROPERTY ANNOREFL_STAMP)
+        if(stamp)
+            list(APPEND parent_stamps "${stamp}")
+        endif()
+    endforeach()
     set(extension_outputs)
     foreach(suffix IN LISTS ANNOREFL_GENERATOR_SUFFIXES)
         list(APPEND extension_outputs "${CONFIG_GENERATED_CODE_DIR}/${target_name}${suffix}")
@@ -335,7 +342,7 @@ function(add_reflection_parser)
 
         WORKING_DIRECTORY ${_ANROREFL_PARSER_CMAKE_DIR}
         # The config includes parser arguments and parent type lists.
-        DEPENDS ${parser_sources} ${ANNOREFL_GENERATOR} ${reflection_search_files} ${template_files} ${CONFIG_GENERATED_CODE_DIR}/config.json
+        DEPENDS ${parent_stamps} ${parser_sources} ${ANNOREFL_GENERATOR} ${reflection_search_files} ${template_files} ${CONFIG_GENERATED_CODE_DIR}/config.json
         COMMENT "Files need reflection have changed, re-run reflection parser"
     )
 
@@ -343,6 +350,8 @@ function(add_reflection_parser)
         DEPENDS ${TASK_STAMPED_FILE}
         DEPENDS ${parent_projects} # ensure parent projects are built before this target
     )
+
+    set_property(TARGET ${target_name}_generation PROPERTY ANNOREFL_STAMP "${TASK_STAMPED_FILE}")
 
     # Clean main meta output and all per-header wrapper output folders.
     set(clean_generated_paths ${CONFIG_GENERATED_CODE_DIR})
@@ -427,6 +436,7 @@ endfunction()
 
 function(filter_files_with_reflection_macros input_list output_list)
     set(filtered_list)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${${input_list}})
     foreach(file_path IN LISTS ${input_list})
         file(READ ${file_path} file_content)
         if("${file_content}" MATCHES "REFL_(SER_)?CLASS")

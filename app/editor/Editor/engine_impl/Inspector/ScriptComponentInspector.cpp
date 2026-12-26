@@ -111,6 +111,10 @@ namespace Editor {
                     break;
                 }
 
+                if (!declaration.description.empty() && ImGui::IsItemHovered())
+                    ImGui::SetTooltip("%s", declaration.description.c_str());
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Reset")) script.ResetProperty(declaration);
                 if (changed && !script.SetProperty(declaration.name, edited)) {
                     ImGui::TextColored(ERROR_COLOR, "The value was rejected by the script.");
                 }

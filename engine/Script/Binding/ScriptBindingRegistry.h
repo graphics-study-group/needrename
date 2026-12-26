@@ -1,6 +1,6 @@
 #pragma once
-#include <Script/ReflectionBridge.h>
 #include <AnnoRefl/reflection.h>
+#include <Script/ReflectionBridge.h>
 #include <glm.hpp>
 #include <unordered_map>
 
@@ -15,14 +15,14 @@ namespace Engine {
         using Properties = std::unordered_map<std::string, Accessor>;
         using Methods = std::unordered_map<std::string, std::string>;
 
-        template<class Owner, auto Get, auto Set>
+        template <class Owner, auto Get, auto Set>
         void Property(const std::string &owner, const std::string &name) {
             using Result = std::invoke_result_t<decltype(Get), Owner &>;
             using Value = std::remove_cvref_t<Result>;
             Accessor access{};
             access.read = [](ScriptCallContext &vm, ScriptBridge::ScriptObjectRef &origin, void *data) {
                 auto &&value = std::invoke(Get, *static_cast<Owner *>(data));
-                if constexpr (std::is_same_v<Value, glm::vec3>) vm.PushVector(value.x,value.y,value.z);
+                if constexpr (std::is_same_v<Value, glm::vec3>) vm.PushVector(value.x, value.y, value.z);
                 else if constexpr (std::is_same_v<Value, std::string>) vm.PushBytes(value.data(), value.size());
                 else if constexpr (std::is_same_v<Value, bool>) vm.PushBoolean(value);
                 else if constexpr (std::is_arithmetic_v<Value>) vm.PushNumber(value);
@@ -60,11 +60,11 @@ namespace Engine {
                     else std::invoke(Set, object, value);
                 };
             }
-            m_properties[owner].emplace(name,access);
+            m_properties[owner].emplace(name, access);
         }
 
         void Method(const std::string &owner, const std::string &native, const std::string &name) {
-            m_methods[owner].emplace(native,name);
+            m_methods[owner].emplace(native, name);
         }
 
         const Accessor *Find(const std::string &owner, const std::string &name) const {
@@ -79,8 +79,9 @@ namespace Engine {
             auto member = it->second.find(native);
             return member == it->second.end() ? nullptr : member->second.c_str();
         }
+
     private:
         std::unordered_map<std::string, Properties> m_properties;
         std::unordered_map<std::string, Methods> m_methods;
     };
-}
+} // namespace Engine

@@ -1,10 +1,10 @@
-#ifndef SCRIPT_SCRIPTRUNTIME_INCLUDED
-#define SCRIPT_SCRIPTRUNTIME_INCLUDED
+#ifndef FRAMEWORK_SCRIPTSYSTEM_INCLUDED
+#define FRAMEWORK_SCRIPTSYSTEM_INCLUDED
 
+#include "Component/ScriptPropertyValue.h"
 #include "Framework/framework_export.h"
-#include "ScriptValue.h"
-#include <Script/Value/ScriptReference.h>
 #include <Script/ScriptVM.h>
+#include <Script/Value/ScriptReference.h>
 
 #include <cstdint>
 #include <memory>
@@ -24,16 +24,25 @@ namespace Engine {
     class ScriptComponent;
     class ScriptPropertyBag;
 
+    enum class ScriptEnvironmentKind {
+        Game,
+        Pipeline,
+        Inspection
+    };
+
     /** @brief Connects scene components, assets and render pipelines to a ScriptVM. */
     class FRAMEWORK_API ScriptEnvironment {
     public:
         /**
          * @brief Install Framework bindings and seal the VM.
          *
-         * @param system VM that outlives these bindings.
+         * @param kind Select the host services available to this VM.
+         * @param cache Optional shared compiled chunks.
          * @param systems Registry shared by the host and its scenes.
          */
-        ScriptEnvironment(SystemManager &systems, bool gameplay);
+        ScriptEnvironment(
+            SystemManager &systems, ScriptEnvironmentKind kind, std::shared_ptr<ScriptBytecodeCache> cache = {}
+        );
 
         /**
          * @brief Track the lifetime of these bindings.
@@ -92,6 +101,11 @@ namespace Engine {
          */
         bool CallCallback(ScriptInstance instance, const char *callback_name);
 
+        /** @brief Copy a live Inspector value without changing the persisted override. */
+        bool ReadProperty(
+            ScriptInstance instance, const ScriptPropertyDeclaration &property, ScriptPropertyValue &value
+        );
+
         /**
          * @brief Update a live instance field.
          *
@@ -100,8 +114,6 @@ namespace Engine {
          * @param value Value to assign.
          * @return True if the field was updated.
          */
-        /** @brief Copy a live Inspector value without changing the persisted override. */
-        bool ReadProperty(ScriptInstance instance, const ScriptPropertyDeclaration &property, ScriptPropertyValue &value);
         bool PushProperty(ScriptInstance instance, const std::string &name, const ScriptPropertyValue &value);
 
         /**
@@ -122,7 +134,9 @@ namespace Engine {
         bool PushAssetClass(ScriptAsset &asset);
 
         /** @brief Invoke an explicitly exposed method on a running component. */
-        bool CallPublic(const ScriptComponent &component, const std::string &method, const std::vector<ScriptValue> &args);
+        bool CallPublic(
+            const ScriptComponent &component, const std::string &method, const std::vector<ScriptValue> &args
+        );
 
         /** @brief Count proxy reads, writes and calls since the last reset. */
         uint64_t GetProxyCrossingCount() const noexcept;
@@ -155,16 +169,25 @@ namespace Engine {
      */
     class FRAMEWORK_API ScriptSystem {
     public:
-        explicit ScriptSystem(SystemManager &systems) : m_systems(systems) {}
+        explicit ScriptSystem(SystemManager &systems) : m_systems(systems) {
+        }
         ScriptEnvironment &Game();
         ScriptEnvironment &Pipeline();
         ScriptEnvironment &Inspection();
         ScriptEnvironment *ActiveGame();
-        void BeginPlay(Scene &scene);
-        void EndPlay(Scene &scene);
+        /** @brief Prepare all attached scripts. Each scene still owns its Init queue. */
+        void BeginPlay();
+        /** @brief Stop all scenes before the shared game VM is retired. */
+        void EndPlay();
+        bool IsPlaying() const noexcept {
+            return m_playing;
+        }
 
     private:
         SystemManager &m_systems;
+        std::shared_ptr<ScriptBytecodeCache> m_cache = std::make_shared<ScriptBytecodeCache>();
+        friend class ScriptComponent;
+        std::vector<ComponentHandle> m_components;
         bool m_playing{true};
         std::unique_ptr<ScriptEnvironment> m_game;
         std::unique_ptr<ScriptEnvironment> m_pipeline;
@@ -172,4 +195,4 @@ namespace Engine {
     };
 } // namespace Engine
 
-#endif // SCRIPT_SCRIPTRUNTIME_INCLUDED
+#endif // FRAMEWORK_SCRIPTSYSTEM_INCLUDED

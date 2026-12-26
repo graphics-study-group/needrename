@@ -286,6 +286,9 @@ install(
     PATTERN "*.pyc" EXCLUDE
 )
 
+install(FILES "${CMAKE_SOURCE_DIR}/tools/script_codegen/generator.py"
+    DESTINATION share/needrename/reflection COMPONENT sdk)
+
 # Install generated and handwritten Luau definitions together.
 set(ENGINE_LUAU_DEFINITIONS_DIR "share/needrename/luau-definitions")
 install(
@@ -293,7 +296,7 @@ install(
     DESTINATION "${ENGINE_LUAU_DEFINITIONS_DIR}"
     COMPONENT sdk
     FILES_MATCHING
-    PATTERN "*.d.luau"
+    PATTERN "*.luau"
 )
 foreach(definition_module IN ITEMS
         "${ENGINE_SOURCE_DIR}/Core/__generated__/meta_core"

@@ -55,6 +55,13 @@ int main() {
         auto mod = other.Load("other", "return {get=function() return require('shared').value end}");
         Check(other.Call(mod, "get", {}, result) && std::get<double>(result) == 9);
     }
+    Engine::ScriptError diagnostic;
+    Check(!vm.LoadModule({"empty"}, "@empty", "return nil", diagnostic));
+    Check(diagnostic.code == Engine::ScriptError::Code::InvalidExport);
+    auto scalar = vm.LoadModule({"empty"}, "@renamed", "return 42", diagnostic);
+    Check(scalar && !vm.Instantiate(scalar));
+    ScriptVM foreign;
+    Check(!foreign.Instantiate(scalar));
     Check(!vm.Load("invalid", "return +") && vm.LastError().find("invalid") != std::string::npos);
     Check(!vm.Load("missing", "return require('absent')"));
     auto module = vm.Load("tool", R"(
@@ -78,15 +85,15 @@ int main() {
     Check(module && module == vm.Load("tool", "invalid"));
     Check(!vm.Call(module, "fail", {}, result) && vm.LastError().find("broken") != std::string::npos);
     Check(vm.Call(module, "sum", {1.0, 2.0}, result) && std::get<double>(result) == 3);
-    int a = vm.Instantiate(module), b = vm.Instantiate(module);
+    auto a = vm.Instantiate(module), b = vm.Instantiate(module);
     Check(vm.Call(a, "step", {}, result) && std::get<double>(result) == 1);
     Check(vm.Call(a, "step", {}, result) && std::get<double>(result) == 2);
-    vm.Release(a);
+    a = {};
     Check(!vm.Call(a, "step", {}, result));
     Check(vm.Call(b, "step", {}, result) && std::get<double>(result) == 1);
     if (!vm.Call(module, "proxy", {}, result)) throw std::runtime_error(vm.LastError());
     Check(std::get<double>(result) == 9 && counter.value == 10);
     alive = false;
     Check(vm.Call(module, "dead", {}, result) && std::get<bool>(result));
-    vm.Release(b);
+    b = {};
 }

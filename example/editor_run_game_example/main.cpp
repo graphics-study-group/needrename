@@ -148,7 +148,7 @@ void Start() {
     auto cmc = MainClass::GetInstance();
     auto &scene = cmc->GetSystem<WorldSystem>().GetMainSceneRef();
     scene.ClearEventQueue();
-    cmc->GetSystem<Engine::ScriptSystem>().BeginPlay(scene);
+    cmc->GetSystem<Engine::ScriptSystem>().BeginPlay();
     scene.AddInitEvent();
     scene.GetPhysicsAdaptor().SetPhysicsActive(true);
     if (auto *ps = scene.GetPhysicsScene()) {
@@ -159,7 +159,7 @@ void Start() {
 void Stop() {
     auto cmc = MainClass::GetInstance();
     auto &scene = cmc->GetSystem<WorldSystem>().GetMainSceneRef();
-    cmc->GetSystem<Engine::ScriptSystem>().EndPlay(scene);
+    cmc->GetSystem<Engine::ScriptSystem>().EndPlay();
     scene.GetPhysicsAdaptor().SetPhysicsActive(false);
     if (auto *ps = scene.GetPhysicsScene()) {
         ps->SetSimulationEnabled(false);
@@ -216,7 +216,7 @@ int RunExample(int argc, char **argv) {
     state->m_main_class = MainClass::GetInstance();
 
     state->m_main_class->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_VERBOSE, 0, RegisterAllTypes);
-    state->m_main_class->GetSystem<Engine::ScriptSystem>().EndPlay(state->m_main_class->GetSystem<Engine::WorldSystem>().GetMainSceneRef());
+    state->m_main_class->GetSystem<Engine::ScriptSystem>().EndPlay();
     state->m_main_class->LoadBuiltinAssets(BuiltinAssetsDir());
     state->m_render_system = &state->m_main_class->GetSystem<RenderSystem>();
     state->m_asset_manager = &state->m_main_class->GetSystem<AssetManager>();

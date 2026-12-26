@@ -12,10 +12,19 @@ namespace Engine {
     class SCRIPT_API ScriptCallContext {
         friend struct ContextAccess;
         void *m_state;
-        explicit ScriptCallContext(void *state) : m_state(state) {}
+        explicit ScriptCallContext(void *state) : m_state(state) {
+        }
+
     public:
         using Callback = int (*)(ScriptCallContext *);
-        enum class Kind { Nil, Boolean, Number, String, Vector, Other };
+        enum class Kind {
+            Nil,
+            Boolean,
+            Number,
+            String,
+            Vector,
+            Other
+        };
         bool SameVM(const ScriptCallContext &other) const noexcept;
         Kind Type(int index);
         void PushCallback(Callback callback, const char *name, int captures = 0);
@@ -37,14 +46,14 @@ namespace Engine {
         bool IsFunction(int a);
         bool Boolean(int a);
         double Number(int a);
-        const char * String(int a);
-        const char * Bytes(int a, size_t* b);
-        const float * Vector(int a);
-        void* Data(int a);
+        const char *String(int a);
+        const char *Bytes(int a, size_t *b);
+        const float *Vector(int a);
+        void *Data(int a);
         void PushBoolean(bool a);
         void PushNumber(double a);
-        void PushString(const char * a);
-        void PushBytes(const char * a, size_t b);
+        void PushString(const char *a);
+        void PushBytes(const char *a, size_t b);
         void PushVector(float a, float b, float c);
         void PushNil();
         void Copy(int a);
@@ -59,16 +68,16 @@ namespace Engine {
         void PushReference(int a);
         int Reference(int a);
         void Release(int a);
-        void ReadField(int a, const char * b);
-        void WriteField(int a, const char * b);
-        void DefineGlobal(const char * a);
+        void ReadField(int a, const char *b);
+        void WriteField(int a, const char *b);
+        void DefineGlobal(const char *a);
         void ReadKey(int a);
         void SetMetatable(int a);
         void NewTable();
         void CreateTable(int a, int b);
         int ProtectedCall(int a, int b, int c);
         double RequireNumber(int a);
-        const char * RequireString(int a);
+        const char *RequireString(int a);
         double OptionalNumber(int a, double b);
     };
-}
+} // namespace Engine

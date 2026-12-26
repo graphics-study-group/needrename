@@ -1,6 +1,6 @@
+#include "ReflectionBridge.h"
 #include "Binding/ScriptBindingRegistry.h"
 #include "Private/ReflectionNative.h"
-#include "ReflectionBridge.h"
 #include "lua.h"
 #include "lualib.h"
 #include <AnnoRefl/reflection.h>
@@ -427,11 +427,12 @@ namespace Engine::ScriptBridge {
             const int table_index = lua_gettop(L);
             const auto *hooks = Hooks(L);
             const auto *bindings = hooks ? hooks->bindings : nullptr;
-            if (!bindings) for (const auto &[name, field] : type->GetAllFields()) {
-                Var member = field->GetVar(data);
-                PushVar(L, member);
-                lua_setfield(L, table_index, name.c_str());
-            }
+            if (!bindings)
+                for (const auto &[name, field] : type->GetAllFields()) {
+                    Var member = field->GetVar(data);
+                    PushVar(L, member);
+                    lua_setfield(L, table_index, name.c_str());
+                }
         }
 
         /** @brief Expose a member as a value or a live nested proxy. */
@@ -523,7 +524,10 @@ namespace Engine::ScriptBridge {
             return true;
         }
         case Marshal::HostValue:
-            if (auto *hooks = Hooks(L)) {auto frame = ContextAccess::Frame(L); return hooks->read(&frame, index, peeled_target);}
+            if (auto *hooks = Hooks(L)) {
+                auto frame = ContextAccess::Frame(L);
+                return hooks->read(&frame, index, peeled_target);
+            }
             lua_pushliteral(L, "No host conversion registered");
             return false;
         case Marshal::ReflectedClass:
@@ -571,15 +575,16 @@ namespace Engine::ScriptBridge {
 
             const auto *hooks = Hooks(L);
             const auto *bindings = hooks ? hooks->bindings : nullptr;
-            if (!bindings) for (const auto &[name, field] : type->GetAllFields()) {
-                auto *binding = new (lua_newuserdatadtor(L, sizeof(FieldBinding), [](lua_State *, void *p) {
-                    static_cast<FieldBinding *>(p)->~FieldBinding();
-                })) FieldBinding{};
-                binding->field = field;
-                binding->name = name;
-                binding->is_const = IsConstType(field->GetFieldType());
-                lua_setfield(L, fields_index, name.c_str());
-            }
+            if (!bindings)
+                for (const auto &[name, field] : type->GetAllFields()) {
+                    auto *binding = new (lua_newuserdatadtor(L, sizeof(FieldBinding), [](lua_State *, void *p) {
+                        static_cast<FieldBinding *>(p)->~FieldBinding();
+                    })) FieldBinding{};
+                    binding->field = field;
+                    binding->name = name;
+                    binding->is_const = IsConstType(field->GetFieldType());
+                    lua_setfield(L, fields_index, name.c_str());
+                }
 
             lua_newtable(L);
             const int methods_index = lua_gettop(L);
@@ -833,8 +838,16 @@ namespace Engine::ScriptBridge {
 } // namespace Engine::ScriptBridge
 
 namespace Engine::ScriptBridge {
-    void InitializeProxy(ScriptCallContext *context, const ProxyHooks *hooks) { InitializeProxy(ContextAccess::State(context),hooks); }
-    void PushObject(ScriptCallContext *context, ScriptObjectRef ref, const std::string &name) { PushObject(ContextAccess::State(context),std::move(ref),name); }
-    ScriptObjectRef *GetRef(ScriptCallContext *context, int index) {return GetRef(ContextAccess::State(context),index);}
-    std::string DescribeLuaValue(ScriptCallContext *context, int index) {return DescribeLuaValue(ContextAccess::State(context),index);}
-}
+    void InitializeProxy(ScriptCallContext *context, const ProxyHooks *hooks) {
+        InitializeProxy(ContextAccess::State(context), hooks);
+    }
+    void PushObject(ScriptCallContext *context, ScriptObjectRef ref, const std::string &name) {
+        PushObject(ContextAccess::State(context), std::move(ref), name);
+    }
+    ScriptObjectRef *GetRef(ScriptCallContext *context, int index) {
+        return GetRef(ContextAccess::State(context), index);
+    }
+    std::string DescribeLuaValue(ScriptCallContext *context, int index) {
+        return DescribeLuaValue(ContextAccess::State(context), index);
+    }
+} // namespace Engine::ScriptBridge

@@ -5,11 +5,11 @@
 #include <Asset/AssetManager/AssetManager.h>
 #include <Framework/MainClass.h>
 #include <Framework/Object/GameObject.h>
+#include <Framework/Script/Asset/ScriptAsset.h>
 #include <Framework/Script/Component/ScriptComponent.h>
 #include <Framework/Script/ScriptSystem.h>
 #include <Framework/World/Scene.h>
 #include <Framework/World/WorldSystem.h>
-#include <Framework/Script/Asset/ScriptAsset.h>
 
 #include <chrono>
 #include <cstdio>
@@ -53,7 +53,7 @@ end
 return Reader
 )LUAU";
 
-    ScriptAsset *MakeScript(AssetManager &asset_manager, const char *name, const char *class_name, const char *source) {
+    ScriptAsset *MakeScript(AssetManager &asset_manager, const char *name, const char *source) {
         auto *asset = asset_manager.CreateAsset<ScriptAsset>();
         asset->m_name = name;
         asset->SetSource(source);
@@ -79,7 +79,7 @@ int main() {
 
     Scene &scene = main_class->GetSystem<WorldSystem>().GetMainSceneRef();
     AssetManager &asset_manager = main_class->GetSystem<AssetManager>();
-    ScriptAsset *counter_asset = MakeScript(asset_manager, "counter", "Counter", EMPTY_UPDATE_SOURCE);
+    ScriptAsset *counter_asset = MakeScript(asset_manager, "counter", EMPTY_UPDATE_SOURCE);
 
     std::printf("# Script drive cost (headless)\n");
     std::printf("# components, frames, total_ms, us_per_component_frame\n");
@@ -119,7 +119,7 @@ int main() {
     std::printf("\n# Reflection-proxy member read\n");
     std::printf("# iterations, total_ms, us_per_crossing\n");
     {
-        ScriptAsset *reader_asset = MakeScript(asset_manager, "reader", "Reader", PROXY_READ_SOURCE);
+        ScriptAsset *reader_asset = MakeScript(asset_manager, "reader", PROXY_READ_SOURCE);
         GameObject &game_object = scene.CreateGameObject();
         game_object.m_name = "reader";
         ScriptComponent &reader = scene.CreateComponent<ScriptComponent>(game_object);

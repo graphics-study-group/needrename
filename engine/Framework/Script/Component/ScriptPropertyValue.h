@@ -1,5 +1,5 @@
-#ifndef SCRIPT_SCRIPTVALUE_INCLUDED
-#define SCRIPT_SCRIPTVALUE_INCLUDED
+#ifndef SCRIPT_SCRIPTPROPERTYVALUE_INCLUDED
+#define SCRIPT_SCRIPTPROPERTYVALUE_INCLUDED
 
 #include "Framework/framework_export.h"
 
@@ -7,40 +7,10 @@
 #include <Framework/World/Handle.h>
 #include <glm.hpp>
 
+#include <optional>
 #include <string>
 
 namespace Engine {
-    /** @brief Argument or result of a Framework script call. */
-    class FRAMEWORK_API ScriptValue {
-    public:
-        /** @brief Identifies the active value field. */
-        enum class Kind {
-            None,
-            Bool,
-            Number,
-            String,
-            Vector
-        };
-
-        Kind kind{Kind::None};
-        bool boolean{false};
-        double number{0.0};
-        std::string text{};
-        glm::vec3 vector{0.0f};
-
-        /** @brief Wrap a Luau boolean. */
-        static ScriptValue MakeBool(bool value);
-        /** @brief Wrap a Luau number. */
-        static ScriptValue MakeNumber(double value);
-        /** @brief Wrap a Luau string. */
-        static ScriptValue MakeString(std::string value);
-        /** @brief Wrap a Luau vector. */
-        static ScriptValue MakeVector(glm::vec3 value);
-
-        /** @brief Format the value for diagnostics. */
-        std::string ToString() const;
-    };
-
     /** @brief Serializable value of a declared script property. */
     class FRAMEWORK_API ScriptPropertyValue {
     public:
@@ -100,7 +70,17 @@ namespace Engine {
         std::string name{};
         ScriptPropertyValue::Kind kind{ScriptPropertyValue::Kind::None};
         ScriptPropertyValue default_value{};
+        std::string description;
+        std::optional<double> minimum;
+        std::optional<double> maximum;
+
+        /** @brief Use the same constraints for authored defaults, overrides and live edits. */
+        bool Accepts(const ScriptPropertyValue &value) const noexcept {
+            return kind != ScriptPropertyValue::Kind::None && kind == value.kind
+                   && (kind != ScriptPropertyValue::Kind::Number
+                       || ((!minimum || value.number >= *minimum) && (!maximum || value.number <= *maximum)));
+        }
     };
 } // namespace Engine
 
-#endif // SCRIPT_SCRIPTVALUE_INCLUDED
+#endif // SCRIPT_SCRIPTPROPERTYVALUE_INCLUDED

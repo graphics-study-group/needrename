@@ -1,7 +1,7 @@
 #ifndef SCRIPT_SCRIPTBRIDGE_INCLUDED
 #define SCRIPT_SCRIPTBRIDGE_INCLUDED
 
-#include "ScriptValue.h"
+#include "Component/ScriptPropertyValue.h"
 #include <Script/ReflectionBridge.h>
 
 #include <AnnoRefl/Var.h>
@@ -59,24 +59,6 @@ namespace Engine::ScriptBridge {
      * @return True on success. Failure pushes a diagnostic.
      */
     bool ReadPropertyValue(ScriptCallContext *L, int index, ScriptPropertyValue::Kind kind, ScriptPropertyValue &out);
-
-    /**
-     * @brief Push a method argument onto the Luau stack.
-     *
-     * @param L Host VM.
-     * @param value Source value.
-     */
-    void PushScriptValue(ScriptCallContext *L, const ScriptValue &value);
-
-    /**
-     * @brief Read a method argument from the Luau stack.
-     *
-     * @param L Host VM.
-     * @param index Stack position.
-     * @param out Converted value.
-     * @return True on success. Failure pushes a diagnostic.
-     */
-    bool ReadScriptValue(ScriptCallContext *L, int index, ScriptValue &out);
 
 } // namespace Engine::ScriptBridge
 

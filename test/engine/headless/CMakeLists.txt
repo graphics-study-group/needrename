@@ -86,5 +86,9 @@ if (NOT EMSCRIPTEN AND TARGET luau_analyze)
             "${ENGINE_SOURCE_DIR}/Framework/Script/Luau/Script.luau"
             "${ENGINE_SOURCE_DIR}/Framework/Script/Luau/Types.luau"
             "${CMAKE_SOURCE_DIR}/projects/test_project/assets/scripts/FloatingMotion.luau")
-    set_tests_properties(luau_analyze_pipeline_scripts luau_analyze_game_scripts PROPERTIES FOLDER tests/engine/headless)
+    add_test(NAME luau_analyze_invalid_api COMMAND "${CMAKE_COMMAND}"
+        "-Danalyzer=$<TARGET_FILE:luau_analyze>" "-Dmanifest=${script_manifest}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/luau/check_invalid.cmake")
+    set_tests_properties(luau_analyze_pipeline_scripts luau_analyze_game_scripts luau_analyze_invalid_api
+        PROPERTIES LABELS headless FOLDER tests/engine/headless)
 endif()

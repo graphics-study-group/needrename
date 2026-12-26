@@ -9,11 +9,11 @@
 #include "Luau/TypeCheckLimits.h"
 
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <nlohmann/json.hpp>
 #include <map>
-#include <cstring>
+#include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
 

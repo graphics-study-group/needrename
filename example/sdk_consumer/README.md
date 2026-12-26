@@ -83,9 +83,9 @@ through exit code 0.
 
 ## Script integration
 
-For standalone tools, include `<Script/ScriptSystem.h>`. Register host bindings
+For standalone tools, include `<Script/ScriptVM.h>`. Register host bindings
 before the first `Load`. Each VM caches modules by name. Use `Instantiate` for
-per-instance state, `Call` to invoke a function, and `Release` for each instance.
+per-instance state, `Call` to invoke a function, and let the last reference release each instance.
 
 For [Framework hosts](../../docs/system_management.md), pass application type
 registration as the final argument to `MainClass::Initialize`. Framework manages

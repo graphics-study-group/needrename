@@ -1,8 +1,8 @@
 #ifndef SCRIPT_ASSET_SCRIPTPROPERTYBAG_INCLUDED
 #define SCRIPT_ASSET_SCRIPTPROPERTYBAG_INCLUDED
 
-#include "Framework/Script/ScriptValue.h"
 #include "Framework/framework_export.h"
+#include "ScriptPropertyValue.h"
 
 #include <AnnoRefl/macros.h>
 

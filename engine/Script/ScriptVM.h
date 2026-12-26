@@ -1,9 +1,10 @@
 #pragma once
+#include "Value/ScriptValue.h"
 #include "script_export.h"
 #include <functional>
 #include <memory>
 #include <string>
-#include <variant>
+#include <unordered_map>
 #include <vector>
 
 #include "Binding/ScriptCallContext.h"
@@ -11,6 +12,30 @@ namespace AnnoRefl {
     class Type;
 }
 namespace Engine {
+    struct ScriptModuleID {
+        std::string key;
+    };
+
+    struct ScriptError {
+        enum class Code {
+            None,
+            Compile,
+            Cycle,
+            Execute,
+            InvalidExport,
+            InvalidTarget
+        };
+        Code code{};
+        std::string source;
+        std::string message;
+        std::string traceback;
+    };
+
+    /** @brief Shared by one serial host. Compiler options and version are fixed for its lifetime. */
+    struct ScriptBytecodeCache {
+        std::unordered_map<std::string, std::string> chunks;
+    };
+
     /**
      * @brief Owns an isolated Luau VM and its module cache on one host thread.
      *
@@ -18,12 +43,12 @@ namespace Engine {
      */
     class SCRIPT_API ScriptVM {
     public:
-        using Value = std::variant<std::monostate, double, bool, std::string>;
+        using Value = ScriptValue;
         using Arguments = std::vector<Value>;
         using Function = std::function<Value(const Arguments &)>;
         using Resolver = std::function<std::string(const std::string &)>;
         /** @brief Open the safe standard libraries in a fresh VM. */
-        ScriptVM();
+        explicit ScriptVM(std::shared_ptr<ScriptBytecodeCache> cache = {});
         /** @brief Release all remaining references and close the VM. */
         ~ScriptVM();
         ScriptVM(const ScriptVM &) = delete;
@@ -77,17 +102,22 @@ namespace Engine {
          *
          * @param name Cache key in this VM.
          * @param source Luau source used on a cache miss.
-         * @return A module handle or zero on failure.
+         * @return A module handle or an empty reference on failure.
          */
-        int Load(const std::string &name, const std::string &source);
+        ScriptModule Load(const std::string &name, const std::string &source);
 
         /**
          * @brief Create an instance that inherits the module methods.
          *
          * @param module Module handle in this VM.
-         * @return An instance handle for Release, or zero on failure.
+         * @return An instance handle, or an empty reference on failure.
          */
-        int Instantiate(int module);
+        ScriptInstance Instantiate(const ScriptModule &module);
+        ScriptModule LoadModule(
+            const ScriptModuleID &id, const std::string &chunk, const std::string &source, ScriptError &error
+        );
+        ScriptModule FindModule(const ScriptModuleID &id) const;
+        bool PushValue(const ScriptValue &value);
 
         /**
          * @brief Call a module function or instance method.
@@ -98,14 +128,12 @@ namespace Engine {
          * @param result Receives the return value on success.
          * @return True on success. LastError reports failures.
          */
-        bool Call(int target, const std::string &method, const Arguments &args, Value &result);
-
-        /**
-         * @brief Release an instance reference.
-         *
-         * @param instance Handle returned by Instantiate.
-         */
-        void Release(int instance);
+        bool Call(
+            const std::variant<ScriptModule, ScriptInstance> &target,
+            const std::string &method,
+            const Arguments &args,
+            Value &result
+        );
 
         /** @brief Get the latest load or call diagnostic. */
         const std::string &LastError() const;
