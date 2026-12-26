@@ -4,7 +4,7 @@
 #include "Asset/ScriptImporter.h"
 #include "Render/RenderGraphFacade.h"
 #include "Framework/Script/Asset/ScriptAsset.h"
-#include "ScriptBaseModule.h"
+#include "EmbeddedModules.h"
 #include "ScriptBridge.h"
 
 #include <AnnoRefl/reflection.h>
@@ -259,6 +259,9 @@ namespace Engine {
             },
             "Engine.Log"
         );
+        lua_newtable(state);
+        lua_insert(state, -2);
+        lua_setfield(state, -2, "Info");
         lua_setfield(state, facade_index, "Log");
 
         if (gameplay) {
@@ -273,6 +276,10 @@ namespace Engine {
             },
             "Engine.GetDeltaTime"
         );
+        lua_newtable(state);
+        lua_pushvalue(state, -2);
+        lua_setfield(state, -2, "GetDeltaTime");
+        lua_setfield(state, facade_index, "Time");
         lua_setfield(state, facade_index, "GetDeltaTime");
 
         lua_pushcfunction(
@@ -289,6 +296,9 @@ namespace Engine {
                     return 1;
                 }
 
+                const bool multiple = lua_toboolean(L, 3);
+                int count = 0;
+                if (multiple) lua_newtable(L);
                 const std::shared_ptr<const AnnoRefl::Type> requested = AnnoRefl::GetType(class_name);
                 for (const ComponentHandle handle : game_object->m_components) {
                     Component *component = handle.GetComponent();
@@ -303,10 +313,11 @@ namespace Engine {
                     }
                     if (matches) {
                         ScriptBridge::PushComponent(L, handle);
-                        return 1;
+                        if (!multiple) return 1;
+                        lua_rawseti(L, -2, ++count);
                     }
                 }
-                lua_pushnil(L);
+                if (!multiple) lua_pushnil(L);
                 return 1;
             },
             "Engine.GetComponent"
@@ -334,6 +345,10 @@ namespace Engine {
         lua_setfield(state, facade_index, "GetGameObject");
 
         }
+        for (const char *name : {"CameraComponent", "ScriptComponent", "TransformComponent", "LightComponent", "RigidBodyComponent"}) {
+            lua_pushfstring(state, "Engine::%s", name);
+            lua_setfield(state, facade_index, name);
+        }
         lua_pushvalue(state, facade_index);
         lua_setglobal(state, "Engine");
         lua_pop(state, 1);
@@ -344,7 +359,38 @@ namespace Engine {
         if (!system.PushChunk(std::string{"@"} + detail::SCRIPT_BEHAVIOUR_MODULE, detail::SCRIPT_BEHAVIOUR_SOURCE)) {
             throw std::runtime_error(system.LastError());
         }
-        if (!Call(0, 1, detail::SCRIPT_BEHAVIOUR_MODULE) || !lua_istable(state, -1)) {
+        lua_pushcfunction(state, [](lua_State *vm) -> int {
+            auto *ref = ScriptBridge::GetRef(vm, 1);
+            const auto *owner = ref ? std::any_cast<ObjectHandle>(&ref->identity) : nullptr;
+            auto *object = owner ? owner->GetGameObject() : nullptr;
+            if (!object || !lua_istable(vm, 2)) luaL_errorL(vm, "expected owner and script module");
+            auto *host = ScriptEnvironment::FromState(vm);
+            lua_newtable(vm);
+            int count = 0;
+            for (auto handle : object->m_components) {
+                auto *script = dynamic_cast<ScriptComponent *>(handle.GetComponent());
+                if (!script || !script->m_script_asset.IsValid()) continue;
+                auto &modules = host->pimpl->module_refs;
+                const auto found = modules.find(script->m_script_asset.GetGUID());
+                if (found == modules.end()) continue;
+                lua_getref(vm, found->second);
+                const bool matches = lua_rawequal(vm, 2, -1);
+                lua_pop(vm, 1);
+                if (!matches) continue;
+                ScriptBridge::PushComponent(vm, handle);
+                lua_pushcclosure(vm, [](lua_State *call) -> int {
+                    auto *proxy = ScriptBridge::GetRef(call, lua_upvalueindex(1));
+                    auto *id = proxy ? std::any_cast<ComponentHandle>(&proxy->identity) : nullptr;
+                    auto *target = id ? dynamic_cast<ScriptComponent *>(id->GetComponent()) : nullptr;
+                    if (!target || !target->IsRunning()) luaL_errorL(call, "script is not running");
+                    lua_getref(call, target->GetInstanceHandle());
+                    return 1;
+                }, "ResolveScript", 1);
+                lua_rawseti(vm, -2, ++count);
+            }
+            return 1;
+        }, "FindScripts");
+        if (!Call(1, 1, detail::SCRIPT_BEHAVIOUR_MODULE) || !lua_istable(state, -1)) {
             ReportScriptError("the engine base module did not return a table");
             lua_settop(state, 0);
             throw std::runtime_error("Cannot bind ScriptBehaviour");
@@ -352,6 +398,13 @@ namespace Engine {
         const int reference = lua_ref(state, -1);
         lua_pop(state, 1);
         engine_module_refs[detail::SCRIPT_BEHAVIOUR_MODULE] = reference;
+        if (!system.PushChunk("@engine://Script", detail::SCRIPT_SOURCE) || !Call(0, 1, "engine://Script"))
+            throw std::runtime_error("Cannot load engine://Script");
+        engine_module_refs["engine://Script"] = lua_ref(state, -1);
+        lua_pop(state, 1);
+        lua_newtable(state);
+        engine_module_refs["engine://Types"] = lua_ref(state, -1);
+        lua_pop(state, 1);
     }
 
     /** @brief Install the framework import handler. */

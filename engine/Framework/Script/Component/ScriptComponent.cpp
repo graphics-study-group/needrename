@@ -21,6 +21,7 @@ namespace Engine {
         m_failed = false;
         const bool started = m_started;
         m_started = false;
+        m_running = false;
         if (m_instance == k_invalid_script_instance) {
             return;
         }
@@ -57,15 +58,13 @@ namespace Engine {
         auto *runtime = GetSystem<ScriptSystem>().ActiveGame();
         if (runtime == nullptr || m_started) return;
         m_started = true;
-        if (!runtime->CallCallback(m_instance, "OnStart")) {
-            m_failed = true;
-            return;
-        }
+        m_running = runtime->CallCallback(m_instance, "OnStart");
+        m_failed = !m_running;
     }
 
     /** @brief Run OnUpdate and suspend callbacks on failure. */
     void ScriptComponent::Tick() {
-        if (!m_started) return;
+        if (!m_running) return;
         if (m_instance == k_invalid_script_instance || m_failed) {
             return;
         }
@@ -80,7 +79,7 @@ namespace Engine {
 
     /** @brief Check whether the instance can receive callbacks. */
     bool ScriptComponent::IsRunning() const noexcept {
-        return m_started && m_instance != k_invalid_script_instance && !m_failed;
+        return m_running && m_instance != k_invalid_script_instance && !m_failed;
     }
 
     /** @brief Return the class name associated with the component. */

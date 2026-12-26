@@ -1,0 +1,7 @@
+#pragma once
+namespace Engine::detail {
+    constexpr const char *ENGINE_MODULE_SCHEME = "engine://";
+    constexpr const char *SCRIPT_BEHAVIOUR_MODULE = "engine://ScriptBehaviour";
+    constexpr const char *SCRIPT_BEHAVIOUR_SOURCE = R"LUAU(@ScriptBehaviour_SOURCE@)LUAU";
+    constexpr const char *SCRIPT_SOURCE = R"LUAU(@Script_SOURCE@)LUAU";
+}

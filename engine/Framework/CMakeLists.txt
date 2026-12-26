@@ -57,3 +57,6 @@ if (NOT EMSCRIPTEN)
         COMMENT "Copying libktx to the runtime output directory"
     )
 endif()
+
+include("${CMAKE_SOURCE_DIR}/cmake/EngineScript.cmake")
+engine_embed_script_modules(EngineFramework)

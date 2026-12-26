@@ -84,6 +84,7 @@ namespace Engine {
         ScriptInstanceHandle m_instance{k_invalid_script_instance};
         std::string m_class_name{};
         bool m_started{false};
+        bool m_running{false};
         bool m_failed{false};
     };
 } // namespace Engine

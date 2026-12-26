@@ -39,10 +39,11 @@ namespace {
     }
 
     const char *PROBE_SOURCE = R"LUAU(
+local Script = require("engine://Script")
 local Probe = {}
 
 Probe.Properties = {
-    speed = { kind = "number", default = 1 },
+    speed = Engine.Property.Number(1),
     label = { kind = "string", default = "default" },
 }
 
@@ -50,6 +51,10 @@ function Probe:OnStart()
     self.gameObject.m_name = self.label .. "|" .. tostring(self.speed)
 end
 
+Probe.Public = Script.Expose({
+    speed = Script.ReadOnly(function(self) return self.speed end),
+    SetSpeed = function(self, speed) self.speed = speed end,
+})
 return Probe
 )LUAU";
 
@@ -62,9 +67,16 @@ return { id = {} }
 local relative = require("./helper")
 local absolute = require("res://scripts/helper")
 
+local Probe = require("./probe")
 local Main = {}
 
 function Main:OnStart()
+    local peer = self:GetScript(Probe)
+    assert(peer and peer.speed == 1)
+    peer:SetSpeed(4)
+    assert(peer.speed == 4)
+    assert(not pcall(function() peer.speed = 7 end))
+    assert(not pcall(function() peer:OnStart() end))
     if relative == absolute and relative.id == absolute.id then
         self.gameObject.m_name = "shared"
     else
@@ -174,12 +186,24 @@ int main() {
 
     GameObject &requiring_object = scene.CreateGameObject();
     requiring_object.m_name = "requiring";
+    auto &peer = scene.CreateComponent<ScriptComponent>(requiring_object);
+    peer.m_script_asset = AssetRef(probe_asset);
     ScriptComponent &requiring = scene.CreateComponent<ScriptComponent>(requiring_object);
     requiring.m_script_asset = AssetRef(main_asset);
     scene.FlushCmdQueue();
     scene.ProcessEvents();
     Check(requiring_object.m_name == "shared", "two requires of the same module share one execution");
 
+    auto &sessions = main_class->GetSystem<ScriptSystem>();
+    auto game_lifetime = sessions.Game().Lifetime();
+    auto pipeline_lifetime = sessions.Pipeline().Lifetime();
+    sessions.EndPlay(scene);
+    Check(game_lifetime.expired() && !pipeline_lifetime.expired(), "stop retires only gameplay");
+    Check(!peer.IsRunning() && peer.GetDeclaredProperties().size() == 2, "edit without a game instance");
+    sessions.BeginPlay(scene);
+    scene.AddInitEvent();
+    scene.ProcessEvents();
+    Check(peer.IsRunning() && requiring.IsRunning(), "a fresh play session gets fresh instances");
     scene.Clear();
     scene.FlushCmdQueue();
     std::filesystem::remove_all(project_dir);

@@ -8,9 +8,9 @@
 
 ## 2. P1 Behaviours and editor
 
-- [ ] 2.1 Implement and test game sessions.
+- [x] 2.1 Implement and test game sessions.
 - [ ] 2.2 Implement and test public access.
-- [ ] 2.3 Implement and test property editing.
+- [x] 2.3 Implement and test property editing.
 
 ## 3. P2 Reflection and tooling
 

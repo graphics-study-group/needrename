@@ -1,0 +1,10 @@
+# Embed the checked sources verbatim. Editing a module invalidates configure output.
+function(engine_embed_script_modules target)
+    set(root "${ENGINE_SOURCE_DIR}/Framework/Script/Luau")
+    foreach(module IN ITEMS Script ScriptBehaviour)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${root}/${module}.luau")
+        file(READ "${root}/${module}.luau" ${module}_SOURCE)
+    endforeach()
+    configure_file("${root}/Modules.h.in" "${CMAKE_CURRENT_BINARY_DIR}/EmbeddedModules.h" @ONLY)
+    target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+endfunction()
