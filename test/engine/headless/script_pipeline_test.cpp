@@ -18,7 +18,7 @@
 #include <Render/RenderSystem/IPresentProvider.h>
 #include <Render/Resource/RenderTargetTexture.h>
 #include <Rhi/Buffer/DeviceBuffer.h>
-#include <Script/Asset/ScriptAsset.h>
+#include <Framework/Script/Asset/ScriptAsset.h>
 
 #include <array>
 #include <cassert>

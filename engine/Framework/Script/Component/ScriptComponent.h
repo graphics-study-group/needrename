@@ -4,7 +4,7 @@
 #include "Framework/Script/Asset/ScriptPropertyBag.h"
 #include "Framework/Script/ScriptRuntime.h"
 #include "Framework/framework_export.h"
-#include "Script/Asset/ScriptAsset.h"
+#include "Framework/Script/Asset/ScriptAsset.h"
 
 #include <AnnoRefl/macros.h>
 #include <Asset/AssetRef.h>
@@ -28,6 +28,7 @@ namespace Engine {
 
         /** @brief Instantiate the script with the scene property overrides. */
         void Awake() override;
+        void OnDestroy() override;
         /** @brief Run OnStart after component activation. */
         void Init() override;
         /** @brief Run OnUpdate for an active instance. */

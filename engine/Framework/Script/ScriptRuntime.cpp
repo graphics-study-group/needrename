@@ -1,9 +1,9 @@
 #include "ScriptRuntime.h"
 
 #include "Component/ScriptComponent.h"
-#include "Import/ScriptImporter.h"
+#include "Asset/ScriptImporter.h"
 #include "Render/RenderGraphFacade.h"
-#include "Script/Asset/ScriptAsset.h"
+#include "Framework/Script/Asset/ScriptAsset.h"
 #include "ScriptBaseModule.h"
 #include "ScriptBridge.h"
 
@@ -102,6 +102,7 @@ namespace Engine {
         std::unordered_map<ScriptInstanceHandle, InstanceInfo> instances{};
 
         std::unordered_map<GUID, int> module_refs{};
+        std::unordered_map<GUID, bool> loading;
         std::unordered_map<std::string, int> engine_module_refs{};
 
         std::unordered_map<GUID, std::vector<ScriptPropertyDeclaration>> properties;
@@ -137,30 +138,25 @@ namespace Engine {
             return lua_istable(state, -1);
         }
 
-        /** @brief Use ScriptBehaviour as the default base class. */
-        void ChainToBaseClass() {
-            if (lua_getmetatable(state, -1)) {
-                lua_pop(state, 1);
-                return;
-            }
-            if (!PushEngineModule(detail::SCRIPT_BEHAVIOUR_MODULE)) {
-                return;
-            }
-            lua_createtable(state, 0, 1);
-            lua_pushvalue(state, -2);
-            lua_setfield(state, -2, "__index");
-            lua_setmetatable(state, -3);
-            lua_pop(state, 1);
-        }
-
         /** @brief Load an asset class once per VM and push its cached table. */
-        bool PushAssetModule(const ScriptAsset &asset) {
+        bool PushAssetModule(const ScriptAsset &asset, bool require_table = true) {
             const GUID guid = asset.GetGUID();
             const auto cached = module_refs.find(guid);
             if (cached != module_refs.end()) {
                 lua_getref(state, cached->second);
-                return lua_istable(state, -1);
+                if (!require_table || lua_istable(state, -1)) return true;
+                lua_pop(state, 1);
+                return false;
             }
+            if (!loading.emplace(guid, true).second) {
+                ReportScriptError("Circular require: " + asset.m_name);
+                return false;
+            }
+            struct Guard {
+                impl &host;
+                GUID key;
+                ~Guard() { host.loading.erase(key); }
+            } guard{*this, guid};
 
             // Relative imports resolve from the project path in the chunk name.
             std::string chunk_name = "@" + asset.m_name + ".luau";
@@ -185,8 +181,8 @@ namespace Engine {
             if (!Call(0, 1, chunk_name.c_str())) {
                 return false;
             }
-            if (!lua_istable(state, -1)) {
-                ReportScriptError("script " + asset.m_name + " did not return a class table");
+            if (lua_isnil(state, -1) || (require_table && !lua_istable(state, -1))) {
+                ReportScriptError("invalid script export: " + asset.m_name);
                 lua_pop(state, 1);
                 return false;
             }
@@ -241,7 +237,7 @@ namespace Engine {
                 ReportScriptError("require: '" + resolved + "' is not a script asset");
                 return false;
             }
-            return PushAssetModule(*script_asset);
+            return PushAssetModule(*script_asset, false);
         }
 
         void RegisterFacade();
@@ -540,14 +536,27 @@ namespace Engine {
             lua_settop(L, base);
             return k_invalid_script_instance;
         }
-        pimpl->ChainToBaseClass();
         const int class_index = lua_gettop(L);
 
         lua_newtable(L);
         const int instance_index = lua_gettop(L);
 
         lua_createtable(L, 0, 1);
+        // Keep the cached module untouched even if it was required before attachment.
         lua_pushvalue(L, class_index);
+        if (!pimpl->PushEngineModule(detail::SCRIPT_BEHAVIOUR_MODULE)) {
+            lua_settop(L, base);
+            return k_invalid_script_instance;
+        }
+        lua_pushcclosure(L, [](lua_State *vm) -> int {
+            lua_pushvalue(vm, 2);
+            lua_gettable(vm, lua_upvalueindex(1));
+            if (lua_isnil(vm, -1)) {
+                lua_pushvalue(vm, 2);
+                lua_gettable(vm, lua_upvalueindex(2));
+            }
+            return 1;
+        }, "ScriptBehaviour.index", 2);
         lua_setfield(L, -2, "__index");
         lua_setmetatable(L, instance_index);
 
@@ -562,7 +571,7 @@ namespace Engine {
 
         for (const auto &declaration : Properties(asset)) {
             const ScriptPropertyValue *stored = component.m_properties.Find(declaration.name);
-            ScriptBridge::PushPropertyValue(L, stored != nullptr ? *stored : declaration.default_value);
+            ScriptBridge::PushPropertyValue(L, stored && stored->kind == declaration.kind ? *stored : declaration.default_value);
             lua_setfield(L, instance_index, declaration.name.c_str());
         }
 

@@ -10,7 +10,9 @@ namespace Engine {
     }
 
     /** @brief Release the script instance and its asset. */
-    ScriptComponent::~ScriptComponent() {
+    ScriptComponent::~ScriptComponent() = default;
+
+    void ScriptComponent::OnDestroy() {
         if (m_instance == k_invalid_script_instance) {
             return;
         }
@@ -41,18 +43,17 @@ namespace Engine {
             return;
         }
         auto *runtime = TryGetSystem<ScriptRuntime>();
-        if (runtime == nullptr) {
-            return;
-        }
+        if (runtime == nullptr || m_started) return;
+        m_started = true;
         if (!runtime->CallCallback(m_instance, "OnStart")) {
             m_failed = true;
             return;
         }
-        m_started = true;
     }
 
     /** @brief Run OnUpdate and suspend callbacks on failure. */
     void ScriptComponent::Tick() {
+        if (!m_started) return;
         if (m_instance == k_invalid_script_instance || m_failed) {
             return;
         }
@@ -67,7 +68,7 @@ namespace Engine {
 
     /** @brief Check whether the instance can receive callbacks. */
     bool ScriptComponent::IsRunning() const noexcept {
-        return m_instance != k_invalid_script_instance && !m_failed;
+        return m_started && m_instance != k_invalid_script_instance && !m_failed;
     }
 
     /** @brief Return the class name associated with the component. */

@@ -2,7 +2,6 @@
 #include "lua.h"
 #include "lualib.h"
 #include <AnnoRefl/reflection.h>
-#include <Asset/AssetRef.h>
 #include <glm.hpp>
 
 #include <cstring>
@@ -48,7 +47,6 @@ namespace Engine::ScriptBridge {
             Vec4,
             Enum,
             HostValue,
-            AssetRef,
             ReflectedClass
         };
 
@@ -60,9 +58,6 @@ namespace Engine::ScriptBridge {
                 return Marshal::Enum;
             }
             if (auto *hooks = Hooks(L); hooks && hooks->handles(type)) return Marshal::HostValue;
-            if (type.GetName() == "Engine::AssetRef") {
-                return Marshal::AssetRef;
-            }
 
             static const std::unordered_map<std::string, Marshal> NAMED{
                 {"bool", Marshal::Bool},
@@ -411,11 +406,6 @@ namespace Engine::ScriptBridge {
         case Marshal::HostValue:
             if (auto *hooks = Hooks(L); !hooks || !hooks->push(L, peeled_var)) lua_pushnil(L);
             return;
-        case Marshal::AssetRef: {
-            const AssetRef &asset = peeled_var.Get<AssetRef>();
-            lua_pushstring(L, asset.GetGUID().string().c_str());
-            return;
-        }
         case Marshal::ReflectedClass:
             PushSnapshot(L, peeled, peeled_var.GetDataPtr());
             return;
@@ -530,21 +520,6 @@ namespace Engine::ScriptBridge {
             if (auto *hooks = Hooks(L)) return hooks->read(L, index, peeled_target);
             lua_pushliteral(L, "No host conversion registered");
             return false;
-        case Marshal::AssetRef: {
-            size_t length = 0;
-            const char *text = lua_tolstring(L, index, &length);
-            if (text == nullptr) {
-                lua_pushfstring(
-                    L,
-                    "expected an asset GUID for %s, got %s",
-                    peeled->GetName().c_str(),
-                    DescribeLuaValue(L, index).c_str()
-                );
-                return false;
-            }
-            peeled_target.Set<AssetRef>(AssetRef{GUID{std::string{text, length}}});
-            return true;
-        }
         case Marshal::ReflectedClass:
             lua_pushfstring(
                 L, "cannot assign a %s from script; assign its members individually", peeled->GetName().c_str()

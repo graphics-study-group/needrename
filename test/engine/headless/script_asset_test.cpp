@@ -12,7 +12,7 @@
 #include <Framework/Script/ScriptRuntime.h>
 #include <Framework/World/Scene.h>
 #include <Framework/World/WorldSystem.h>
-#include <Script/Asset/ScriptAsset.h>
+#include <Framework/Script/Asset/ScriptAsset.h>
 
 #include <cassert>
 #include <filesystem>
@@ -110,6 +110,9 @@ int main() {
     Check(probe_guid.has_value(), "the imported script is registered through the database");
     Check(helper_guid.has_value(), "the required module is registered through the database");
 
+    Check(std::filesystem::exists(database.GetProjectAssetsPath() / "scripts/probe.luau"), "source uses the natural name");
+    Importer::ImportExternalResource(source_dir / "probe.luau", "scripts");
+    Check(database.GetGUID(AssetPath{"res://scripts/probe.asset"}) == probe_guid, "reimport preserves GUID");
     auto *probe_asset = dynamic_cast<ScriptAsset *>(asset_manager.LoadAssetImmediately(*probe_guid));
     Check(probe_asset != nullptr, "the imported asset loads as a ScriptAsset");
     if (probe_asset != nullptr) {

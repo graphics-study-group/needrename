@@ -301,7 +301,6 @@ foreach(definition_module IN ITEMS
         "${ENGINE_SOURCE_DIR}/Physics/__generated__/meta_physics"
         "${ENGINE_SOURCE_DIR}/Render/__generated__/meta_render"
         "${ENGINE_SOURCE_DIR}/Framework/__generated__/meta_framework"
-        "${ENGINE_SOURCE_DIR}/Script/__generated__/meta_script"
         "${ENGINE_EDITOR_DIR}/__generated__/meta_editor")
     if (EXISTS "${definition_module}")
         install(

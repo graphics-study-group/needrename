@@ -46,7 +46,7 @@ end
 return Pipeline
 ```
 
-The [builtin pipeline](../builtin_assets/pipeline/default_pipeline.0.luau)
+The [builtin pipeline](../builtin_assets/pipeline/default_pipeline.luau)
 uses shadow cascades, lighting, bloom and an optional GUI overlay. Framework
 supplies these fields when building the graph.
 

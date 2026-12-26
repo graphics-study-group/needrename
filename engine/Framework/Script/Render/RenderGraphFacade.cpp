@@ -26,7 +26,7 @@
 #include <Render/UserInterface/GUISystem.h>
 #include <Rhi/Buffer/ComputeBuffer.h>
 #include <Rhi/Pipeline/ComputeKernel.h>
-#include <Script/Asset/ScriptAsset.h>
+#include <Framework/Script/Asset/ScriptAsset.h>
 
 #include <SDL3/SDL.h>
 
@@ -77,6 +77,7 @@ namespace Engine {
 
         /** @brief Borrow rendering services for one pass callback. */
         struct RecordContext {
+            std::shared_ptr<void> lifetime = std::make_shared<int>(0);
             WorldSystem *world;
             CommandBuffer *command_buffer{nullptr};
             const RenderGraph *graph{nullptr};
@@ -88,6 +89,7 @@ namespace Engine {
 
         /** @brief Collect resources, passes and callback references for one graph build. */
         struct FacadeState {
+            std::shared_ptr<void> lifetime = std::make_shared<int>(0);
             WorldSystem &world;
             RenderSystem &system;
             GUISystem *gui{nullptr};
@@ -251,8 +253,29 @@ namespace Engine {
         }
 
         /** @brief Retrieve the graph build state bound to this script call. */
+        // A retained closure must never dereference a previous frame's stack.
+        struct Scope {
+            std::weak_ptr<void> lifetime;
+            void *address;
+        };
+
+        template<class T>
+        void PushScope(lua_State *vm, T *context) {
+            void *storage = lua_newuserdatadtor(vm, sizeof(Scope), [](lua_State *, void *data) {
+                static_cast<Scope *>(data)->~Scope();
+            });
+            new (storage) Scope{context->lifetime, context};
+        }
+
+        template<class T>
+        T *ResolveScope(lua_State *vm) {
+            auto *scope = static_cast<Scope *>(lua_touserdata(vm, lua_upvalueindex(1)));
+            if (scope->lifetime.expired()) luaL_errorL(vm, "expired render context");
+            return static_cast<T *>(scope->address);
+        }
+
         FacadeState *GetFacade(lua_State *L) {
-            return static_cast<FacadeState *>(lua_touserdata(L, lua_upvalueindex(1)));
+            return ResolveScope<FacadeState>(L);
         }
 
         /** @brief Expose a graph resource handle to Luau. */
@@ -524,7 +547,7 @@ namespace Engine {
                             return;
                         }
 
-                        RecordContext context{world, &cb, &rg, system, gui};
+                        RecordContext context{std::make_shared<int>(0), world, &cb, &rg, system, gui};
                         PushCommandTable(vm, &context);
 
                         const int status = lua_pcall(vm, 1, 0, base + 1);
@@ -569,7 +592,7 @@ namespace Engine {
 
         /** @brief Retrieve the recording context for the active pass. */
         RecordContext *GetRecordContext(lua_State *L) {
-            return static_cast<RecordContext *>(lua_touserdata(L, lua_upvalueindex(1)));
+            return ResolveScope<RecordContext>(L);
         }
 
         /** @brief Return the presentation dimensions. */
@@ -764,7 +787,7 @@ namespace Engine {
             const int table = lua_gettop(L);
 
             auto add = [L, table, context](const char *name, lua_CFunction function) {
-                lua_pushlightuserdata(L, context);
+                PushScope(L, context);
                 lua_pushcclosure(L, function, name, 1);
                 lua_setfield(L, table, name);
             };
@@ -784,7 +807,7 @@ namespace Engine {
             lua_newtable(L);
             const int table = lua_gettop(L);
             auto add = [L, table, state](const char *name, lua_CFunction function) {
-                lua_pushlightuserdata(L, state);
+                PushScope(L, state);
                 lua_pushcclosure(L, function, name, 1);
                 lua_setfield(L, table, name);
             };

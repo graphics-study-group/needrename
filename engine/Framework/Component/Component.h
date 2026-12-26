@@ -40,6 +40,9 @@ namespace Engine {
         /** @brief Update the component on a scene tick. */
         REFL_ENABLE virtual void Tick();
 
+        /** @brief Release business state while the owner and component handles still resolve. */
+        virtual void OnDestroy() {}
+
         /** @brief Get this component's scene handle. */
         REFL_ENABLE ComponentHandle GetHandle() const noexcept;
 

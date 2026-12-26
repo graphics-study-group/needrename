@@ -18,7 +18,7 @@
 #include <Render/RenderSystem.h>
 #include <Render/RenderSystem/FrameManager.h>
 #include <Render/RenderSystem/IPresentProvider.h>
-#include <Script/Asset/ScriptAsset.h>
+#include <Framework/Script/Asset/ScriptAsset.h>
 
 #include <algorithm>
 #include <iostream>

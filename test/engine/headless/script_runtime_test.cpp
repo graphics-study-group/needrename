@@ -13,7 +13,7 @@
 #include <Framework/Script/ScriptRuntime.h>
 #include <Framework/World/Scene.h>
 #include <Framework/World/WorldSystem.h>
-#include <Script/Asset/ScriptAsset.h>
+#include <Framework/Script/Asset/ScriptAsset.h>
 
 #include <cassert>
 #include <iostream>
@@ -206,9 +206,9 @@ int main() {
         !probe->TryGetSystem<Input>() && &probe->GetSystem<RenderSystem>() == renderer,
         "headless component resolves its scene services"
     );
-    Check(probe->IsRunning(), "the script instance is live after activation");
-
+    Check(!probe->IsRunning(), "Awake prepares an instance without starting it");
     scene.ProcessEvents();
+    Check(probe->IsRunning(), "Init transitions the instance to running");
     Check(game_object.m_name == "started:probe", "the start callback ran once with the declared default");
 
     for (int i = 0; i < 3; i++) {

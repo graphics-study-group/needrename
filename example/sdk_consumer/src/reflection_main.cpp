@@ -41,7 +41,6 @@ extern "C" void RegisterRhiTypes();
 extern "C" void RegisterAssetCoreTypes();
 extern "C" void RegisterPhysicsTypes();
 extern "C" void RegisterRenderTypes();
-extern "C" void RegisterScriptTypes();
 extern "C" void RegisterFrameworkTypes();
 
 int main() {
@@ -59,7 +58,6 @@ int main() {
     RegisterAssetCoreTypes();
     RegisterPhysicsTypes();
     RegisterRenderTypes();
-    RegisterScriptTypes();
     RegisterFrameworkTypes();
     RegisterAllTypes();
 

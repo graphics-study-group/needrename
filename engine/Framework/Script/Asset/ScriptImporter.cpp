@@ -1,6 +1,6 @@
 #include "ScriptImporter.h"
 
-#include "Script/Asset/ScriptAsset.h"
+#include "Framework/Script/Asset/ScriptAsset.h"
 #include <Script/ScriptSystem.h>
 
 #include <Asset/AssetDatabase/FileSystemDatabase.h>
@@ -37,8 +37,18 @@ namespace Engine::ScriptImporter {
         std::ostringstream buffer;
         buffer << file.rdbuf();
 
-        auto *asset = runtime.asset_manager->CreateAsset<ScriptAsset>();
         const std::string name = detail::import_shared::SanitizeAssetName(resource_path.stem().string());
+        // Reimport updates the existing identity so component references remain valid.
+        const auto path = detail::import_shared::MakeAssetPath(path_in_project, name);
+        AssetRef existing;
+        ScriptAsset *asset = nullptr;
+        if (database->GetGUID(path)) {
+            existing = database->GetNewAssetRef(path);
+            asset = existing.as<ScriptAsset>();
+            if (!asset) throw std::runtime_error("Script import conflicts with another asset");
+        } else {
+            asset = runtime.asset_manager->CreateAsset<ScriptAsset>();
+        }
         asset->m_name = name;
         asset->m_class_name = name;
         asset->SetSource(buffer.str());

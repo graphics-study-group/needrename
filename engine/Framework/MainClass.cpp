@@ -1,10 +1,10 @@
 #include "Framework/MainClass.h"
 #include "Asset/AssetDatabase/AssetDatabase.h"
 #include "Render/RenderSystem.h"
-#include <Framework/Script/Import/ScriptImporter.h>
+#include <Framework/Script/Asset/ScriptImporter.h>
 #include <Framework/Script/Render/RenderGraphFacade.h>
 #include <Framework/Script/ScriptRuntime.h>
-#include <Script/Asset/ScriptAsset.h>
+#include <Framework/Script/Asset/ScriptAsset.h>
 
 #include <Asset/AssetDatabase/FileSystemDatabase.h>
 #include <Asset/AssetManager/AssetManager.h>
@@ -39,7 +39,6 @@ extern "C"
     void RegisterAssetCoreTypes();
     void RegisterPhysicsTypes();
     void RegisterRenderTypes();
-    void RegisterScriptTypes();
     void RegisterFrameworkTypes();
 }
 
@@ -174,7 +173,6 @@ namespace Engine {
             RegisterAssetCoreTypes();
             RegisterPhysicsTypes();
             RegisterRenderTypes();
-            RegisterScriptTypes();
             RegisterFrameworkTypes();
             if (register_types) register_types();
             ScriptImporter::Register();

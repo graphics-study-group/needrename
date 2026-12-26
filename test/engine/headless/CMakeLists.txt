@@ -84,12 +84,11 @@ if (NOT EMSCRIPTEN AND TARGET luau_analyze)
             "${ENGINE_SOURCE_DIR}/Asset/__generated__/meta_asset_core/meta_asset_core.d.luau"
             "${ENGINE_SOURCE_DIR}/Physics/__generated__/meta_physics/meta_physics.d.luau"
             "${ENGINE_SOURCE_DIR}/Render/__generated__/meta_render/meta_render.d.luau"
-            "${ENGINE_SOURCE_DIR}/Script/__generated__/meta_script/meta_script.d.luau"
             "${ENGINE_SOURCE_DIR}/Framework/__generated__/meta_framework/meta_framework.d.luau"
             "${ENGINE_SOURCE_DIR}/Script/luau/ScriptBehaviour.d.luau"
             "${ENGINE_SOURCE_DIR}/Script/luau/Engine.d.luau"
             "${ENGINE_SOURCE_DIR}/Script/luau/RenderPipeline.d.luau"
-            "${CMAKE_SOURCE_DIR}/builtin_assets/pipeline/default_pipeline.0.luau"
+            "${CMAKE_SOURCE_DIR}/builtin_assets/pipeline/default_pipeline.luau"
     )
     set_tests_properties(luau_analyze_pipeline_scripts PROPERTIES FOLDER tests/engine/headless)
 endif()

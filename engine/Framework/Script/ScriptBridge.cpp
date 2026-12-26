@@ -266,16 +266,25 @@ namespace Engine::ScriptBridge {
     void BindHandles(lua_State *L) {
         static const ProxyHooks hooks{
             [](const Type &type) {
-                return type.GetName() == "Engine::ObjectHandle" || type.GetName() == "Engine::ComponentHandle";
+                return type.GetName() == "Engine::AssetRef" || type.GetName() == "Engine::ObjectHandle" || type.GetName() == "Engine::ComponentHandle";
             },
             [](lua_State *vm, Var &value) {
                 const auto &name = value.GetType()->GetName();
                 if (name == "Engine::ObjectHandle") PushGameObject(vm, value.Get<ObjectHandle>());
                 else if (name == "Engine::ComponentHandle") PushComponent(vm, value.Get<ComponentHandle>());
+                else if (name == "Engine::AssetRef") lua_pushstring(vm, value.Get<AssetRef>().GetGUID().string().c_str());
                 else return false;
                 return true;
             },
             [](lua_State *vm, int slot, Var &value) {
+                if (value.GetType()->GetName() == "Engine::AssetRef") {
+                    if (lua_type(vm, slot) != LUA_TSTRING) {
+                        lua_pushstring(vm, "expected asset GUID");
+                        return false;
+                    }
+                    value.Set<AssetRef>(AssetRef{GUID{std::string(lua_tostring(vm, slot))}});
+                    return true;
+                }
                 if (value.GetType()->GetName() == "Engine::ObjectHandle")
                     return WriteHandle<ObjectHandle>(vm, slot, value, [](const ScriptObjectRef &ref) {
                         auto *id = std::any_cast<ObjectHandle>(&ref.identity);

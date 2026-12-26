@@ -9,7 +9,7 @@
 #include <Framework/Script/ScriptRuntime.h>
 #include <Framework/World/Scene.h>
 #include <Framework/World/WorldSystem.h>
-#include <Script/Asset/ScriptAsset.h>
+#include <Framework/Script/Asset/ScriptAsset.h>
 
 #include <chrono>
 #include <cstdio>

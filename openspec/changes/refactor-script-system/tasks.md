@@ -1,8 +1,8 @@
 
 ## 1. P0 Ownership and assets
 
-- [ ] 1.1 Implement and test source identity.
-- [ ] 1.2 Implement and test component teardown.
+- [x] 1.1 Implement and test source identity.
+- [x] 1.2 Implement and test component teardown.
 - [ ] 1.3 Implement and test runtime isolation.
 - [ ] 1.4 Implement and test graph ownership.
 

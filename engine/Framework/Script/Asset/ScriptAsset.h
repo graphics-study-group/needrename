@@ -1,7 +1,7 @@
 #ifndef SCRIPT_ASSET_SCRIPTASSET_INCLUDED
 #define SCRIPT_ASSET_SCRIPTASSET_INCLUDED
 
-#include "Script/script_export.h"
+#include "Framework/framework_export.h"
 
 #include <AnnoRefl/macros.h>
 #include <Asset/Asset.h>
@@ -13,8 +13,8 @@ namespace AnnoRefl {
 }
 
 namespace Engine {
-    /** @brief Project script asset with Luau source in a numbered sidecar. */
-    class SCRIPT_API REFL_SER_CLASS(REFL_WHITELIST) ScriptAsset : public Asset {
+    /** @brief Project script asset with Luau source in a sibling source file. */
+    class FRAMEWORK_API REFL_SER_CLASS(REFL_WHITELIST) ScriptAsset : public Asset {
         REFL_SER_BODY_OVERRIDE(ScriptAsset)
     public:
         REFL_ENABLE ScriptAsset() = default;

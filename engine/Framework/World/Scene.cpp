@@ -25,6 +25,7 @@ namespace Engine {
 
     Scene::~Scene() {
         // Component teardown needs both the parent object and the physics scene.
+        for (auto &component : m_components) component->OnDestroy();
         ClearEventQueue();
         m_components.clear();
         m_game_objects.clear();
@@ -115,7 +116,23 @@ namespace Engine {
             }
         }
 
-        for (auto handle : m_go_remove_queue) {
+        // Snapshot removals. Requests from OnDestroy belong to the next flush.
+        decltype(m_go_remove_queue) removed_objects;
+        removed_objects.swap(m_go_remove_queue);
+        for (auto handle : removed_objects) {
+            if (auto *owner = GetGameObject(handle)) {
+                for (auto comp : owner->m_components) RemoveComponent(comp);
+            }
+        }
+        decltype(m_comp_remove_queue) removed_components;
+        removed_components.swap(m_comp_remove_queue);
+        std::unordered_set<uint32_t> retiring;
+        for (auto handle : removed_components) {
+            if (auto *component = GetComponent(handle); component && retiring.insert(handle.GetID()).second) {
+                component->OnDestroy();
+            }
+        }
+        for (auto handle : removed_objects) {
             auto go_ptr = this->GetGameObject(handle);
             if (go_ptr == nullptr) {
                 continue;
@@ -128,9 +145,6 @@ namespace Engine {
                 }
             }
 
-            for (auto comp : go_ptr->m_components) {
-                this->RemoveComponent(comp);
-            }
             m_go_map.erase(handle);
             m_game_objects.erase(
                 std::remove_if(
@@ -141,15 +155,14 @@ namespace Engine {
                 m_game_objects.end()
             );
         }
-        m_go_remove_queue.clear();
-
         for (auto &comp_ptr : m_comp_add_queue) {
+            if (retiring.contains(comp_ptr->GetHandle().GetID())) continue;
             comp_ptr->Awake();
             m_event_queue->AddEvent(comp_ptr->GetHandle(), &Component::Init);
             m_components.push_back(std::move(comp_ptr));
         }
         m_comp_add_queue.clear();
-        for (auto handle : m_comp_remove_queue) {
+        for (auto handle : removed_components) {
             m_comp_map.erase(handle);
             m_components.erase(
                 std::remove_if(
@@ -160,7 +173,6 @@ namespace Engine {
                 m_components.end()
             );
         }
-        m_comp_remove_queue.clear();
     }
 
     void Scene::ProcessEvents() {
@@ -224,6 +236,7 @@ namespace Engine {
     }
 
     void Scene::Clear() {
+        for (auto &component : m_components) component->OnDestroy();
         ClearEventQueue();
         if (auto *physics_scene = GetPhysicsScene()) {
             physics_scene->Clear();

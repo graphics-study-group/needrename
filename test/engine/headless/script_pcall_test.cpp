@@ -6,7 +6,7 @@
 #include <Framework/Script/Component/ScriptComponent.h>
 #include <Framework/World/Scene.h>
 #include <Framework/World/WorldSystem.h>
-#include <Script/Asset/ScriptAsset.h>
+#include <Framework/Script/Asset/ScriptAsset.h>
 
 #include <cassert>
 #include <iostream>

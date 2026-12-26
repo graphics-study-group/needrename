@@ -27,6 +27,7 @@ namespace Engine {
     void ScriptAsset::save_asset_to_archive(AnnoRefl::Archive &archive) const {
         auto &json = *archive.m_cursor;
         const size_t source_extra_data_id = archive.create_new_extra_data_buffer(SOURCE_SIDECAR_EXTENSION);
+        archive.m_context->json["%extra_data"][source_extra_data_id]["%named"] = true;
         json[SOURCE_EXTRA_DATA_KEY] = source_extra_data_id;
 
         auto &data = archive.m_context->extra_data[source_extra_data_id];

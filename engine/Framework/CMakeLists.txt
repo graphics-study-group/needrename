@@ -44,7 +44,7 @@ add_reflection_parser(
     reflection_search_files "${FRAMEWORK_REFLECTION_HEADERS}"
     generated_code_dir "${CMAKE_CURRENT_SOURCE_DIR}/__generated__"
     reflection_search_include_dirs "${framework_include_dirs}"
-    parent_projects meta_core_generation meta_rhi_generation meta_asset_core_generation meta_physics_generation meta_render_generation meta_script_generation
+    parent_projects meta_core_generation meta_rhi_generation meta_asset_core_generation meta_physics_generation meta_render_generation
 )
 add_dependencies(EngineFramework meta_framework)
 target_link_libraries(EngineFramework PRIVATE meta_framework)
@@ -57,4 +57,3 @@ if (NOT EMSCRIPTEN)
         COMMENT "Copying libktx to the runtime output directory"
     )
 endif()
-
