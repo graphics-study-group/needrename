@@ -17,7 +17,11 @@ The runtime exposes VM internals and mixes asset ownership, scene callbacks and 
 ### Modified Capabilities
 
 - `script-component`: destruction and session transitions.
-- `script-assets`: native source names and stable identities.
+- `script-assets`: native source names, stable identities and edit versus play behavior.
+- `script-runtime`: VM-local state and module identity.
+- `script-binding`: explicit script visibility.
+- `framework-module`: asset ownership and registration order.
+- `module-target-naming`: remove the obsolete metadata target.
 
 ## Impact
 

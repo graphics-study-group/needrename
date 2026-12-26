@@ -26,7 +26,7 @@ Register each public type once, after its dependencies. For example,
 system shuts down.
 
 `MainClass::Initialize` registers engine and application types, then creates
-`ScriptSystem`, Framework's `ScriptRuntime` bindings and `WorldSystem`.
+Framework's [ScriptSystem](script_system.md) and `WorldSystem`.
 Startup failures trigger shutdown.
 
 Release host-owned graphs and widgets before calling `MainClass::Shutdown()`.

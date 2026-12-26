@@ -60,7 +60,7 @@ supplies these fields when building the graph.
 
 Use `rg` within `BuildGraph` and `cmd` within the current `execute` call.
 Pass callbacks can capture resource handles for the lifetime of their graph.
-See the [Luau declarations](../engine/Script/luau/RenderPipeline.d.luau) for
+See the [Luau declarations](../engine/Framework/Script/Luau/RenderPipeline.d.luau) for
 the builder and command APIs.
 
 If a callback fails, Framework logs the error and disables that callback for
