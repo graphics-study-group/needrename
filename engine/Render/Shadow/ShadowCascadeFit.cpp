@@ -78,18 +78,18 @@ namespace Engine::RenderSystemState {
         }
         slice_boundaries[params.cascade_count] = far_plane;
 
-        SDL_LogDebug(
-            SDL_LOG_CATEGORY_RENDER,
-            "Cascade splits for shadow distance %.3f (near %.4f, far %.3f): %.4f / %.4f / %.4f / %.4f / %.4f",
-            params.shadow_distance,
-            near_plane,
-            far_plane,
-            slice_boundaries[0],
-            slice_boundaries[std::min(1u, params.cascade_count)],
-            slice_boundaries[std::min(2u, params.cascade_count)],
-            slice_boundaries[std::min(3u, params.cascade_count)],
-            slice_boundaries[params.cascade_count]
-        );
+        // SDL_LogDebug(
+        //     SDL_LOG_CATEGORY_RENDER,
+        //     "Cascade splits for shadow distance %.3f (near %.4f, far %.3f): %.4f / %.4f / %.4f / %.4f / %.4f",
+        //     params.shadow_distance,
+        //     near_plane,
+        //     far_plane,
+        //     slice_boundaries[0],
+        //     slice_boundaries[std::min(1u, params.cascade_count)],
+        //     slice_boundaries[std::min(2u, params.cascade_count)],
+        //     slice_boundaries[std::min(3u, params.cascade_count)],
+        //     slice_boundaries[params.cascade_count]
+        // );
 
         // Stable light basis: world Y is the reference up axis, with a switch to
         // world Z for a light pointing (nearly) straight down or up, where Y
