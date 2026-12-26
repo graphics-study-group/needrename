@@ -6,7 +6,7 @@
 #include <variant>
 #include <vector>
 
-struct lua_State;
+#include "Binding/ScriptCallContext.h"
 namespace AnnoRefl {
     class Type;
 }
@@ -113,7 +113,7 @@ namespace Engine {
         void Seal();
 
         /** @brief Borrow the VM for host bindings. */
-        lua_State *GetState() const noexcept;
+        ScriptCallContext *Context() const noexcept;
 
     private:
         struct Impl;

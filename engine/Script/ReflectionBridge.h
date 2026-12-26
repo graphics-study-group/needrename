@@ -11,7 +11,7 @@
 #include <string>
 #include <utility>
 
-struct lua_State;
+#include "Binding/ScriptCallContext.h"
 
 namespace AnnoRefl {
     class Type;
@@ -21,9 +21,9 @@ namespace Engine::ScriptBridge {
     /** @brief Per-VM hooks for host types and proxy access tracking. */
     struct ProxyHooks {
         bool (*handles)(const AnnoRefl::Type &);
-        bool (*push)(lua_State *, AnnoRefl::Var &);
-        bool (*read)(lua_State *, int, AnnoRefl::Var &);
-        void (*crossing)(lua_State *);
+        bool (*push)(ScriptCallContext *, AnnoRefl::Var &);
+        bool (*read)(ScriptCallContext *, int, AnnoRefl::Var &);
+        void (*crossing)(ScriptCallContext *);
     };
 
     /** @brief Resolves a reflected object or a borrowed member through its host. */
@@ -71,7 +71,7 @@ namespace Engine::ScriptBridge {
      * @param L Host VM.
      * @param hooks Optional host conversions and access counter.
      */
-    SCRIPT_API void InitializeProxy(lua_State *L, const ProxyHooks *hooks = nullptr);
+    SCRIPT_API void InitializeProxy(ScriptCallContext *L, const ProxyHooks *hooks = nullptr);
 
     /**
      * @brief Push a reflected host proxy.
@@ -80,7 +80,7 @@ namespace Engine::ScriptBridge {
      * @param ref Target resolver.
      * @param name Reflected type name.
      */
-    SCRIPT_API void PushObject(lua_State *L, ScriptObjectRef ref, const std::string &name);
+    SCRIPT_API void PushObject(ScriptCallContext *L, ScriptObjectRef ref, const std::string &name);
 
     /**
      * @brief Inspect a proxy.
@@ -89,34 +89,7 @@ namespace Engine::ScriptBridge {
      * @param index Stack position.
      * @return Borrowed proxy data or nullptr for other values.
      */
-    SCRIPT_API ScriptObjectRef *GetRef(lua_State *L, int index);
-
-    /**
-     * @brief Push a borrowed reference tied to the root object.
-     *
-     * @param L Host VM.
-     * @param origin Root proxy.
-     * @param var Reference result.
-     */
-    void PushPinnedValue(lua_State *L, const ScriptObjectRef &origin, AnnoRefl::Var var);
-
-    /**
-     * @brief Push a reflected value onto the Luau stack.
-     *
-     * @param L Host VM.
-     * @param var Source value.
-     */
-    void PushVar(lua_State *L, AnnoRefl::Var &var);
-
-    /**
-     * @brief Convert a Luau value to the target type.
-     *
-     * @param L Host VM.
-     * @param index Stack position.
-     * @param target Typed destination.
-     * @return True on success. Failure pushes a diagnostic.
-     */
-    bool ReadVar(lua_State *L, int index, AnnoRefl::Var &target);
+    SCRIPT_API ScriptObjectRef *GetRef(ScriptCallContext *L, int index);
 
     /**
      * @brief Describe a value for diagnostics.
@@ -125,7 +98,7 @@ namespace Engine::ScriptBridge {
      * @param index Stack position.
      * @return The Luau type description.
      */
-    SCRIPT_API std::string DescribeLuaValue(lua_State *L, int index);
+    SCRIPT_API std::string DescribeLuaValue(ScriptCallContext *L, int index);
 } // namespace Engine::ScriptBridge
 
 #endif // SCRIPT_REFLECTIONBRIDGE_INCLUDED

@@ -30,8 +30,8 @@
 
 #include <SDL3/SDL.h>
 
-#include "lua.h"
-#include "lualib.h"
+
+
 
 #include <cstring>
 #include <string>
@@ -48,23 +48,23 @@ namespace Engine {
         constexpr int RG_USERDATA_TAG = 0;
 
         /** @brief Add a traceback to a render script error. */
-        int FacadeErrorHandler(lua_State *L) {
-            const char *message = lua_tostring(L, 1);
-            luaL_traceback(L, L, message != nullptr ? message : "(non-string error)", 1);
+        int FacadeErrorHandler(ScriptCallContext *L) {
+            const char *message = L->String(1);
+            L->Traceback( message != nullptr ? message : "(non-string error)", 1);
             return 1;
         }
 
         /** @brief Keep script callbacks alive for the lifetime of the compiled graph. */
         struct LuaRefs {
             std::weak_ptr<void> lifetime;
-            lua_State *state{nullptr};
+            ScriptCallContext *state{nullptr};
             std::vector<int> refs{};
 
             /** @brief Release callback references while the VM is available. */
             ~LuaRefs() {
                 if (lifetime.expired()) return;
                 for (const int ref : refs) {
-                    lua_unref(state, ref);
+                    state->Release(ref);
                 }
             }
         };
@@ -85,7 +85,7 @@ namespace Engine {
             GUISystem *gui{nullptr};
         };
 
-        void PushCommandTable(lua_State *L, RecordContext *context);
+        void PushCommandTable(ScriptCallContext *L, RecordContext *context);
 
         /** @brief Collect resources, passes and callback references for one graph build. */
         struct FacadeState {
@@ -104,44 +104,44 @@ namespace Engine {
             std::string error{};
 
             /** @brief Connect the graph builder to the world, renderer and script VM. */
-            FacadeState(lua_State *vm, WorldSystem &owner, RenderSystem &render_system) :
+            FacadeState(ScriptCallContext *vm, WorldSystem &owner, RenderSystem &render_system) :
                 world(owner), system(render_system), builder(render_system) {
                 refs->state = vm;
             }
         };
 
         /** @brief Read an integer option with a fallback. */
-        int FieldInt(lua_State *L, int index, const char *name, int fallback) {
-            lua_getfield(L, index, name);
-            const int value = lua_isnumber(L, -1) ? static_cast<int>(lua_tonumber(L, -1)) : fallback;
-            lua_pop(L, 1);
+        int FieldInt(ScriptCallContext *L, int index, const char *name, int fallback) {
+            L->ReadField(index, name);
+            const int value = L->IsNumber(-1) ? static_cast<int>(L->Number(-1)) : fallback;
+            L->Pop(1);
             return value;
         }
 
         /** @brief Read a numeric option with a fallback. */
-        double FieldNumber(lua_State *L, int index, const char *name, double fallback) {
-            lua_getfield(L, index, name);
-            const double value = lua_isnumber(L, -1) ? lua_tonumber(L, -1) : fallback;
-            lua_pop(L, 1);
+        double FieldNumber(ScriptCallContext *L, int index, const char *name, double fallback) {
+            L->ReadField(index, name);
+            const double value = L->IsNumber(-1) ? L->Number(-1) : fallback;
+            L->Pop(1);
             return value;
         }
 
         /** @brief Read a boolean option with a fallback. */
-        bool FieldBool(lua_State *L, int index, const char *name, bool fallback) {
-            lua_getfield(L, index, name);
-            const bool value = lua_isboolean(L, -1) ? lua_toboolean(L, -1) != 0 : fallback;
-            lua_pop(L, 1);
+        bool FieldBool(ScriptCallContext *L, int index, const char *name, bool fallback) {
+            L->ReadField(index, name);
+            const bool value = L->IsBoolean(-1) ? L->Boolean(-1) != 0 : fallback;
+            L->Pop(1);
             return value;
         }
 
         /** @brief Read a string option with a fallback. */
-        std::string FieldString(lua_State *L, int index, const char *name, const char *fallback = "") {
-            lua_getfield(L, index, name);
+        std::string FieldString(ScriptCallContext *L, int index, const char *name, const char *fallback = "") {
+            L->ReadField(index, name);
             std::string value = fallback;
-            if (lua_isstring(L, -1)) {
-                value = lua_tostring(L, -1);
+            if (L->IsString(-1)) {
+                value = L->String(-1);
             }
-            lua_pop(L, 1);
+            L->Pop(1);
             return value;
         }
 
@@ -260,39 +260,39 @@ namespace Engine {
         };
 
         template<class T>
-        void PushScope(lua_State *vm, T *context) {
-            void *storage = lua_newuserdatadtor(vm, sizeof(Scope), [](lua_State *, void *data) {
+        void PushScope(ScriptCallContext *vm, T *context) {
+            void *storage = vm->Allocate(sizeof(Scope), [](void *data) {
                 static_cast<Scope *>(data)->~Scope();
             });
             new (storage) Scope{context->lifetime, context};
         }
 
         template<class T>
-        T *ResolveScope(lua_State *vm) {
-            auto *scope = static_cast<Scope *>(lua_touserdata(vm, lua_upvalueindex(1)));
-            if (scope->lifetime.expired()) luaL_errorL(vm, "expired render context");
+        T *ResolveScope(ScriptCallContext *vm) {
+            auto *scope = static_cast<Scope *>(vm->Data(ScriptCallContext::Capture(1)));
+            if (scope->lifetime.expired()) vm->Fail("expired render context");
             return static_cast<T *>(scope->address);
         }
 
-        FacadeState *GetFacade(lua_State *L) {
+        FacadeState *GetFacade(ScriptCallContext *L) {
             return ResolveScope<FacadeState>(L);
         }
 
         /** @brief Expose a graph resource handle to Luau. */
-        void PushHandle(lua_State *L, int32_t handle) {
-            lua_pushnumber(L, static_cast<double>(handle));
+        void PushHandle(ScriptCallContext *L, int32_t handle) {
+            L->PushNumber(static_cast<double>(handle));
         }
 
         /** @brief Read a graph resource handle from a script argument. */
-        int32_t HandleArgument(lua_State *L, int index) {
-            return static_cast<int32_t>(luaL_checknumber(L, index));
+        int32_t HandleArgument(ScriptCallContext *L, int index) {
+            return static_cast<int32_t>(L->RequireNumber(index));
         }
 
         /** @brief Declare a graph texture from its script descriptor. */
-        int CreateTexture(lua_State *L) {
+        int CreateTexture(ScriptCallContext *L) {
             auto *state = GetFacade(L);
             if (state == nullptr) {
-                luaL_errorL(L, "render graph facade expected");
+                L->Fail("render graph facade expected");
             }
             const int desc_index = 2;
 
@@ -326,24 +326,24 @@ namespace Engine {
         }
 
         /** @brief Declare a graph buffer from its script descriptor. */
-        int CreateBuffer(lua_State *L) {
+        int CreateBuffer(ScriptCallContext *L) {
             auto *state = GetFacade(L);
             if (state == nullptr) {
-                luaL_errorL(L, "render graph facade expected");
+                L->Fail("render graph facade expected");
             }
-            const std::string usage = luaL_checkstring(L, 2);
-            const size_t size = static_cast<size_t>(luaL_checknumber(L, 3));
-            const char *name = lua_isstring(L, 4) ? lua_tostring(L, 4) : "";
+            const std::string usage = L->RequireString(2);
+            const size_t size = static_cast<size_t>(L->RequireNumber(3));
+            const char *name = L->IsString(4) ? L->String(4) : "";
             const RGBufferHandle handle = state->builder.RequestBuffer(BufferUsageByName(usage), size, name);
             PushHandle(L, static_cast<int32_t>(handle));
             return 1;
         }
 
         /** @brief Share the renderer's model matrices with graph passes. */
-        int ImportModelMatrices(lua_State *L) {
+        int ImportModelMatrices(ScriptCallContext *L) {
             auto *state = GetFacade(L);
             if (state == nullptr) {
-                luaL_errorL(L, "render graph facade expected");
+                L->Fail("render graph facade expected");
             }
             if (!state->model_matrices_imported) {
                 state->model_matrices = state->builder.ImportExternalResource(
@@ -357,10 +357,10 @@ namespace Engine {
         }
 
         /** @brief Expose a shadow cascade as a graph texture. */
-        int ImportShadowCascade(lua_State *L) {
+        int ImportShadowCascade(ScriptCallContext *L) {
             auto *state = GetFacade(L);
             if (state == nullptr) {
-                luaL_errorL(L, "render graph facade expected");
+                L->Fail("render graph facade expected");
             }
             // Reserve each cascade slot so lights can change between frames.
             if (!state->shadows_imported) {
@@ -372,41 +372,41 @@ namespace Engine {
                 }
                 state->shadows_imported = true;
             }
-            const int slot = static_cast<int>(luaL_checknumber(L, 2));
+            const int slot = static_cast<int>(L->RequireNumber(2));
             if (slot < 0 || static_cast<size_t>(slot) >= state->shadow_handles.size()) {
-                luaL_errorL(L, "shadow cascade slot %d is out of range", slot);
+                L->Fail("shadow cascade slot %d is out of range", slot);
             }
             PushHandle(L, static_cast<int32_t>(state->shadow_handles[static_cast<size_t>(slot)]));
             return 1;
         }
 
         /** @brief Add the renderer's shadow passes to the graph. */
-        int AddShadowPasses(lua_State *L) {
+        int AddShadowPasses(ScriptCallContext *L) {
             auto *state = GetFacade(L);
             if (state == nullptr) {
-                luaL_errorL(L, "render graph facade expected");
+                L->Fail("render graph facade expected");
             }
-            const bool add_passes = lua_isboolean(L, 2) ? lua_toboolean(L, 2) != 0 : true;
-            const bool add_draws = lua_isboolean(L, 3) ? lua_toboolean(L, 3) != 0 : true;
+            const bool add_passes = L->IsBoolean(2) ? L->Boolean(2) != 0 : true;
+            const bool add_draws = L->IsBoolean(3) ? L->Boolean(3) != 0 : true;
             const std::vector<RGTextureHandle> handles =
                 AddShadowCascadePasses(state->builder, state->system, state->model_matrices, add_passes, add_draws);
 
-            lua_createtable(L, static_cast<int>(handles.size()), 0);
+            L->CreateTable(static_cast<int>(handles.size()), 0);
             for (size_t i = 0; i < handles.size(); i++) {
-                lua_pushnumber(L, static_cast<double>(static_cast<int32_t>(handles[i])));
-                lua_rawseti(L, -2, static_cast<int>(i) + 1);
+                L->PushNumber(static_cast<double>(static_cast<int32_t>(handles[i])));
+                L->WriteIndex(-2, static_cast<int>(i) + 1);
             }
             return 1;
         }
 
         /** @brief Register a pass with its resource dependencies and recording callback. */
-        int AddPass(lua_State *L) {
+        int AddPass(ScriptCallContext *L) {
             auto *state = GetFacade(L);
             if (state == nullptr) {
-                luaL_errorL(L, "render graph facade expected");
+                L->Fail("render graph facade expected");
             }
-            if (!lua_istable(L, 2)) {
-                luaL_errorL(L, "AddPass expects a pass table");
+            if (!L->IsTable(2)) {
+                L->Fail("AddPass expects a pass table");
             }
             const int spec = 2;
 
@@ -415,71 +415,71 @@ namespace Engine {
             pass_builder.SetName(name);
             pass_builder.SetAffinity(AffinityByName(FieldString(L, spec, "affinity", "graphics")));
 
-            lua_getfield(L, spec, "images");
-            if (lua_istable(L, -1)) {
-                const int images = lua_gettop(L);
-                const int count = static_cast<int>(lua_objlen(L, images));
+            L->ReadField(spec, "images");
+            if (L->IsTable(-1)) {
+                const int images = L->Top();
+                const int count = static_cast<int>(L->Length(images));
                 for (int i = 1; i <= count; i++) {
-                    lua_rawgeti(L, images, i);
-                    if (lua_istable(L, -1)) {
-                        lua_rawgeti(L, -1, 1);
-                        const int32_t handle = static_cast<int32_t>(lua_tonumber(L, -1));
-                        lua_pop(L, 1);
-                        lua_rawgeti(L, -1, 2);
-                        const std::string access = lua_isstring(L, -1) ? lua_tostring(L, -1) : "";
-                        lua_pop(L, 1);
+                    L->ReadIndex(images, i);
+                    if (L->IsTable(-1)) {
+                        L->ReadIndex(-1, 1);
+                        const int32_t handle = static_cast<int32_t>(L->Number(-1));
+                        L->Pop(1);
+                        L->ReadIndex(-1, 2);
+                        const std::string access = L->IsString(-1) ? L->String(-1) : "";
+                        L->Pop(1);
 
                         const auto bits = ImageAccessByName(access);
                         if (!bits.has_value()) {
-                            luaL_errorL(L, "unknown image access '%s' on pass '%s'", access.c_str(), name.c_str());
+                            L->Fail("unknown image access '%s' on pass '%s'", access.c_str(), name.c_str());
                         }
                         pass_builder.UseImage(static_cast<RGTextureHandle>(handle), *bits);
                     }
-                    lua_pop(L, 1);
+                    L->Pop(1);
                 }
             }
-            lua_pop(L, 1);
+            L->Pop(1);
 
-            lua_getfield(L, spec, "buffers");
-            if (lua_istable(L, -1)) {
-                const int buffers = lua_gettop(L);
-                const int count = static_cast<int>(lua_objlen(L, buffers));
+            L->ReadField(spec, "buffers");
+            if (L->IsTable(-1)) {
+                const int buffers = L->Top();
+                const int count = static_cast<int>(L->Length(buffers));
                 for (int i = 1; i <= count; i++) {
-                    lua_rawgeti(L, buffers, i);
-                    if (lua_istable(L, -1)) {
-                        lua_rawgeti(L, -1, 1);
-                        const int32_t handle = static_cast<int32_t>(lua_tonumber(L, -1));
-                        lua_pop(L, 1);
-                        lua_rawgeti(L, -1, 2);
-                        const std::string access = lua_isstring(L, -1) ? lua_tostring(L, -1) : "";
-                        lua_pop(L, 1);
+                    L->ReadIndex(buffers, i);
+                    if (L->IsTable(-1)) {
+                        L->ReadIndex(-1, 1);
+                        const int32_t handle = static_cast<int32_t>(L->Number(-1));
+                        L->Pop(1);
+                        L->ReadIndex(-1, 2);
+                        const std::string access = L->IsString(-1) ? L->String(-1) : "";
+                        L->Pop(1);
 
                         const auto access_bits = BufferAccessByName(access);
                         if (!access_bits.has_value()) {
-                            luaL_errorL(L, "unknown buffer access '%s' on pass '%s'", access.c_str(), name.c_str());
+                            L->Fail("unknown buffer access '%s' on pass '%s'", access.c_str(), name.c_str());
                         }
                         pass_builder.UseBuffer(static_cast<RGBufferHandle>(handle), *access_bits);
                     }
-                    lua_pop(L, 1);
+                    L->Pop(1);
                 }
             }
-            lua_pop(L, 1);
+            L->Pop(1);
 
-            lua_getfield(L, spec, "color_attachments");
-            if (lua_istable(L, -1)) {
-                const int attachments = lua_gettop(L);
-                const int count = static_cast<int>(lua_objlen(L, attachments));
+            L->ReadField(spec, "color_attachments");
+            if (L->IsTable(-1)) {
+                const int attachments = L->Top();
+                const int count = static_cast<int>(L->Length(attachments));
                 for (int i = 1; i <= count; i++) {
-                    lua_rawgeti(L, attachments, i);
-                    if (lua_istable(L, -1)) {
-                        const int attachment = lua_gettop(L);
+                    L->ReadIndex(attachments, i);
+                    if (L->IsTable(-1)) {
+                        const int attachment = L->Top();
                         RGAttachmentDesc2 desc{};
                         desc.rt_handle = static_cast<RGTextureHandle>(FieldInt(L, attachment, "handle", 0));
                         desc.load_op = LoadOpByName(FieldString(L, attachment, "load", "load"));
                         desc.store_op = StoreOpByName(FieldString(L, attachment, "store", "store"));
 
-                        lua_getfield(L, attachment, "clear");
-                        if (lua_istable(L, -1)) {
+                        L->ReadField(attachment, "clear");
+                        if (L->IsTable(-1)) {
                             AttachmentUtils::ColorClearValue clear{};
                             clear.r = static_cast<float>(FieldNumber(L, -1, "r", 0.0));
                             clear.g = static_cast<float>(FieldNumber(L, -1, "g", 0.0));
@@ -487,46 +487,46 @@ namespace Engine {
                             clear.a = static_cast<float>(FieldNumber(L, -1, "a", 1.0));
                             desc.clear_value = clear;
                         }
-                        lua_pop(L, 1);
+                        L->Pop(1);
 
                         pass_builder.AppendColorAttachment(desc);
                     }
-                    lua_pop(L, 1);
+                    L->Pop(1);
                 }
             }
-            lua_pop(L, 1);
+            L->Pop(1);
 
-            lua_getfield(L, spec, "depth_attachment");
-            if (lua_istable(L, -1)) {
-                const int depth = lua_gettop(L);
+            L->ReadField(spec, "depth_attachment");
+            if (L->IsTable(-1)) {
+                const int depth = L->Top();
                 RGAttachmentDesc2 desc{};
                 desc.rt_handle = static_cast<RGTextureHandle>(FieldInt(L, depth, "handle", 0));
                 desc.load_op = LoadOpByName(FieldString(L, depth, "load", "load"));
                 desc.store_op = StoreOpByName(FieldString(L, depth, "store", "store"));
 
-                lua_getfield(L, depth, "clear");
-                if (lua_istable(L, -1)) {
+                L->ReadField(depth, "clear");
+                if (L->IsTable(-1)) {
                     AttachmentUtils::DepthClearValue clear{};
                     clear.depth = static_cast<float>(FieldNumber(L, -1, "depth", 1.0));
                     clear.stencil = static_cast<uint32_t>(FieldInt(L, -1, "stencil", 0));
                     desc.clear_value = clear;
                 }
-                lua_pop(L, 1);
+                L->Pop(1);
 
                 pass_builder.SetDepthStencilAttachment(desc);
             }
-            lua_pop(L, 1);
+            L->Pop(1);
 
             // The graph retains the callback and its failure state across frames.
-            lua_getfield(L, spec, "execute");
-            if (lua_isfunction(L, -1)) {
-                lua_pushvalue(L, -1);
-                const int function_ref = lua_ref(L, -1);
-                lua_pop(L, 1);
+            L->ReadField(spec, "execute");
+            if (L->IsFunction(-1)) {
+                L->Copy(-1);
+                const int function_ref = L->Reference(-1);
+                L->Pop(1);
                 state->refs->refs.push_back(function_ref);
 
                 auto *world = &state->world;
-                lua_State *vm = L;
+                ScriptCallContext *vm = state->refs->state;
                 RenderSystem *system = &state->system;
                 GUISystem *gui = state->gui;
                 auto runtime = std::make_shared<PassRuntime>();
@@ -539,20 +539,20 @@ namespace Engine {
                             return;
                         }
 
-                        const int base = lua_gettop(vm);
-                        lua_pushcfunction(vm, FacadeErrorHandler, "Engine.PipelineErrorHandler");
-                        lua_getref(vm, function_ref);
-                        if (!lua_isfunction(vm, -1)) {
-                            lua_settop(vm, base);
+                        const int base = vm->Top();
+                        vm->PushCallback(FacadeErrorHandler, "Engine.PipelineErrorHandler");
+                        vm->PushReference(function_ref);
+                        if (!vm->IsFunction(-1)) {
+                            vm->Restore(base);
                             return;
                         }
 
                         RecordContext context{std::make_shared<int>(0), world, &cb, &rg, system, gui};
                         PushCommandTable(vm, &context);
 
-                        const int status = lua_pcall(vm, 1, 0, base + 1);
+                        const int status = vm->ProtectedCall(1, 0, base + 1);
                         if (status != 0) {
-                            const char *message = lua_tostring(vm, -1);
+                            const char *message = vm->String(-1);
                             SDL_LogError(
                                 SDL_LOG_CATEGORY_RENDER,
                                 "[script pipeline] pass '%s' failed and is disabled: %s",
@@ -561,11 +561,11 @@ namespace Engine {
                             );
                             runtime->disabled = true;
                         }
-                        lua_settop(vm, base);
+                        vm->Restore(base);
                     }
                 );
             }
-            lua_pop(L, 1);
+            L->Pop(1);
 
             if (FieldBool(L, spec, "render_pass", false)) {
                 pass_builder.WrapRenderPass();
@@ -576,14 +576,14 @@ namespace Engine {
         }
 
         /** @brief Select the graph output for presentation. */
-        int BuildGraph(lua_State *L) {
+        int BuildGraph(ScriptCallContext *L) {
             auto *state = GetFacade(L);
             if (state == nullptr) {
-                luaL_errorL(L, "render graph facade expected");
+                L->Fail("render graph facade expected");
             }
             const int32_t present = HandleArgument(L, 2);
             if (present == 0) {
-                luaL_errorL(L, "Build(present) needs the texture the frame is presented from");
+                L->Fail("Build(present) needs the texture the frame is presented from");
             }
             state->present = static_cast<RGTextureHandle>(present);
             state->built = true;
@@ -591,7 +591,7 @@ namespace Engine {
         }
 
         /** @brief Retrieve the recording context for the active pass. */
-        RecordContext *GetRecordContext(lua_State *L) {
+        RecordContext *GetRecordContext(ScriptCallContext *L) {
             return ResolveScope<RecordContext>(L);
         }
 
@@ -601,7 +601,7 @@ namespace Engine {
         }
 
         /** @brief Set the viewport for subsequent draw commands. */
-        int CommandSetViewport(lua_State *L) {
+        int CommandSetViewport(ScriptCallContext *L) {
             auto *context = GetRecordContext(L);
             const Rhi::Extent2D extent = PresentExtent(*context);
             context->command_buffer->SetupViewport(
@@ -613,22 +613,22 @@ namespace Engine {
         }
 
         /** @brief Bind the active camera for rendering. */
-        int CommandUseActiveCamera(lua_State *L) {
+        int CommandUseActiveCamera(ScriptCallContext *L) {
             auto *context = GetRecordContext(L);
             auto &world = *context->world;
             if (auto camera = world.GetActiveCamera()) {
                 context->system->GetCameraManager().SetActiveCameraIndex(camera->m_display_id);
-                lua_pushboolean(L, 1);
+                L->PushBoolean(1);
                 return 1;
             }
-            lua_pushboolean(L, 0);
+            L->PushBoolean(0);
             return 1;
         }
 
         /** @brief Draw the sorted renderers using the requested pass tag. */
-        int CommandDrawRenderers(lua_State *L) {
+        int CommandDrawRenderers(ScriptCallContext *L) {
             auto *context = GetRecordContext(L);
-            const char *tag = luaL_checkstring(L, 2);
+            const char *tag = L->RequireString(2);
             const Rhi::Extent2D extent = PresentExtent(*context);
             const RendererManager::RendererList renderers =
                 context->system->GetRendererManager().FilterAndSortRenderers({});
@@ -639,10 +639,10 @@ namespace Engine {
         }
 
         /** @brief Draw the mesh at the requested renderer index. */
-        int CommandDrawMesh(lua_State *L) {
+        int CommandDrawMesh(ScriptCallContext *L) {
             auto *context = GetRecordContext(L);
-            const char *tag = luaL_checkstring(L, 2);
-            const int index = static_cast<int>(luaL_checknumber(L, 3));
+            const char *tag = L->RequireString(2);
+            const int index = static_cast<int>(L->RequireNumber(3));
             const Rhi::Extent2D extent = PresentExtent(*context);
             RendererManager::RendererList renderers = context->system->GetRendererManager().FilterAndSortRenderers({});
             if (index < 0 || static_cast<size_t>(index) >= renderers.size()) {
@@ -656,7 +656,7 @@ namespace Engine {
         }
 
         /** @brief Record the skybox draw. */
-        int CommandSkybox(lua_State *L) {
+        int CommandSkybox(ScriptCallContext *L) {
             auto *context = GetRecordContext(L);
             const Rhi::Extent2D extent = PresentExtent(*context);
             context->system->GetSceneDataManager().DrawSkybox(
@@ -669,7 +669,7 @@ namespace Engine {
         }
 
         /** @brief Record the GUI draw. */
-        int CommandGUIDraw(lua_State *L) {
+        int CommandGUIDraw(ScriptCallContext *L) {
             auto *context = GetRecordContext(L);
             if (context->gui != nullptr) {
                 context->gui->DrawGUI(context->command_buffer->GetEncoder());
@@ -678,7 +678,7 @@ namespace Engine {
         }
 
         /** @brief Copy color between graph textures. */
-        int CommandBlitColor(lua_State *L) {
+        int CommandBlitColor(ScriptCallContext *L) {
             auto *context = GetRecordContext(L);
             const int32_t source = HandleArgument(L, 2);
             const int32_t destination = HandleArgument(L, 3);
@@ -687,88 +687,88 @@ namespace Engine {
             RenderTargetTexture *destination_texture =
                 context->graph->GetInternalTextureResource(static_cast<RGTextureHandle>(destination));
             if (source_texture == nullptr || destination_texture == nullptr) {
-                luaL_errorL(L, "BlitColor: a handle does not name a texture of this graph");
+                L->Fail("BlitColor: a handle does not name a texture of this graph");
             }
             context->command_buffer->BlitColorImage(*source_texture, *destination_texture);
             return 0;
         }
 
         /** @brief Report the dimensions of a graph texture. */
-        int CommandTextureExtent(lua_State *L) {
+        int CommandTextureExtent(ScriptCallContext *L) {
             auto *context = GetRecordContext(L);
             const int32_t handle = HandleArgument(L, 2);
             RenderTargetTexture *texture =
                 context->graph->GetInternalTextureResource(static_cast<RGTextureHandle>(handle));
             if (texture == nullptr) {
-                luaL_errorL(L, "TextureExtent: handle %d is not a texture of this graph", handle);
+                L->Fail("TextureExtent: handle %d is not a texture of this graph", handle);
             }
             const auto &description = texture->GetTextureDescription();
-            lua_pushnumber(L, static_cast<double>(description.width));
-            lua_pushnumber(L, static_cast<double>(description.height));
+            L->PushNumber(static_cast<double>(description.width));
+            L->PushNumber(static_cast<double>(description.height));
             return 2;
         }
 
         /** @brief Dispatch a compute shader with script-defined resource bindings. */
-        int CommandDispatch(lua_State *L) {
+        int CommandDispatch(ScriptCallContext *L) {
             auto *context = GetRecordContext(L);
-            const char *shader_path = luaL_checkstring(L, 2);
-            if (!lua_istable(L, 3)) {
-                luaL_errorL(L, "Dispatch expects a resource table");
+            const char *shader_path = L->RequireString(2);
+            if (!L->IsTable(3)) {
+                L->Fail("Dispatch expects a resource table");
             }
             const int resources_index = 3;
-            const int gx = static_cast<int>(luaL_checknumber(L, 4));
-            const int gy = static_cast<int>(luaL_optnumber(L, 5, 1.0));
-            const int gz = static_cast<int>(luaL_optnumber(L, 6, 1.0));
+            const int gx = static_cast<int>(L->RequireNumber(4));
+            const int gy = static_cast<int>(L->OptionalNumber(5, 1.0));
+            const int gz = static_cast<int>(L->OptionalNumber(6, 1.0));
 
             auto &asset_runtime = GetAssetRuntime();
             Asset *asset = nullptr;
             const auto &asset_database = asset_runtime.asset_database;
             if (asset_runtime.asset_manager == nullptr || asset_database == nullptr) {
-                luaL_errorL(L, "Dispatch: no asset runtime");
+                L->Fail("Dispatch: no asset runtime");
             }
             const AssetPath path{shader_path};
             const std::optional<GUID> guid = asset_database->GetGUID(path);
             if (!guid.has_value()) {
-                luaL_errorL(L, "Dispatch: shader asset '%s' is not registered", shader_path);
+                L->Fail("Dispatch: shader asset '%s' is not registered", shader_path);
             }
             asset = asset_runtime.asset_manager->LoadAssetImmediately(*guid);
             auto *shader = dynamic_cast<ShaderAsset *>(asset);
             if (shader == nullptr) {
-                luaL_errorL(L, "Dispatch: '%s' is not a shader asset", shader_path);
+                L->Fail("Dispatch: '%s' is not a shader asset", shader_path);
             }
             Rhi::ComputeKernel &kernel = RequestComputeKernel(context->system->GetDeviceContext(), *shader);
 
             std::vector<std::pair<std::string, Rhi::ComputeKernelResource>> bindings{};
-            lua_pushnil(L);
-            while (lua_next(L, resources_index) != 0) {
-                if (lua_type(L, -2) == LUA_TSTRING) {
-                    std::string name{lua_tostring(L, -2)};
-                    if (lua_istable(L, -1)) {
-                        lua_getfield(L, -1, "image");
-                        if (lua_isnumber(L, -1)) {
-                            const int32_t handle = static_cast<int32_t>(lua_tonumber(L, -1));
-                            lua_pop(L, 1);
+            L->PushNil();
+            while (L->Next(resources_index) != 0) {
+                if (L->Type(-2) == ScriptCallContext::Kind::String) {
+                    std::string name{L->String(-2)};
+                    if (L->IsTable(-1)) {
+                        L->ReadField(-1, "image");
+                        if (L->IsNumber(-1)) {
+                            const int32_t handle = static_cast<int32_t>(L->Number(-1));
+                            L->Pop(1);
                             RenderTargetTexture *texture =
                                 context->graph->GetInternalTextureResource(static_cast<RGTextureHandle>(handle));
                             if (texture == nullptr) {
-                                luaL_errorL(L, "Dispatch: image handle %d is not in this graph", handle);
+                                L->Fail("Dispatch: image handle %d is not in this graph", handle);
                             }
                             bindings.emplace_back(std::move(name), Rhi::ComputeKernelResource::Image(*texture));
                         } else {
-                            lua_pop(L, 1);
-                            lua_getfield(L, -1, "buffer");
-                            const int32_t handle = static_cast<int32_t>(lua_tonumber(L, -1));
-                            lua_pop(L, 1);
+                            L->Pop(1);
+                            L->ReadField(-1, "buffer");
+                            const int32_t handle = static_cast<int32_t>(L->Number(-1));
+                            L->Pop(1);
                             const Rhi::DeviceBuffer *buffer =
                                 context->graph->GetInternalBufferResource(static_cast<RGBufferHandle>(handle));
                             if (buffer == nullptr) {
-                                luaL_errorL(L, "Dispatch: buffer handle %d is not in this graph", handle);
+                                L->Fail("Dispatch: buffer handle %d is not in this graph", handle);
                             }
                             bindings.emplace_back(std::move(name), Rhi::ComputeKernelResource{*buffer});
                         }
                     }
                 }
-                lua_pop(L, 1);
+                L->Pop(1);
             }
 
             // Binding names must outlive the string views passed to Dispatch.
@@ -782,14 +782,14 @@ namespace Engine {
         }
 
         /** @brief Expose the commands available during pass recording. */
-        void PushCommandTable(lua_State *L, RecordContext *context) {
-            lua_createtable(L, 0, 8);
-            const int table = lua_gettop(L);
+        void PushCommandTable(ScriptCallContext *L, RecordContext *context) {
+            L->CreateTable(0, 8);
+            const int table = L->Top();
 
-            auto add = [L, table, context](const char *name, lua_CFunction function) {
+            auto add = [L, table, context](const char *name, ScriptCallContext::Callback function) {
                 PushScope(L, context);
-                lua_pushcclosure(L, function, name, 1);
-                lua_setfield(L, table, name);
+                L->PushCallback(function, name, 1);
+                L->WriteField(table, name);
             };
             add("SetViewport", CommandSetViewport);
             add("UseActiveCamera", CommandUseActiveCamera);
@@ -803,13 +803,13 @@ namespace Engine {
         }
 
         /** @brief Expose resource and pass declarations to the pipeline script. */
-        void PushFacadeTable(lua_State *L, FacadeState *state) {
-            lua_newtable(L);
-            const int table = lua_gettop(L);
-            auto add = [L, table, state](const char *name, lua_CFunction function) {
+        void PushFacadeTable(ScriptCallContext *L, FacadeState *state) {
+            L->NewTable();
+            const int table = L->Top();
+            auto add = [L, table, state](const char *name, ScriptCallContext::Callback function) {
                 PushScope(L, state);
-                lua_pushcclosure(L, function, name, 1);
-                lua_setfield(L, table, name);
+                L->PushCallback(function, name, 1);
+                L->WriteField(table, name);
             };
             add("CreateTexture", CreateTexture);
             add("CreateBuffer", CreateBuffer);
@@ -835,50 +835,50 @@ namespace Engine {
         error.clear();
         present_handle = RGTextureHandle{};
 
-        lua_State *L = bindings.GetState();
-        const int base = lua_gettop(L);
+        ScriptCallContext *L = bindings.Context();
+        const int base = L->Top();
 
         if (!bindings.PushAssetClass(asset)) {
             error = "the pipeline script does not compile";
-            lua_settop(L, base);
+            L->Restore(base);
             return nullptr;
         }
-        const int class_index = lua_gettop(L);
+        const int class_index = L->Top();
 
-        lua_pushcfunction(L, FacadeErrorHandler, "Engine.PipelineErrorHandler");
+        L->PushCallback(FacadeErrorHandler, "Engine.PipelineErrorHandler");
 
-        lua_getfield(L, class_index, "BuildGraph");
-        if (!lua_isfunction(L, -1)) {
+        L->ReadField(class_index, "BuildGraph");
+        if (!L->IsFunction(-1)) {
             error = "the pipeline script defines no BuildGraph(self, rg)";
-            lua_settop(L, base);
+            L->Restore(base);
             return nullptr;
         }
 
-        lua_newtable(L);
-        const int instance_index = lua_gettop(L);
-        lua_createtable(L, 0, 1);
-        lua_pushvalue(L, class_index);
-        lua_setfield(L, -2, "__index");
-        lua_setmetatable(L, instance_index);
+        L->NewTable();
+        const int instance_index = L->Top();
+        L->CreateTable(0, 1);
+        L->Copy(class_index);
+        L->WriteField(-2, "__index");
+        L->SetMetatable(instance_index);
         for (const auto &declaration : bindings.Properties(asset)) {
             ScriptBridge::PushPropertyValue(L, declaration.default_value);
-            lua_setfield(L, instance_index, declaration.name.c_str());
+            L->WriteField(instance_index, declaration.name.c_str());
         }
 
-        lua_pushnumber(L, static_cast<double>(options.diagnostic_skip));
-        lua_setfield(L, instance_index, "skip");
-        lua_newtable(L);
-        lua_pushnumber(L, options.background_r);
-        lua_setfield(L, -2, "r");
-        lua_pushnumber(L, options.background_g);
-        lua_setfield(L, -2, "g");
-        lua_pushnumber(L, options.background_b);
-        lua_setfield(L, -2, "b");
-        lua_pushnumber(L, 1.0);
-        lua_setfield(L, -2, "a");
-        lua_setfield(L, instance_index, "background");
-        lua_pushboolean(L, options.gui_overlay ? 1 : 0);
-        lua_setfield(L, instance_index, "gui_overlay");
+        L->PushNumber(static_cast<double>(options.diagnostic_skip));
+        L->WriteField(instance_index, "skip");
+        L->NewTable();
+        L->PushNumber(options.background_r);
+        L->WriteField(-2, "r");
+        L->PushNumber(options.background_g);
+        L->WriteField(-2, "g");
+        L->PushNumber(options.background_b);
+        L->WriteField(-2, "b");
+        L->PushNumber(1.0);
+        L->WriteField(-2, "a");
+        L->WriteField(instance_index, "background");
+        L->PushBoolean(options.gui_overlay ? 1 : 0);
+        L->WriteField(instance_index, "gui_overlay");
 
         FacadeState state{L, world, system};
         state.refs->lifetime = bindings.Lifetime();
@@ -886,14 +886,14 @@ namespace Engine {
         state.refs->state = L;
         PushFacadeTable(L, &state);
 
-        const int status = lua_pcall(L, 2, 0, base + 2);
+        const int status = L->ProtectedCall(2, 0, base + 2);
         if (status != 0) {
-            const char *message = lua_tostring(L, -1);
+            const char *message = L->String(-1);
             error = message != nullptr ? message : "the pipeline script failed";
-            lua_settop(L, base);
+            L->Restore(base);
             return nullptr;
         }
-        lua_settop(L, base);
+        L->Restore(base);
 
         if (!state.built) {
             error = "the pipeline script did not call rg:Build(present)";

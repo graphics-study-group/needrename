@@ -1,3 +1,4 @@
+#include "Private/ReflectionNative.h"
 #include "ReflectionBridge.h"
 #include "lua.h"
 #include "lualib.h"
@@ -403,9 +404,11 @@ namespace Engine::ScriptBridge {
         case Marshal::Enum:
             lua_pushstring(L, std::string(peeled_var.GetEnumString()).c_str());
             return;
-        case Marshal::HostValue:
-            if (auto *hooks = Hooks(L); !hooks || !hooks->push(L, peeled_var)) lua_pushnil(L);
+        case Marshal::HostValue: {
+            auto frame = ContextAccess::Frame(L);
+            if (auto *hooks = Hooks(L); !hooks || !hooks->push(&frame, peeled_var)) lua_pushnil(L);
             return;
+        }
         case Marshal::ReflectedClass:
             PushSnapshot(L, peeled, peeled_var.GetDataPtr());
             return;
@@ -517,7 +520,7 @@ namespace Engine::ScriptBridge {
             return true;
         }
         case Marshal::HostValue:
-            if (auto *hooks = Hooks(L)) return hooks->read(L, index, peeled_target);
+            if (auto *hooks = Hooks(L)) {auto frame = ContextAccess::Frame(L); return hooks->read(&frame, index, peeled_target);}
             lua_pushliteral(L, "No host conversion registered");
             return false;
         case Marshal::ReflectedClass:
@@ -615,7 +618,8 @@ namespace Engine::ScriptBridge {
 
             auto [type, data] = self->Resolve();
             if (auto *hooks = Hooks(L)) {
-                hooks->crossing(L);
+                auto frame = ContextAccess::Frame(L);
+                hooks->crossing(&frame);
             }
             if (type && data != nullptr) {
                 luaL_getmetafield(L, 1, FIELDS_KEY);
@@ -676,7 +680,8 @@ namespace Engine::ScriptBridge {
                 lua_error(L);
             }
             if (auto *hooks = Hooks(L)) {
-                hooks->crossing(L);
+                auto frame = ContextAccess::Frame(L);
+                hooks->crossing(&frame);
             }
             return 0;
         }
@@ -729,7 +734,8 @@ namespace Engine::ScriptBridge {
             }
 
             if (auto *hooks = Hooks(L)) {
-                hooks->crossing(L);
+                auto frame = ContextAccess::Frame(L);
+                hooks->crossing(&frame);
             }
 
             const auto &parameter_types = chosen->GetParameterTypes();
@@ -803,3 +809,10 @@ namespace Engine::ScriptBridge {
         }
     } // namespace
 } // namespace Engine::ScriptBridge
+
+namespace Engine::ScriptBridge {
+    void InitializeProxy(ScriptCallContext *context, const ProxyHooks *hooks) { InitializeProxy(ContextAccess::State(context),hooks); }
+    void PushObject(ScriptCallContext *context, ScriptObjectRef ref, const std::string &name) { PushObject(ContextAccess::State(context),std::move(ref),name); }
+    ScriptObjectRef *GetRef(ScriptCallContext *context, int index) {return GetRef(ContextAccess::State(context),index);}
+    std::string DescribeLuaValue(ScriptCallContext *context, int index) {return DescribeLuaValue(ContextAccess::State(context),index);}
+}

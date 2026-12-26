@@ -1,7 +1,6 @@
 file(GLOB_RECURSE SOURCE "./*.cpp")
 
 add_library(EngineFramework ${SOURCE})
-target_include_directories(EngineFramework PRIVATE $<TARGET_PROPERTY:Luau.VM,INTERFACE_INCLUDE_DIRECTORIES>)
 target_compile_definitions(EngineFramework PRIVATE FRAMEWORK_DLL_EXPORTS)
 target_link_libraries(EngineFramework
     PUBLIC
@@ -10,7 +9,6 @@ target_link_libraries(EngineFramework
     EngineDepGlm
     PRIVATE
     EngineScript
-    Luau.Common
     EngineRender
     EnginePhysics
     EngineAssetCore

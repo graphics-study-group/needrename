@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-struct lua_State;
+#include <Script/Binding/ScriptCallContext.h>
 
 namespace AnnoRefl {
     class Type;
@@ -55,7 +55,7 @@ namespace Engine {
          * @param state Calling Luau state.
          * @return The active bindings or nullptr.
          */
-        static ScriptEnvironment *FromState(lua_State *state) noexcept;
+        static ScriptEnvironment *FromState(ScriptCallContext *state) noexcept;
 
         /**
          * @brief Cache property declarations on first use in this VM.
@@ -70,7 +70,7 @@ namespace Engine {
         ScriptEnvironment &operator=(const ScriptEnvironment &) = delete;
 
         /** @brief Borrow the host VM. */
-        lua_State *GetState() const noexcept;
+        ScriptCallContext *Context() const noexcept;
 
         /**
          * @brief Create a component instance with scene overrides applied to class defaults.

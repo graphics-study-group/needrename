@@ -173,6 +173,7 @@ install(
     PATTERN "*.inl"
     PATTERN "*.tpp"
     PATTERN "Tests" EXCLUDE
+    PATTERN "Script/Private" EXCLUDE
 )
 
 install(

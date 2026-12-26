@@ -1,3 +1,4 @@
+#include "Private/ReflectionNative.h"
 #include "ScriptVM.h"
 #include "ReflectionBridge.h"
 #include "lua.h"
@@ -83,6 +84,7 @@ namespace Engine {
     /** @brief Own the Luau VM, host bindings, module cache and live instance references. */
     struct ScriptVM::Impl {
         lua_State *vm = luaL_newstate();
+        ScriptCallContext context = ContextAccess::Frame(vm);
         bool sealed{};
         std::string error;
         Resolver resolver;
@@ -193,7 +195,7 @@ namespace Engine {
 
     /** @brief Initialize the VM with selected libraries and module loading. */
     ScriptVM::ScriptVM() : m_impl(std::make_unique<Impl>()) {
-        auto L = GetState();
+        auto L = m_impl->vm;
         if (!L) throw std::bad_alloc();
         auto open = [L](lua_CFunction fn, const char *name) {
             lua_pushcfunction(L, fn, name);
@@ -217,15 +219,15 @@ namespace Engine {
     ScriptVM::~ScriptVM() = default;
 
     /** @brief Provide direct VM access for host bindings. */
-    lua_State *ScriptVM::GetState() const noexcept {
-        return m_impl->vm;
+    ScriptCallContext *ScriptVM::Context() const noexcept {
+        return &m_impl->context;
     }
 
     /** @brief Freeze global bindings while keeping host objects live. */
     void ScriptVM::Seal() {
         if (!m_impl->sealed) {
-            luaL_sandbox(GetState());
-            lua_setsafeenv(GetState(), LUA_GLOBALSINDEX, false);
+            luaL_sandbox(m_impl->vm);
+            lua_setsafeenv(m_impl->vm, LUA_GLOBALSINDEX, false);
             m_impl->sealed = true;
         }
     }
@@ -233,7 +235,7 @@ namespace Engine {
     /** @brief Expose a host function to scripts. */
     void ScriptVM::Bind(std::string name, Function function) {
         m_impl->CheckOpen();
-        auto L = GetState();
+        auto L = m_impl->vm;
         auto [it, ok] = m_impl->functions.emplace(name, std::move(function));
         if (!ok) throw std::logic_error("Duplicate script binding");
         lua_pushlightuserdata(L, &it->second);
@@ -251,8 +253,8 @@ namespace Engine {
         ref.resolve = [type, resolve = std::move(resolve)]() {
             return ScriptBridge::ScriptObjectRef::Target{type, resolve()};
         };
-        ScriptBridge::PushObject(GetState(), std::move(ref), type->GetName());
-        lua_setglobal(GetState(), name.c_str());
+        ScriptBridge::PushObject(m_impl->vm, std::move(ref), type->GetName());
+        lua_setglobal(m_impl->vm, name.c_str());
     }
 
     /** @brief Register source for a named import. */
@@ -269,18 +271,18 @@ namespace Engine {
 
     /** @brief Prepare a chunk for execution on the VM stack. */
     bool ScriptVM::PushChunk(const std::string &name, const std::string &source) {
-        return m_impl->PushChunk(GetState(), name, source);
+        return m_impl->PushChunk(m_impl->vm, name, source);
     }
 
     /** @brief Seal globals and load a named module. */
     int ScriptVM::Load(const std::string &name, const std::string &source) {
         Seal();
-        return m_impl->Load(GetState(), name, source);
+        return m_impl->Load(m_impl->vm, name, source);
     }
 
     /** @brief Create an instance that inherits from the module table. */
     int ScriptVM::Instantiate(int module) {
-        auto L = GetState();
+        auto L = m_impl->vm;
         Stack stack(L);
         if (!m_impl->names.contains(module) || m_impl->instances.contains(module)) return 0;
         lua_newtable(L);
@@ -298,7 +300,7 @@ namespace Engine {
     void ScriptVM::Release(int instance) {
         if (m_impl->instances.erase(instance)) {
             m_impl->names.erase(instance);
-            lua_unref(GetState(), instance);
+            lua_unref(m_impl->vm, instance);
         }
     }
 
@@ -309,7 +311,7 @@ namespace Engine {
 
     /** @brief Call a module function or an instance method with host values. */
     bool ScriptVM::Call(int target, const std::string &method, const Arguments &args, Value &result) {
-        auto L = GetState();
+        auto L = m_impl->vm;
         Stack stack(L);
         auto &impl = *m_impl;
         if (!impl.names.contains(target)) {
