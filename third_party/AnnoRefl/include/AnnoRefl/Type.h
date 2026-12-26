@@ -78,6 +78,29 @@ namespace AnnoRefl {
         std::unordered_map<std::string, std::shared_ptr<const ArrayField>> m_array_fields{};
         std::unordered_map<std::string, std::shared_ptr<const Method>> m_methods{};
 
+    public:
+        /** @brief Named access to a field or to an existing getter and optional setter. */
+        struct Property {
+            std::string name, native_type, field, getter, setter, description;
+            bool IsWritable() const noexcept { return !field.empty() || !setter.empty(); }
+        };
+
+        void AddProperty(Property property) {
+            auto name = property.name;
+            m_properties.emplace(std::move(name), std::move(property));
+        }
+
+        const Property *GetProperty(const std::string &name) const {
+            auto it = m_properties.find(name);
+            if (it != m_properties.end()) return &it->second;
+            for (const auto &base : m_base_type) {
+                if (auto *property = base->GetProperty(name)) return property;
+            }
+            return nullptr;
+        }
+
+    protected:
+        std::unordered_map<std::string, Property> m_properties{};
         std::string m_name{};
         // The size of the type in bytes
         size_t m_size = 0;

@@ -300,8 +300,11 @@ function(add_reflection_parser)
     set(CONFIG_GENERATED_CODE_DIR ${generated_code_dir}/${target_name})
     generate_cpp_names("${reflection_search_files}")
 
-    set(DECLARATION_FILE "${target_name}.d.luau")
-    set(DECLARATION_OUTPUT_PATH "${CONFIG_GENERATED_CODE_DIR}/${DECLARATION_FILE}")
+    file(GLOB_RECURSE parser_sources CONFIGURE_DEPENDS "${_ANROREFL_PARSER_CMAKE_DIR}/*.py")
+    set(extension_outputs)
+    foreach(suffix IN LISTS ANNOREFL_GENERATOR_SUFFIXES)
+        list(APPEND extension_outputs "${CONFIG_GENERATED_CODE_DIR}/${target_name}${suffix}")
+    endforeach()
 
     # set up task stamped file, which is used to check if the parser needs to run
     set(TASK_STAMPED_FILE "${CONFIG_GENERATED_CODE_DIR}/task_stamped")
@@ -320,7 +323,7 @@ function(add_reflection_parser)
     add_custom_command(
         OUTPUT ${TASK_STAMPED_FILE}
         # Track declarations as outputs of the same reflection pass.
-        BYPRODUCTS ${DECLARATION_OUTPUT_PATH}
+        BYPRODUCTS ${extension_outputs}
 
         COMMAND ${CMAKE_COMMAND} -E echo " ********** Precompile started ********** "
         COMMAND ${CMAKE_COMMAND} -E echo "[Precompile]: run parser python script"
@@ -332,7 +335,7 @@ function(add_reflection_parser)
 
         WORKING_DIRECTORY ${_ANROREFL_PARSER_CMAKE_DIR}
         # The config includes parser arguments and parent type lists.
-        DEPENDS ${reflection_search_files} ${template_files} ${CONFIG_GENERATED_CODE_DIR}/config.json
+        DEPENDS ${parser_sources} ${ANNOREFL_GENERATOR} ${reflection_search_files} ${template_files} ${CONFIG_GENERATED_CODE_DIR}/config.json
         COMMENT "Files need reflection have changed, re-run reflection parser"
     )
 
@@ -426,7 +429,7 @@ function(filter_files_with_reflection_macros input_list output_list)
     set(filtered_list)
     foreach(file_path IN LISTS ${input_list})
         file(READ ${file_path} file_content)
-        if("${file_content}" MATCHES "REFL_SER_CLASS")
+        if("${file_content}" MATCHES "REFL_(SER_)?CLASS")
             list(APPEND filtered_list ${file_path})
         endif()
     endforeach()

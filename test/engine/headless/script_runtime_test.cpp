@@ -60,23 +60,23 @@ Probe.Properties = {
 
 function Probe:OnStart()
     self.starts = (self.starts or 0) + 1
-    self.gameObject.m_name = "started:" .. self.label
+    self.gameObject.name = "started:" .. self.label
     -- A nil handle clears the parent.
     self.gameObject:SetParent(nil)
 end
 
 function Probe:OnUpdate()
     self.updates = (self.updates or 0) + 1
-    self.gameObject.m_name = string.format("%s|%d|%g", self.label, self.updates, self.speed)
+    self.gameObject.name = string.format("%s|%d|%g", self.label, self.updates, self.speed)
 end
 
 function Probe:OnScriptCall(text)
     self.called = (self.called or 0) + 1
-    self.gameObject.m_name = "called:" .. tostring(text)
+    self.gameObject.name = "called:" .. tostring(text)
 end
 
 function Probe:OnStop()
-    self.gameObject.m_name = "stopped"
+    self.gameObject.name = "stopped"
 end
 
 Probe.Public = { OnScriptCall = Probe.OnScriptCall }
@@ -87,8 +87,8 @@ return Probe
 local Motion = {}
 
 function Motion:OnUpdate()
-    local transform = self.gameObject:GetTransformRef()
-    transform:SetPosition(transform:GetPosition() + vector.create(0, 0, Engine.GetDeltaTime()))
+    local transform = self.gameObject.transform
+    transform.position = transform.position + vector.create(0, 0, Engine.Time.GetDeltaTime())
 end
 
 return Motion
@@ -114,12 +114,12 @@ Observer.Properties = {
 function Observer:OnUpdate()
     local name = nil
     if self.target ~= nil then
-        name = self.target.m_name
+        name = self.target.name
     end
     if name == nil then
-        self.gameObject.m_name = "target-gone"
+        self.gameObject.name = "target-gone"
     else
-        self.gameObject.m_name = name
+        self.gameObject.name = name
     end
 end
 
@@ -135,8 +135,8 @@ DeadCaller.Properties = {
 
 function DeadCaller:OnUpdate()
     -- Expired proxies return nil for fields and report method calls as errors.
-    local transform = self.target:GetTransform()
-    self.gameObject.m_name = tostring(transform ~= nil)
+    local transform = self.target:GetParent() or self.target.transform
+    self.gameObject.name = tostring(transform ~= nil)
 end
 
 return DeadCaller

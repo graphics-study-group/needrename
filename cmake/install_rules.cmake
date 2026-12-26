@@ -289,7 +289,7 @@ install(
 # Install generated and handwritten Luau definitions together.
 set(ENGINE_LUAU_DEFINITIONS_DIR "share/needrename/luau-definitions")
 install(
-    DIRECTORY "${ENGINE_SOURCE_DIR}/Script/luau/"
+    DIRECTORY "${ENGINE_SOURCE_DIR}/Framework/Script/Luau/"
     DESTINATION "${ENGINE_LUAU_DEFINITIONS_DIR}"
     COMPONENT sdk
     FILES_MATCHING

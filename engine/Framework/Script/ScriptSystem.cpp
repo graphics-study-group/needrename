@@ -1,4 +1,5 @@
 #include "ScriptSystem.h"
+#include <Script/Binding/ScriptBindingRegistry.h>
 
 #include "Component/ScriptComponent.h"
 #include "Asset/ScriptImporter.h"
@@ -86,6 +87,8 @@ namespace Engine {
 
     /** @brief Connect framework assets and component instances to a shared script VM. */
     struct ScriptEnvironment::impl {
+        ScriptBindingRegistry bindings;
+        ScriptBridge::ProxyHooks hooks{};
         ScriptVM &system;
         ScriptCallContext *state;
 
@@ -423,7 +426,7 @@ namespace Engine {
         m_systems(systems), pimpl(std::make_unique<impl>(m_vm)) {
         ScriptCallContext *L = pimpl->state;
         pimpl->lifetime = Lifetime();
-        ScriptBridge::BindHandles(L);
+        ScriptBridge::BindHandles(L, pimpl->hooks, pimpl->bindings);
         pimpl->RegisterFacade(gameplay);
         pimpl->RegisterEngineModules();
         pimpl->InstallRequire();

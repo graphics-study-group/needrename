@@ -41,6 +41,9 @@ namespace AnnoRefl
         % for class_type in parser.file_type_map[file_path]:
         void TypeRegistrar::RegisterMethodField_${class_type.mangled_name}(std::shared_ptr<Type> type)
         {
+            % for prop in class_type.properties.values():
+            type->AddProperty({${prop["initializer"]}});
+            % endfor
             % for constructor in class_type.constructors:
             type->AddConstructor<\
                 % for i in range(len(constructor.arg_types)):

@@ -42,7 +42,7 @@ function Catching:OnStart()
         error("caught by the script")
     end)
     self.caught = (not ok) and tostring(message):find("caught by the script") ~= nil
-    self.gameObject.m_name = tostring(self.caught)
+    self.gameObject.name = tostring(self.caught)
 end
 
 function Catching:OnUpdate()
@@ -50,7 +50,7 @@ function Catching:OnUpdate()
     local ok = pcall(error, "caught again")
     self.updates = (self.updates or 0) + 1
     if not ok then
-        self.gameObject.m_name = "alive:" .. tostring(self.updates)
+        self.gameObject.name = "alive:" .. tostring(self.updates)
     end
 end
 

@@ -23,7 +23,7 @@ namespace Engine {
      * GameObject can only be created by Scene's factory function.
      * GameObject's reference or pointer can only be obtained from Scene via ObjectHandle.
      */
-    class FRAMEWORK_API REFL_SER_CLASS(REFL_WHITELIST) GameObject {
+    class FRAMEWORK_API REFL_CLASS(Script) GameObject {
         REFL_SER_BODY(GameObject)
     protected:
         friend class Scene;
@@ -64,7 +64,7 @@ namespace Engine {
          * @brief Get the reference to the Transform in the TransformComponent of the GameObject.
          * @return The reference to the Transform.
          */
-        REFL_ENABLE Transform &GetTransformRef();
+        REFL_GETTER(transform) Transform &GetTransformRef();
 
         /**
          * @brief Get the world Transform of the GameObject.
@@ -77,13 +77,13 @@ namespace Engine {
          * @brief Set the parent GameObject of the GameObject.
          * @param parent The parent GameObject handle.
          */
-        REFL_ENABLE void SetParent(ObjectHandle parent);
+        REFL_METHOD(SetParent) void SetParent(ObjectHandle parent);
 
         /**
          * @brief Get the parent GameObject handle.
          * @return The parent GameObject handle.
          */
-        REFL_ENABLE ObjectHandle GetParent() const noexcept;
+        REFL_METHOD(GetParent) ObjectHandle GetParent() const noexcept;
 
         /**
          * @brief Get the child GameObject handles.
@@ -123,7 +123,7 @@ namespace Engine {
         void load_from_archive(AnnoRefl::Archive &archive);
 
     public:
-        REFL_SER_ENABLE std::string m_name{};
+        REFL_PROPERTY(name) SER_ENABLE std::string m_name{};
         REFL_SER_ENABLE ObjectHandle m_parentGameObject{};
         REFL_SER_ENABLE std::vector<ObjectHandle> m_childGameObject{};
 

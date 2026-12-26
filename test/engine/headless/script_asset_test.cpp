@@ -48,7 +48,7 @@ Probe.Properties = {
 }
 
 function Probe:OnStart()
-    self.gameObject.m_name = self.label .. "|" .. tostring(self.speed)
+    self.gameObject.name = self.label .. "|" .. tostring(self.speed)
 end
 
 Probe.Public = Script.Expose({
@@ -78,9 +78,9 @@ function Main:OnStart()
     assert(not pcall(function() peer.speed = 7 end))
     assert(not pcall(function() peer:OnStart() end))
     if relative == absolute and relative.id == absolute.id then
-        self.gameObject.m_name = "shared"
+        self.gameObject.name = "shared"
     else
-        self.gameObject.m_name = "distinct"
+        self.gameObject.name = "distinct"
     end
 end
 

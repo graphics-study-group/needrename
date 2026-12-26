@@ -43,11 +43,11 @@ Reader.Properties = {
 function Reader:OnUpdate()
     local total = 0
     for _ = 1, self.iterations do
-        if self.gameObject.m_name ~= nil then
+        if self.gameObject.name ~= nil then
             total = total + 1
         end
     end
-    self.gameObject.m_name = tostring(total)
+    self.gameObject.name = tostring(total)
 end
 
 return Reader

@@ -1,3 +1,5 @@
+#include <Script/Binding/ScriptBindingRegistry.h>
+#include <Core/Math/Transform.h>
 #include "ScriptBridge.h"
 
 #include "ScriptSystem.h"
@@ -260,8 +262,11 @@ namespace Engine::ScriptBridge {
     }
 
     /** @brief Register scene handle conversions with the reflection bridge. */
-    void BindHandles(ScriptCallContext *L) {
-        static const ProxyHooks hooks{
+    void BindHandles(ScriptCallContext *L, ProxyHooks &hooks, ScriptBindingRegistry &registry) {
+#include <meta_core/meta_core.script.inc>
+#include <meta_framework/meta_framework.script.inc>
+        hooks = ProxyHooks{
+            &registry,
             [](const Type &type) {
                 return type.GetName() == "Engine::AssetRef" || type.GetName() == "Engine::ObjectHandle" || type.GetName() == "Engine::ComponentHandle";
             },

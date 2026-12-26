@@ -9,6 +9,10 @@
 #include "Luau/TypeCheckLimits.h"
 
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <nlohmann/json.hpp>
+#include <map>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -23,6 +27,8 @@ namespace {
     }
 
     struct EngineFileResolver final : Luau::FileResolver {
+        std::map<std::string, std::filesystem::path> roots;
+
         std::optional<Luau::SourceCode> readSource(const Luau::ModuleName &name) override {
             std::optional<std::string> source = readFile(name);
             if (!source) {
@@ -40,6 +46,16 @@ namespace {
             }
             std::string path{expr->value.data, expr->value.size};
 
+            for (const auto &[prefix, root] : roots) {
+                if (path.starts_with(prefix)) {
+                    auto local = std::filesystem::path(path.substr(prefix.size())).lexically_normal();
+                    if (local.is_absolute() || local.empty() || *local.begin() == "..") return std::nullopt;
+                    if (local.extension() != ".luau") local += ".luau";
+                    auto source = root / local;
+                    if (!std::filesystem::is_regular_file(source)) return std::nullopt;
+                    return Luau::ModuleInfo{source.lexically_normal().generic_string()};
+                }
+            }
             FileNavigationContext navigation{context->name};
             Luau::Require::ErrorHandler nullErrorHandler{};
             Luau::Require::Navigator navigator(navigation, nullErrorHandler);
@@ -140,6 +156,8 @@ namespace {
 
 int main(int argc, char **argv) {
     Luau::Mode mode = Luau::Mode::Nonstrict;
+    std::string manifest;
+    std::string environment = "Game";
     for (int i = 1; i < argc; i++) {
         if (std::strcmp(argv[i], "--help") == 0) {
             std::printf("Usage: %s [--mode=strict|nonstrict] <file.d.luau | file.luau> ...\n", argv[0]);
@@ -151,6 +169,10 @@ int main(int argc, char **argv) {
             mode = Luau::Mode::Strict;
         } else if (std::strcmp(argv[i], "--mode=nonstrict") == 0) {
             mode = Luau::Mode::Nonstrict;
+        } else if (std::string_view(argv[i]).starts_with("--manifest=")) {
+            manifest = argv[i] + 11;
+        } else if (std::string_view(argv[i]).starts_with("--environment=")) {
+            environment = argv[i] + 14;
         } else if (argv[i][0] == '-' && argv[i][1] != '\0') {
             std::fprintf(stderr, "Error: unrecognized option '%s'.\n", argv[i]);
             return 1;
@@ -164,6 +186,24 @@ int main(int argc, char **argv) {
     }
 
     EngineFileResolver file_resolver;
+    if (!manifest.empty()) {
+        try {
+            std::ifstream input(manifest);
+            auto config = nlohmann::json::parse(input);
+            auto base = std::filesystem::path(manifest).parent_path();
+            for (const auto &[prefix, root] : config.at("roots").items()) {
+                file_resolver.roots[prefix] = base / root.get<std::string>();
+            }
+            std::vector<std::string> definitions;
+            for (const auto &file : config.at("environments").at(environment)) {
+                definitions.push_back((base / file.get<std::string>()).generic_string());
+            }
+            files.insert(files.begin(), definitions.begin(), definitions.end());
+        } catch (const std::exception &error) {
+            std::fprintf(stderr, "Invalid manifest %s: %s\n", manifest.c_str(), error.what());
+            return 1;
+        }
+    }
     EngineConfigResolver config_resolver{mode};
     Luau::FrontendOptions frontend_options;
     frontend_options.runLintChecks = true;

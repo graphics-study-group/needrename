@@ -158,6 +158,8 @@ endif()
 include(cmake/ShaderTooling.cmake)
 
 if (NOT ENGINE_HOST_TOOLS_ONLY)
+    set(ANNOREFL_GENERATOR "${CMAKE_SOURCE_DIR}/tools/script_codegen/generator.py")
+    set(ANNOREFL_GENERATOR_SUFFIXES ".script.inc" ".d.luau")
     add_subdirectory(engine)
     include(cmake/RuntimeData.cmake)
     include(cmake/RuntimeAssembly.cmake)

@@ -39,7 +39,7 @@ namespace Engine::ScriptBridge {
      *
      * @param L Host VM.
      */
-    void BindHandles(ScriptCallContext *L);
+    void BindHandles(ScriptCallContext *L, ProxyHooks &hooks, ScriptBindingRegistry &registry);
 
     /**
      * @brief Push a property onto the Luau stack.

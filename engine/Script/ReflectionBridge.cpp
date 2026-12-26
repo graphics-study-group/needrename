@@ -1,3 +1,4 @@
+#include "Binding/ScriptBindingRegistry.h"
 #include "Private/ReflectionNative.h"
 #include "ReflectionBridge.h"
 #include "lua.h"
@@ -424,7 +425,9 @@ namespace Engine::ScriptBridge {
         void PushSnapshot(lua_State *L, const std::shared_ptr<const Type> &type, void *data) {
             lua_newtable(L);
             const int table_index = lua_gettop(L);
-            for (const auto &[name, field] : type->GetAllFields()) {
+            const auto *hooks = Hooks(L);
+            const auto *bindings = hooks ? hooks->bindings : nullptr;
+            if (!bindings) for (const auto &[name, field] : type->GetAllFields()) {
                 Var member = field->GetVar(data);
                 PushVar(L, member);
                 lua_setfield(L, table_index, name.c_str());
@@ -566,7 +569,9 @@ namespace Engine::ScriptBridge {
             lua_newtable(L);
             const int fields_index = lua_gettop(L);
 
-            for (const auto &[name, field] : type->GetAllFields()) {
+            const auto *hooks = Hooks(L);
+            const auto *bindings = hooks ? hooks->bindings : nullptr;
+            if (!bindings) for (const auto &[name, field] : type->GetAllFields()) {
                 auto *binding = new (lua_newuserdatadtor(L, sizeof(FieldBinding), [](lua_State *, void *p) {
                     static_cast<FieldBinding *>(p)->~FieldBinding();
                 })) FieldBinding{};
@@ -579,6 +584,8 @@ namespace Engine::ScriptBridge {
             lua_newtable(L);
             const int methods_index = lua_gettop(L);
             for (const auto &[name, overloads] : type->GetMethods()) {
+                auto *visible = bindings ? bindings->MethodName(type->GetName(), name) : name.c_str();
+                if (!visible) continue;
                 auto *binding = new (lua_newuserdatadtor(L, sizeof(MethodBinding), [](lua_State *, void *p) {
                     static_cast<MethodBinding *>(p)->~MethodBinding();
                 })) MethodBinding{};
@@ -586,7 +593,7 @@ namespace Engine::ScriptBridge {
                 binding->name = name;
                 binding->overloads = overloads;
                 lua_pushcclosure(L, MethodCall, name.c_str(), 1);
-                lua_setfield(L, methods_index, name.c_str());
+                lua_setfield(L, methods_index, visible);
             }
 
             lua_setfield(L, metatable_index, METHODS_KEY);
@@ -622,6 +629,13 @@ namespace Engine::ScriptBridge {
                 hooks->crossing(&frame);
             }
             if (type && data != nullptr) {
+                if (auto *hooks = Hooks(L); hooks && hooks->bindings) {
+                    if (auto *property = hooks->bindings->Find(type->GetName(), name)) {
+                        auto frame = ContextAccess::Frame(L);
+                        property->read(frame, *self, data);
+                        return 1;
+                    }
+                }
                 luaL_getmetafield(L, 1, FIELDS_KEY);
                 if (lua_istable(L, -1)) {
                     lua_getfield(L, -1, name);
@@ -664,6 +678,14 @@ namespace Engine::ScriptBridge {
                 luaL_errorL(L, "cannot write '%s': the engine object no longer exists", name);
             }
 
+            if (auto *hooks = Hooks(L); hooks && hooks->bindings) {
+                auto *property = hooks->bindings->Find(type->GetName(), name);
+                if (!property || !property->write) luaL_errorL(L, "unknown or read-only property %s", name);
+                auto frame = ContextAccess::Frame(L);
+                property->write(frame, data);
+                hooks->crossing(&frame);
+                return 0;
+            }
             luaL_getmetafield(L, 1, FIELDS_KEY);
             lua_getfield(L, -1, name);
             auto *binding = static_cast<FieldBinding *>(lua_touserdata(L, -1));

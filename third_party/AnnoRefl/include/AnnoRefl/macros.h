@@ -9,7 +9,16 @@
 #define SER_DEFAULT "DefaultSerialization"
 #define SER_CUSTOM "CustomSerialization"
 
+// Member contracts are separate from serialization. The first argument
+// supplies the reflected name, subsequent arguments are optional metadata.
+#define REFL_CLASS(mode) REFL_SER_CLASS(REFL_WHITELIST " " #mode)
+#define REFL_PROPERTY(...) ANNO_MEMBER("Field", __VA_ARGS__)
+#define REFL_GETTER(...) ANNO_MEMBER("Getter", __VA_ARGS__)
+#define REFL_SETTER(...) ANNO_MEMBER("Setter", __VA_ARGS__)
+#define REFL_METHOD(...) ANNO_MEMBER("Method", __VA_ARGS__)
+
 #if defined(__clang__)
+#define ANNO_MEMBER(kind, ...) [[clang::annotate("%MEMBER " kind " " #__VA_ARGS__)]] REFL_ENABLE
 #define REFL_SER_CLASS(...) [[clang::annotate("%REFL_SER_CLASS " __VA_ARGS__)]]
 #define REFL_ENABLE [[clang::annotate("%REFLECTION ENABLE")]]
 #define REFL_DISABLE [[clang::annotate("%REFLECTION DISABLE")]]
@@ -18,6 +27,7 @@
 #define REFL_SER_ENABLE [[clang::annotate("%REFLECTION ENABLE"), clang::annotate("%SERIALIZATION ENABLE")]]
 #define REFL_SER_DISABLE [[clang::annotate("%REFLECTION DISABLE"), clang::annotate("%SERIALIZATION DISABLE")]]
 #else
+#define ANNO_MEMBER(...)
 #define REFL_SER_CLASS(...)
 #define REFL_ENABLE
 #define REFL_DISABLE

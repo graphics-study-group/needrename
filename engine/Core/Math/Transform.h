@@ -75,7 +75,7 @@ namespace Engine {
      *
      * @endinternal
      */
-    class CORE_API REFL_SER_CLASS(REFL_BLACKLIST) Transform {
+    class CORE_API REFL_SER_CLASS(REFL_BLACKLIST " Script") Transform {
         REFL_SER_BODY(Transform)
     public:
         Transform() = default;
@@ -99,7 +99,7 @@ namespace Engine {
         /// @brief Set the position component of transform
         /// @param position
         /// @return this for chaining set operations
-        Transform &SetPosition(glm::vec3 position);
+        REFL_SETTER(position) Transform &SetPosition(glm::vec3 position);
 
         /// @brief Set the position component of transform with nautical euler angles (Tait–Bryan angles)
         /// , in pitch-roll-yaw (X-Y-Z) order.
@@ -124,7 +124,7 @@ namespace Engine {
 
         /// @brief Get the position component
         /// @return position
-        const glm::vec3 &GetPosition() const;
+        REFL_GETTER(position) const glm::vec3 &GetPosition() const;
 
         /// @brief Get the euler angle representation of rotation
         /// @return a copy of euler angle in pitch-roll-yaw order.

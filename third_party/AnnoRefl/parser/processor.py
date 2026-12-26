@@ -4,7 +4,9 @@ import shlex
 import clang.cindex as CX
 from pathlib import Path
 from mako.template import Template
-from declarations import DeclarationModule
+import json
+import runpy
+import csv
 from reflection.Type import Type, Enum, Method, Field
 
 
@@ -79,6 +81,9 @@ class ReflectionParser:
 
     def traverse_class(self, node: CX.Cursor, args: list):
         current_type = Type(node.type)
+        current_type.metadata = set(args)
+        current_type.properties = {}
+        current_type.named_methods = {}
         # check if the class has been parsed
         # some clang bug may cause the same class to be parsed multiple times
         if self.types.get(current_type.full_name) is not None:
@@ -105,6 +110,26 @@ class ReflectionParser:
             # check if the field, constructor, or method should be reflected
             if not self.is_reflection(child, mode):
                 continue
+            for attr in child.get_children():
+                if attr.kind != CX.CursorKind.ANNOTATE_ATTR or not attr.spelling.startswith("%MEMBER "):
+                    continue
+                _, kind, raw = attr.spelling.split(" ", 2)
+                values = next(csv.reader([raw], skipinitialspace=True))
+                name, *tags = values
+                if not name.isidentifier():
+                    raise ValueError(f"Invalid member name {name}")
+                description = next((tag for tag in tags if tag != "NoScript"), child.brief_comment or "")
+                if kind == "Method":
+                    current_type.named_methods[name] = (Method(child), tags, description)
+                    continue
+                prop = current_type.properties.setdefault(name, dict(name=name, tags=[], description="", Field="", Getter="", Setter=""))
+                if prop[kind]:
+                    raise ValueError(f"Duplicate {kind} for {name}")
+                prop[kind] = child.spelling
+                prop["tags"].extend(tags)
+                if kind != "Setter":
+                    prop["description"] = description
+                    prop["type"] = Type(child.type if kind == "Field" else child.result_type).full_name
             # if the node is not a forward declaration, it must have one of the following kinds
             # because every reflected class has a backdoor constructor in REFL_SER_BODY() macro
             if child.kind == CX.CursorKind.FIELD_DECL:
@@ -124,6 +149,11 @@ class ReflectionParser:
                 current_type.methods.append(Method(child))
                 flag = True
         
+        for prop in current_type.properties.values():
+            if bool(prop["Field"]) == bool(prop["Getter"]) or (prop["Field"] and prop["Setter"]):
+                raise ValueError(f"Expected a field or a getter for {prop['name']}")
+            prop["initializer"] = ", ".join(json.dumps(prop[key], ensure_ascii=False)
+                for key in ("name", "type", "Field", "Getter", "Setter", "description"))
         if serialization_mode == "DefaultSerialization":
             for child in node.get_children():
                 if not self.is_serialized(child, mode):
@@ -191,7 +221,8 @@ class ReflectionParser:
         with open(os.path.join(generated_temp_dir, "reflection_init.inc"), "w") as f:
             f.write(template_init.render(parser=self))
 
-        self.generate_declarations(config)
+        if config.get("generator"):
+            runpy.run_path(config["generator"])["generate"](self, config)
         
         with open("template/registrar_impl.ipp.template", "r") as f:
             template_impl = Template(f.read())
@@ -228,39 +259,6 @@ class ReflectionParser:
                         serialization=config["generated_code_dir"] + "/" + file["output_impl_file"]["serialization"] if has_serialization else None,
                     )
                 )
-
-    def generate_declarations(self, config):
-        """Emit the module's Luau declarations next to its registration code.
-
-        The file is written into the staging directory like every other generated
-        file, so the copy-if-changed step in parser_main.py applies to it too.
-        """
-        declarations = DeclarationModule(self)
-
-        for cpp_name in sorted(declarations.unmapped_types):
-            sites = ", ".join(sorted(declarations.unmapped_types[cpp_name]))
-            print(
-                "[parser] Warning: reflected type '%s' has no Luau declaration mapping; "
-                "it is declared as '%s' (used by %s)"
-                % (cpp_name, "any", sites)
-            )
-
-        with open("template/type_declarations.d.luau.template", "r") as f:
-            template_declarations = Template(f.read())
-
-        declaration_file = config["declaration_file"]
-        declaration_output_path = os.path.join(config["generated_temp_dir"], declaration_file)
-        dir_name = os.path.dirname(declaration_output_path)
-        if dir_name:
-            os.makedirs(dir_name, exist_ok=True)
-        with open(declaration_output_path, "w") as out:
-            out.write(
-                template_declarations.render(
-                    declarations=declarations,
-                    module_name=config["target_name"],
-                )
-            )
-
 
 def clang_parse(file, config, verbose):
     index = CX.Index.create()

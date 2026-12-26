@@ -74,21 +74,17 @@ anro_add_test(script_pipeline_test LINK "Engine" FOLDER tests/engine/headless)
 if (ENGINE_RHI_BACKEND_VULKAN)
     anro_add_test(default_pipeline_test LINK "Engine" FOLDER tests/engine/headless)
 endif()
-# Load engine declarations in dependency order before checking the pipeline.
 if (NOT EMSCRIPTEN AND TARGET luau_analyze)
-    add_test(
-        NAME luau_analyze_pipeline_scripts
-        COMMAND $<TARGET_FILE:luau_analyze> --mode=strict
-            "${ENGINE_SOURCE_DIR}/Core/__generated__/meta_core/meta_core.d.luau"
-            "${ENGINE_SOURCE_DIR}/Rhi/__generated__/meta_rhi/meta_rhi.d.luau"
-            "${ENGINE_SOURCE_DIR}/Asset/__generated__/meta_asset_core/meta_asset_core.d.luau"
-            "${ENGINE_SOURCE_DIR}/Physics/__generated__/meta_physics/meta_physics.d.luau"
-            "${ENGINE_SOURCE_DIR}/Render/__generated__/meta_render/meta_render.d.luau"
-            "${ENGINE_SOURCE_DIR}/Framework/__generated__/meta_framework/meta_framework.d.luau"
-            "${ENGINE_SOURCE_DIR}/Script/luau/ScriptBehaviour.d.luau"
-            "${ENGINE_SOURCE_DIR}/Script/luau/Engine.d.luau"
-            "${ENGINE_SOURCE_DIR}/Script/luau/RenderPipeline.d.luau"
-            "${CMAKE_SOURCE_DIR}/builtin_assets/pipeline/default_pipeline.luau"
-    )
-    set_tests_properties(luau_analyze_pipeline_scripts PROPERTIES FOLDER tests/engine/headless)
+    include("${CMAKE_SOURCE_DIR}/cmake/EngineScript.cmake")
+    set(script_manifest "${CMAKE_BINARY_DIR}/Luau/manifest.json")
+    engine_script_manifest("${CMAKE_SOURCE_DIR}/projects/test_project/assets" "${script_manifest}")
+    add_test(NAME luau_analyze_pipeline_scripts
+        COMMAND luau_analyze --mode=strict "--manifest=${script_manifest}" --environment=Pipeline
+            "${CMAKE_SOURCE_DIR}/builtin_assets/pipeline/default_pipeline.luau")
+    add_test(NAME luau_analyze_game_scripts
+        COMMAND luau_analyze --mode=strict "--manifest=${script_manifest}" --environment=Game
+            "${ENGINE_SOURCE_DIR}/Framework/Script/Luau/Script.luau"
+            "${ENGINE_SOURCE_DIR}/Framework/Script/Luau/Types.luau"
+            "${CMAKE_SOURCE_DIR}/projects/test_project/assets/scripts/FloatingMotion.luau")
+    set_tests_properties(luau_analyze_pipeline_scripts luau_analyze_game_scripts PROPERTIES FOLDER tests/engine/headless)
 endif()

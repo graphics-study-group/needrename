@@ -11,4 +11,4 @@ add_executable(luau_analyze main.cpp ${LUAU_REQUIRE_SOURCES})
 set_target_properties(luau_analyze PROPERTIES OUTPUT_NAME luau-analyze)
 set_target_properties(luau_analyze PROPERTIES FOLDER tools)
 
-target_link_libraries(luau_analyze PRIVATE Luau.Analysis Luau.CLI.lib Luau.Require)
+target_link_libraries(luau_analyze PRIVATE EngineDepJson Luau.Analysis Luau.CLI.lib Luau.Require)
