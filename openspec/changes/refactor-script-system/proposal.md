@@ -1,0 +1,24 @@
+## Why
+
+The runtime exposes VM internals and mixes asset ownership, scene callbacks and render graph lifetimes. Editor play cycles can retain gameplay state.
+
+## What Changes
+
+- **BREAKING** Separate VM execution from Framework sessions, script assets and component state.
+- Define explicit script properties, public methods, native object lifetimes and environment-specific bindings.
+- Generate declarations from the same descriptions and check shipped scripts offline.
+
+## Capabilities
+
+### New Capabilities
+
+- `script-environments`: environment ownership, authoring and generated contracts.
+
+### Modified Capabilities
+
+- `script-component`: destruction and session transitions.
+- `script-assets`: native source names and stable identities.
+
+## Impact
+
+EngineScript, Framework, Scene, editor, AnnoRefl, render pipelines, projects and CMake. No legacy asset compatibility or parallel execution.
