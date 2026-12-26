@@ -1,9 +1,9 @@
 #include <AnnoRefl/reflection.h>
-#include <Script/ScriptSystem.h>
+#include <Script/ScriptVM.h>
 #include <iostream>
 #include <source_location>
 #include <stdexcept>
-using Engine::ScriptSystem;
+using Engine::ScriptVM;
 namespace {
     void Check(bool valid, std::source_location loc = std::source_location::current()) {
         if (!valid) throw std::runtime_error("Standalone script contract failed on line " + std::to_string(loc.line()));
@@ -40,7 +40,7 @@ int main() {
     );
     Counter counter;
     bool alive = true;
-    ScriptSystem vm;
+    ScriptVM vm;
     vm.BindObject("counter", type, [&]() { return alive ? &counter : nullptr; });
     vm.Bind("twice", [](const auto &args) { return 2 * std::get<double>(args.at(0)); });
     vm.Preload("shared", "return {value=3}");
@@ -48,9 +48,9 @@ int main() {
         if (name != "extra") throw std::runtime_error("missing module");
         return "return {n=4}";
     });
-    ScriptSystem::Value result;
+    ScriptVM::Value result;
     {
-        ScriptSystem other;
+        ScriptVM other;
         other.Preload("shared", "return {value=9}");
         auto mod = other.Load("other", "return {get=function() return require('shared').value end}");
         Check(other.Call(mod, "get", {}, result) && std::get<double>(result) == 9);

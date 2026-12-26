@@ -6,7 +6,7 @@
 #include <Framework/MainClass.h>
 #include <Framework/Scene/LevelAsset.h>
 #include <Framework/Script/Render/RenderGraphFacade.h>
-#include <Framework/Script/ScriptRuntime.h>
+#include <Framework/Script/ScriptSystem.h>
 #include <Framework/World/Scene.h>
 #include <Render/FullRenderSystem.h>
 #include <Render/Pipeline/CommandBuffer.h>
@@ -203,7 +203,7 @@ int main() {
     RGTextureHandle script_present{};
     std::string error{};
     std::unique_ptr<RenderGraph> script_graph = RenderPipelineScript::BuildFromAsset(
-        main_class->GetSystem<ScriptRuntime>(),
+        main_class->GetSystem<ScriptSystem>().Pipeline(),
         main_class->GetSystem<WorldSystem>(),
         *system,
         *pipeline_asset,
@@ -304,7 +304,7 @@ int main() {
     RGTextureHandle broken_present{};
     std::string broken_error{};
     std::unique_ptr<RenderGraph> broken_graph = RenderPipelineScript::BuildFromAsset(
-        main_class->GetSystem<ScriptRuntime>(),
+        main_class->GetSystem<ScriptSystem>().Pipeline(),
         main_class->GetSystem<WorldSystem>(),
         *system,
         *broken_asset,
@@ -343,7 +343,7 @@ int main() {
     RGTextureHandle failing_present{};
     std::string failing_error{};
     std::unique_ptr<RenderGraph> failing_graph = RenderPipelineScript::BuildFromAsset(
-        main_class->GetSystem<ScriptRuntime>(),
+        main_class->GetSystem<ScriptSystem>().Pipeline(),
         main_class->GetSystem<WorldSystem>(),
         *system,
         *failing_asset,

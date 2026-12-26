@@ -11,7 +11,7 @@
 #include <Framework/MainClass.h>
 #include <Framework/Scene/LevelAsset.h>
 #include <Framework/Script/Render/RenderGraphFacade.h>
-#include <Framework/Script/ScriptRuntime.h>
+#include <Framework/Script/ScriptSystem.h>
 #include <Render/FullRenderSystem.h>
 #include <Render/Pipeline/RenderGraph/RenderGraph.h>
 #include <Render/Pipeline/RenderGraph/RenderGraphStruct.hpp>
@@ -217,7 +217,7 @@ int main() {
         RGTextureHandle skip_present{};
         std::string skip_error{};
         std::unique_ptr<RenderGraph> skip_graph = RenderPipelineScript::BuildFromAsset(
-            main_class->GetSystem<ScriptRuntime>(),
+            main_class->GetSystem<ScriptSystem>().Pipeline(),
             main_class->GetSystem<WorldSystem>(),
             *system,
             *pipeline_asset,
@@ -241,7 +241,7 @@ int main() {
         RGTextureHandle overlay_present{};
         std::string overlay_error{};
         std::unique_ptr<RenderGraph> overlay_graph = RenderPipelineScript::BuildFromAsset(
-            main_class->GetSystem<ScriptRuntime>(),
+            main_class->GetSystem<ScriptSystem>().Pipeline(),
             main_class->GetSystem<WorldSystem>(),
             *system,
             *pipeline_asset,

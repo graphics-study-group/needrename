@@ -1,4 +1,4 @@
-#include "ScriptRuntime.h"
+#include "ScriptSystem.h"
 
 #include "Component/ScriptComponent.h"
 #include "Asset/ScriptImporter.h"
@@ -85,12 +85,12 @@ namespace Engine {
     } // namespace
 
     /** @brief Connect framework assets and component instances to a shared script VM. */
-    struct ScriptRuntime::impl {
-        ScriptSystem &system;
+    struct ScriptEnvironment::impl {
+        ScriptVM &system;
         lua_State *state;
 
         /** @brief Attach the runtime to its host script system. */
-        explicit impl(ScriptSystem &scripts) : system(scripts), state(scripts.GetState()) {
+        explicit impl(ScriptVM &scripts) : system(scripts), state(scripts.GetState()) {
         }
 
         /** @brief Identify the script class and asset associated with an instance. */
@@ -240,13 +240,13 @@ namespace Engine {
             return PushAssetModule(*script_asset, false);
         }
 
-        void RegisterFacade();
+        void RegisterFacade(bool gameplay);
         void RegisterEngineModules();
         void InstallRequire();
     };
 
     /** @brief Expose framework services through the Engine global. */
-    void ScriptRuntime::impl::RegisterFacade() {
+    void ScriptEnvironment::impl::RegisterFacade(bool gameplay) {
         lua_newtable(state);
         const int facade_index = lua_gettop(state);
 
@@ -261,10 +261,11 @@ namespace Engine {
         );
         lua_setfield(state, facade_index, "Log");
 
+        if (gameplay) {
         lua_pushcfunction(
             state,
             [](lua_State *L) -> int {
-                auto *runtime = ScriptRuntime::FromState(L);
+                auto *runtime = ScriptEnvironment::FromState(L);
                 auto *time = runtime ? runtime->m_systems.TryGet<TimeSystem>() : nullptr;
                 if (!time) luaL_errorL(L, "Engine.GetDeltaTime requires a TimeSystem");
                 lua_pushnumber(L, time->GetDeltaTimeInSeconds());
@@ -332,13 +333,14 @@ namespace Engine {
         );
         lua_setfield(state, facade_index, "GetGameObject");
 
+        }
         lua_pushvalue(state, facade_index);
         lua_setglobal(state, "Engine");
         lua_pop(state, 1);
     }
 
     /** @brief Cache ScriptBehaviour for engine imports. */
-    void ScriptRuntime::impl::RegisterEngineModules() {
+    void ScriptEnvironment::impl::RegisterEngineModules() {
         if (!system.PushChunk(std::string{"@"} + detail::SCRIPT_BEHAVIOUR_MODULE, detail::SCRIPT_BEHAVIOUR_SOURCE)) {
             throw std::runtime_error(system.LastError());
         }
@@ -353,12 +355,12 @@ namespace Engine {
     }
 
     /** @brief Install the framework import handler. */
-    void ScriptRuntime::impl::InstallRequire() {
+    void ScriptEnvironment::impl::InstallRequire() {
         lua_pushcfunction(
             state,
             [](lua_State *L) -> int {
                 const char *path = luaL_checkstring(L, 1);
-                auto *runtime = ScriptRuntime::FromState(L);
+                auto *runtime = ScriptEnvironment::FromState(L);
                 if (runtime == nullptr) {
                     luaL_errorL(L, "require: the script runtime is gone");
                 }
@@ -380,25 +382,25 @@ namespace Engine {
     }
 
     /** @brief Find the runtime associated with a Luau state. */
-    ScriptRuntime *ScriptRuntime::FromState(lua_State *state) noexcept {
-        return static_cast<ScriptRuntime *>(lua_callbacks(state)->userdata);
+    ScriptEnvironment *ScriptEnvironment::FromState(lua_State *state) noexcept {
+        return static_cast<ScriptEnvironment *>(lua_callbacks(state)->userdata);
     }
 
     /** @brief Install framework bindings before sealing the VM. */
-    ScriptRuntime::ScriptRuntime(ScriptSystem &system, SystemManager &systems) :
-        m_systems(systems), pimpl(std::make_unique<impl>(system)) {
+    ScriptEnvironment::ScriptEnvironment(SystemManager &systems, bool gameplay) :
+        m_systems(systems), pimpl(std::make_unique<impl>(m_vm)) {
         lua_State *L = pimpl->state;
         ScriptBridge::BindHandles(L);
-        pimpl->RegisterFacade();
+        pimpl->RegisterFacade(gameplay);
         pimpl->RegisterEngineModules();
         pimpl->InstallRequire();
 
-        system.Seal();
+        m_vm.Seal();
         lua_callbacks(L)->userdata = this;
     }
 
     /** @brief Release the runtime's references to script objects. */
-    ScriptRuntime::~ScriptRuntime() {
+    ScriptEnvironment::~ScriptEnvironment() {
         if (pimpl == nullptr) {
             return;
         }
@@ -420,32 +422,32 @@ namespace Engine {
     }
 
     /** @brief Return the shared Luau state. */
-    lua_State *ScriptRuntime::GetState() const noexcept {
+    lua_State *ScriptEnvironment::GetState() const noexcept {
         return pimpl->state;
     }
 
     /** @brief Report an error from a framework binding. */
-    void ScriptRuntime::ReportError(const std::string &message) const {
+    void ScriptEnvironment::ReportError(const std::string &message) const {
         ReportScriptError(message);
     }
 
     /** @brief Return the number of accesses across the proxy boundary. */
-    uint64_t ScriptRuntime::GetProxyCrossingCount() const noexcept {
+    uint64_t ScriptEnvironment::GetProxyCrossingCount() const noexcept {
         return pimpl->proxy_crossings;
     }
 
     /** @brief Count a crossing between Luau and a host proxy. */
-    void ScriptRuntime::IncrementProxyCrossingCount() noexcept {
+    void ScriptEnvironment::IncrementProxyCrossingCount() noexcept {
         pimpl->proxy_crossings++;
     }
 
     /** @brief Start a fresh count of proxy crossings. */
-    void ScriptRuntime::ResetProxyCrossingCount() noexcept {
+    void ScriptEnvironment::ResetProxyCrossingCount() noexcept {
         pimpl->proxy_crossings = 0;
     }
 
     /** @brief Read the property schema and defaults from a script class. */
-    bool ScriptRuntime::ReadPropertyDeclarations(
+    bool ScriptEnvironment::ReadPropertyDeclarations(
         const ScriptAsset &asset, std::vector<ScriptPropertyDeclaration> &out
     ) {
         out.clear();
@@ -516,19 +518,19 @@ namespace Engine {
     }
 
     /** @brief Cache property declarations on first access to an asset. */
-    const std::vector<ScriptPropertyDeclaration> &ScriptRuntime::Properties(const ScriptAsset &asset) {
+    const std::vector<ScriptPropertyDeclaration> &ScriptEnvironment::Properties(const ScriptAsset &asset) {
         auto [it, inserted] = pimpl->properties.try_emplace(asset.GetGUID());
         if (inserted) ReadPropertyDeclarations(asset, it->second);
         return it->second;
     }
 
     /** @brief Push the class table for a script asset. */
-    bool ScriptRuntime::PushAssetClass(ScriptAsset &asset) {
+    bool ScriptEnvironment::PushAssetClass(ScriptAsset &asset) {
         return pimpl->PushAssetModule(asset);
     }
 
     /** @brief Bind a component to a script instance with scene overrides and class defaults. */
-    ScriptInstanceHandle ScriptRuntime::Instantiate(ScriptAsset &asset, ScriptComponent &component) {
+    ScriptInstanceHandle ScriptEnvironment::Instantiate(ScriptAsset &asset, ScriptComponent &component) {
         lua_State *L = pimpl->state;
         const int base = lua_gettop(L);
 
@@ -587,7 +589,7 @@ namespace Engine {
     }
 
     /** @brief Run OnStop and release the instance reference. */
-    void ScriptRuntime::DestroyInstance(ScriptInstanceHandle instance) {
+    void ScriptEnvironment::DestroyInstance(ScriptInstanceHandle instance, bool started) {
         const auto it = pimpl->instances.find(instance);
         if (it == pimpl->instances.end()) {
             return;
@@ -596,7 +598,7 @@ namespace Engine {
         lua_State *L = pimpl->state;
         const int base = lua_gettop(L);
         lua_getref(L, instance);
-        if (lua_istable(L, -1)) {
+        if (started && lua_istable(L, -1)) {
             lua_getfield(L, -1, "OnStop");
             if (lua_isfunction(L, -1)) {
                 lua_pushvalue(L, -2);
@@ -610,7 +612,7 @@ namespace Engine {
     }
 
     /** @brief Dispatch a lifecycle callback on a live instance. */
-    bool ScriptRuntime::CallCallback(ScriptInstanceHandle instance, const char *callback_name) {
+    bool ScriptEnvironment::CallCallback(ScriptInstanceHandle instance, const char *callback_name) {
         const auto it = pimpl->instances.find(instance);
         if (it == pimpl->instances.end()) {
             return false;
@@ -635,7 +637,18 @@ namespace Engine {
     }
 
     /** @brief Apply a property value to a live instance. */
-    bool ScriptRuntime::PushProperty(
+    bool ScriptEnvironment::ReadProperty(ScriptInstanceHandle instance, const ScriptPropertyDeclaration &property, ScriptPropertyValue &value) {
+        if (!pimpl->instances.contains(instance)) return false;
+        auto *vm = pimpl->state;
+        const int base = lua_gettop(vm);
+        lua_getref(vm, instance);
+        lua_getfield(vm, -1, property.name.c_str());
+        const bool ok = ScriptBridge::ReadPropertyValue(vm, lua_gettop(vm), property.kind, value);
+        lua_settop(vm, base);
+        return ok;
+    }
+
+    bool ScriptEnvironment::PushProperty(
         ScriptInstanceHandle instance, const std::string &name, const ScriptPropertyValue &value
     ) {
         if (!pimpl->instances.contains(instance)) {
@@ -655,14 +668,14 @@ namespace Engine {
     }
 
     /** @brief Look up the class name associated with an instance. */
-    const std::string &ScriptRuntime::GetInstanceClassName(ScriptInstanceHandle instance) const {
+    const std::string &ScriptEnvironment::GetInstanceClassName(ScriptInstanceHandle instance) const {
         static const std::string EMPTY{};
         const auto it = pimpl->instances.find(instance);
         return it == pimpl->instances.end() ? EMPTY : it->second.class_name;
     }
 
     /** @brief Dispatch a method to matching script components in the main scene. */
-    uint32_t ScriptRuntime::InvokeByClassName(
+    uint32_t ScriptEnvironment::InvokeByClassName(
         const std::string &class_name, const std::string &method, const std::vector<ScriptValue> &args
     ) {
         auto world = m_systems.TryGet<WorldSystem>();
@@ -712,5 +725,41 @@ namespace Engine {
             lua_settop(L, base);
         }
         return invoked;
+    }
+    ScriptEnvironment &ScriptSystem::Game() {
+        if (!m_game) m_game = std::make_unique<ScriptEnvironment>(m_systems, true);
+        return *m_game;
+    }
+
+    ScriptEnvironment *ScriptSystem::ActiveGame() {
+        return m_playing ? &Game() : nullptr;
+    }
+
+    ScriptEnvironment &ScriptSystem::Pipeline() {
+        if (!m_pipeline) m_pipeline = std::make_unique<ScriptEnvironment>(m_systems, false);
+        return *m_pipeline;
+    }
+
+    ScriptEnvironment &ScriptSystem::Inspection() {
+        if (m_playing) return Game();
+        if (!m_editor) m_editor = std::make_unique<ScriptEnvironment>(m_systems, false);
+        return *m_editor;
+    }
+
+    void ScriptSystem::BeginPlay(Scene &scene) {
+        if (m_playing) return;
+        m_playing = true;
+        for (const auto &component : scene.GetComponents()) {
+            if (auto *script = dynamic_cast<ScriptComponent *>(component.get())) script->PrepareInstance();
+        }
+    }
+
+    void ScriptSystem::EndPlay(Scene &scene) {
+        if (!m_playing) return;
+        for (const auto &component : scene.GetComponents()) {
+            if (auto *script = dynamic_cast<ScriptComponent *>(component.get())) script->StopInstance();
+        }
+        m_playing = false;
+        m_game.reset();
     }
 } // namespace Engine

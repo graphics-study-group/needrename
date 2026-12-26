@@ -1,6 +1,6 @@
 #include "ScriptBridge.h"
 
-#include "ScriptRuntime.h"
+#include "ScriptSystem.h"
 
 #include <AnnoRefl/reflection.h>
 #include <Framework/Component/Component.h>
@@ -296,7 +296,7 @@ namespace Engine::ScriptBridge {
                 });
             },
             [](lua_State *vm) {
-                if (auto *host = ScriptRuntime::FromState(vm)) host->IncrementProxyCrossingCount();
+                if (auto *host = ScriptEnvironment::FromState(vm)) host->IncrementProxyCrossingCount();
             }
         };
         InitializeProxy(L, &hooks);

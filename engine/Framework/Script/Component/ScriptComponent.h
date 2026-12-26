@@ -2,7 +2,7 @@
 #define SCRIPT_COMPONENT_SCRIPTCOMPONENT_INCLUDED
 
 #include "Framework/Script/Asset/ScriptPropertyBag.h"
-#include "Framework/Script/ScriptRuntime.h"
+#include "Framework/Script/ScriptSystem.h"
 #include "Framework/framework_export.h"
 #include "Framework/Script/Asset/ScriptAsset.h"
 
@@ -29,6 +29,9 @@ namespace Engine {
         /** @brief Instantiate the script with the scene property overrides. */
         void Awake() override;
         void OnDestroy() override;
+
+        /** @brief Read the current session field or the configured edit-time value. */
+        ScriptPropertyValue DisplayedValue(const ScriptPropertyDeclaration &property) const;
         /** @brief Run OnStart after component activation. */
         void Init() override;
         /** @brief Run OnUpdate for an active instance. */
@@ -74,6 +77,9 @@ namespace Engine {
 
     private:
         void Instantiate();
+        friend class ScriptSystem;
+        void PrepareInstance();
+        void StopInstance();
 
         ScriptInstanceHandle m_instance{k_invalid_script_instance};
         std::string m_class_name{};

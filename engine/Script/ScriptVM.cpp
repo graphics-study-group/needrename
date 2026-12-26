@@ -1,4 +1,4 @@
-#include "ScriptSystem.h"
+#include "ScriptVM.h"
 #include "ReflectionBridge.h"
 #include "lua.h"
 #include "luacode.h"
@@ -53,7 +53,7 @@ namespace Engine {
         };
 
         /** @brief Push a host scalar or nil onto the Luau stack. */
-        void Push(lua_State *vm, const ScriptSystem::Value &value) {
+        void Push(lua_State *vm, const ScriptVM::Value &value) {
             if (auto number = std::get_if<double>(&value)) lua_pushnumber(vm, *number);
             else if (auto flag = std::get_if<bool>(&value)) lua_pushboolean(vm, *flag);
             else if (auto text = std::get_if<std::string>(&value)) lua_pushlstring(vm, text->data(), text->size());
@@ -61,7 +61,7 @@ namespace Engine {
         }
 
         /** @brief Convert a Luau result to a host scalar or an empty value. */
-        ScriptSystem::Value Read(lua_State *vm, int index) {
+        ScriptVM::Value Read(lua_State *vm, int index) {
             switch (lua_type(vm, index)) {
             case LUA_TNUMBER:
                 return lua_tonumber(vm, index);
@@ -81,7 +81,7 @@ namespace Engine {
     } // namespace
 
     /** @brief Own the Luau VM, host bindings, module cache and live instance references. */
-    struct ScriptSystem::Impl {
+    struct ScriptVM::Impl {
         lua_State *vm = luaL_newstate();
         bool sealed{};
         std::string error;
@@ -192,7 +192,7 @@ namespace Engine {
     };
 
     /** @brief Initialize the VM with selected libraries and module loading. */
-    ScriptSystem::ScriptSystem() : m_impl(std::make_unique<Impl>()) {
+    ScriptVM::ScriptVM() : m_impl(std::make_unique<Impl>()) {
         auto L = GetState();
         if (!L) throw std::bad_alloc();
         auto open = [L](lua_CFunction fn, const char *name) {
@@ -214,15 +214,15 @@ namespace Engine {
     }
 
     /** @brief Release the script system and its VM. */
-    ScriptSystem::~ScriptSystem() = default;
+    ScriptVM::~ScriptVM() = default;
 
     /** @brief Provide direct VM access for host bindings. */
-    lua_State *ScriptSystem::GetState() const noexcept {
+    lua_State *ScriptVM::GetState() const noexcept {
         return m_impl->vm;
     }
 
     /** @brief Freeze global bindings while keeping host objects live. */
-    void ScriptSystem::Seal() {
+    void ScriptVM::Seal() {
         if (!m_impl->sealed) {
             luaL_sandbox(GetState());
             lua_setsafeenv(GetState(), LUA_GLOBALSINDEX, false);
@@ -231,7 +231,7 @@ namespace Engine {
     }
 
     /** @brief Expose a host function to scripts. */
-    void ScriptSystem::Bind(std::string name, Function function) {
+    void ScriptVM::Bind(std::string name, Function function) {
         m_impl->CheckOpen();
         auto L = GetState();
         auto [it, ok] = m_impl->functions.emplace(name, std::move(function));
@@ -242,7 +242,7 @@ namespace Engine {
     }
 
     /** @brief Bind a global proxy that resolves its target on access. */
-    void ScriptSystem::BindObject(
+    void ScriptVM::BindObject(
         const std::string &name, std::shared_ptr<const AnnoRefl::Type> type, std::function<void *()> resolve
     ) {
         m_impl->CheckOpen();
@@ -256,30 +256,30 @@ namespace Engine {
     }
 
     /** @brief Register source for a named import. */
-    void ScriptSystem::Preload(std::string name, std::string source) {
+    void ScriptVM::Preload(std::string name, std::string source) {
         m_impl->CheckOpen();
         m_impl->sources[std::move(name)] = std::move(source);
     }
 
     /** @brief Set the host lookup for module sources. */
-    void ScriptSystem::SetResolver(Resolver resolver) {
+    void ScriptVM::SetResolver(Resolver resolver) {
         m_impl->CheckOpen();
         m_impl->resolver = std::move(resolver);
     }
 
     /** @brief Prepare a chunk for execution on the VM stack. */
-    bool ScriptSystem::PushChunk(const std::string &name, const std::string &source) {
+    bool ScriptVM::PushChunk(const std::string &name, const std::string &source) {
         return m_impl->PushChunk(GetState(), name, source);
     }
 
     /** @brief Seal globals and load a named module. */
-    int ScriptSystem::Load(const std::string &name, const std::string &source) {
+    int ScriptVM::Load(const std::string &name, const std::string &source) {
         Seal();
         return m_impl->Load(GetState(), name, source);
     }
 
     /** @brief Create an instance that inherits from the module table. */
-    int ScriptSystem::Instantiate(int module) {
+    int ScriptVM::Instantiate(int module) {
         auto L = GetState();
         Stack stack(L);
         if (!m_impl->names.contains(module) || m_impl->instances.contains(module)) return 0;
@@ -295,7 +295,7 @@ namespace Engine {
     }
 
     /** @brief Release the VM reference to a script instance. */
-    void ScriptSystem::Release(int instance) {
+    void ScriptVM::Release(int instance) {
         if (m_impl->instances.erase(instance)) {
             m_impl->names.erase(instance);
             lua_unref(GetState(), instance);
@@ -303,12 +303,12 @@ namespace Engine {
     }
 
     /** @brief Return the latest script diagnostic. */
-    const std::string &ScriptSystem::LastError() const {
+    const std::string &ScriptVM::LastError() const {
         return m_impl->error;
     }
 
     /** @brief Call a module function or an instance method with host values. */
-    bool ScriptSystem::Call(int target, const std::string &method, const Arguments &args, Value &result) {
+    bool ScriptVM::Call(int target, const std::string &method, const Arguments &args, Value &result) {
         auto L = GetState();
         Stack stack(L);
         auto &impl = *m_impl;

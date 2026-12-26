@@ -22,14 +22,6 @@ namespace Editor {
             return false;
         }
 
-        const Engine::ScriptPropertyValue &DisplayedValue(
-            const Engine::ScriptComponent &component, const Engine::ScriptPropertyDeclaration &declaration
-        ) {
-            if (const auto *stored = component.m_properties.Find(declaration.name)) {
-                return *stored;
-            }
-            return declaration.default_value;
-        }
     } // namespace
 
     void ScriptComponentInspector::Inspect(Engine::Component &component) {
@@ -58,7 +50,7 @@ namespace Editor {
             }
 
             for (const auto &declaration : declarations) {
-                const auto &value = DisplayedValue(script, declaration);
+                const auto &value = script.DisplayedValue(declaration);
                 bool changed = false;
                 Engine::ScriptPropertyValue edited{};
 

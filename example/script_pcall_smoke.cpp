@@ -1,9 +1,9 @@
-#include <Script/ScriptSystem.h>
+#include <Script/ScriptVM.h>
 #include <emscripten.h>
 #include <cstdio>
 
 int main() {
-    Engine::ScriptSystem scripts;
+    Engine::ScriptVM scripts;
     const auto module = scripts.Load("browser-pcall", R"(
         return {
             caught = function()
@@ -14,7 +14,7 @@ int main() {
             resume = function() return 42 end
         }
     )");
-    Engine::ScriptSystem::Value result;
+    Engine::ScriptVM::Value result;
     if (!scripts.Call(module, "caught", {}, result) || !std::get<bool>(result)
         || scripts.Call(module, "escape", {}, result) || !scripts.Call(module, "resume", {}, result)
         || std::get<double>(result) != 42) {

@@ -16,18 +16,18 @@ namespace Engine {
      *
      * Configure bindings and modules before Seal or the first Load.
      */
-    class SCRIPT_API ScriptSystem {
+    class SCRIPT_API ScriptVM {
     public:
         using Value = std::variant<std::monostate, double, bool, std::string>;
         using Arguments = std::vector<Value>;
         using Function = std::function<Value(const Arguments &)>;
         using Resolver = std::function<std::string(const std::string &)>;
         /** @brief Open the safe standard libraries in a fresh VM. */
-        ScriptSystem();
+        ScriptVM();
         /** @brief Release all remaining references and close the VM. */
-        ~ScriptSystem();
-        ScriptSystem(const ScriptSystem &) = delete;
-        ScriptSystem &operator=(const ScriptSystem &) = delete;
+        ~ScriptVM();
+        ScriptVM(const ScriptVM &) = delete;
+        ScriptVM &operator=(const ScriptVM &) = delete;
 
         /**
          * @brief Register a global function.

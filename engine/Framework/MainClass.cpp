@@ -3,7 +3,7 @@
 #include "Render/RenderSystem.h"
 #include <Framework/Script/Asset/ScriptImporter.h>
 #include <Framework/Script/Render/RenderGraphFacade.h>
-#include <Framework/Script/ScriptRuntime.h>
+#include <Framework/Script/ScriptSystem.h>
 #include <Framework/Script/Asset/ScriptAsset.h>
 
 #include <Asset/AssetDatabase/FileSystemDatabase.h>
@@ -176,8 +176,7 @@ namespace Engine {
             RegisterFrameworkTypes();
             if (register_types) register_types();
             ScriptImporter::Register();
-            auto &scripts = m_systems.Create<ScriptSystem>();
-            m_systems.Create<ScriptRuntime>(scripts, m_systems);
+            m_systems.Create<ScriptSystem>(m_systems);
 
             m_systems.Create<WorldSystem, WorldSystem, [](WorldSystem &world) noexcept { world.Shutdown(); }>(
                 m_systems
@@ -259,7 +258,7 @@ namespace Engine {
             if (!asset) throw std::runtime_error("Expected a pipeline ScriptAsset");
             std::string error;
             graph = RenderPipelineScript::BuildFromAsset(
-                GetSystem<ScriptRuntime>(),
+                GetSystem<ScriptSystem>().Pipeline(),
                 GetSystem<WorldSystem>(),
                 GetSystem<RenderSystem>(),
                 *asset,

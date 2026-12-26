@@ -3,7 +3,7 @@
 
 #include "Framework/framework_export.h"
 #include "ScriptValue.h"
-#include <Script/ScriptSystem.h>
+#include <Script/ScriptVM.h>
 
 #include <cstdint>
 #include <memory>
@@ -29,8 +29,8 @@ namespace Engine {
     /** @brief Sentinel for an unbound instance. */
     constexpr ScriptInstanceHandle k_invalid_script_instance = 0;
 
-    /** @brief Connects scene components, assets and render pipelines to a ScriptSystem. */
-    class FRAMEWORK_API ScriptRuntime {
+    /** @brief Connects scene components, assets and render pipelines to a ScriptVM. */
+    class FRAMEWORK_API ScriptEnvironment {
     public:
         /**
          * @brief Install Framework bindings and seal the VM.
@@ -38,7 +38,7 @@ namespace Engine {
          * @param system VM that outlives these bindings.
          * @param systems Registry shared by the host and its scenes.
          */
-        ScriptRuntime(ScriptSystem &system, SystemManager &systems);
+        ScriptEnvironment(SystemManager &systems, bool gameplay);
 
         /**
          * @brief Track the lifetime of these bindings.
@@ -55,7 +55,7 @@ namespace Engine {
          * @param state Calling Luau state.
          * @return The active bindings or nullptr.
          */
-        static ScriptRuntime *FromState(lua_State *state) noexcept;
+        static ScriptEnvironment *FromState(lua_State *state) noexcept;
 
         /**
          * @brief Cache property declarations on first use in this VM.
@@ -65,9 +65,9 @@ namespace Engine {
          */
         const std::vector<ScriptPropertyDeclaration> &Properties(const ScriptAsset &asset);
         /** @brief Release module and instance references. */
-        ~ScriptRuntime();
-        ScriptRuntime(const ScriptRuntime &) = delete;
-        ScriptRuntime &operator=(const ScriptRuntime &) = delete;
+        ~ScriptEnvironment();
+        ScriptEnvironment(const ScriptEnvironment &) = delete;
+        ScriptEnvironment &operator=(const ScriptEnvironment &) = delete;
 
         /** @brief Borrow the host VM. */
         lua_State *GetState() const noexcept;
@@ -86,7 +86,7 @@ namespace Engine {
          *
          * @param instance Handle returned by Instantiate.
          */
-        void DestroyInstance(ScriptInstanceHandle instance);
+        void DestroyInstance(ScriptInstanceHandle instance, bool started = true);
 
         /**
          * @brief Invoke an optional lifecycle callback.
@@ -105,6 +105,8 @@ namespace Engine {
          * @param value Value to assign.
          * @return True if the field was updated.
          */
+        /** @brief Copy a live Inspector value without changing the persisted override. */
+        bool ReadProperty(ScriptInstanceHandle instance, const ScriptPropertyDeclaration &property, ScriptPropertyValue &value);
         bool PushProperty(ScriptInstanceHandle instance, const std::string &name, const ScriptPropertyValue &value);
 
         /**
@@ -159,12 +161,37 @@ namespace Engine {
         void ReportError(const std::string &message) const;
 
     private:
+        ScriptVM m_vm;
         SystemManager &m_systems;
         std::shared_ptr<void> m_lifetime = std::make_shared<int>();
         struct impl;
         std::unique_ptr<impl> pimpl;
     };
 
+    class Scene;
+
+    /** @brief Own the independent environments of a Framework host.
+     *
+     * Play resets only the game session. Graph callbacks remain bound to their
+     * originating pipeline state until the renderer retires them.
+     */
+    class FRAMEWORK_API ScriptSystem {
+    public:
+        explicit ScriptSystem(SystemManager &systems) : m_systems(systems) {}
+        ScriptEnvironment &Game();
+        ScriptEnvironment &Pipeline();
+        ScriptEnvironment &Inspection();
+        ScriptEnvironment *ActiveGame();
+        void BeginPlay(Scene &scene);
+        void EndPlay(Scene &scene);
+
+    private:
+        SystemManager &m_systems;
+        bool m_playing{true};
+        std::unique_ptr<ScriptEnvironment> m_game;
+        std::unique_ptr<ScriptEnvironment> m_pipeline;
+        std::unique_ptr<ScriptEnvironment> m_editor;
+    };
 } // namespace Engine
 
 #endif // SCRIPT_SCRIPTRUNTIME_INCLUDED

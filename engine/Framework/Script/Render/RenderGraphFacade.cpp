@@ -6,7 +6,7 @@
 #include <Asset/AssetRuntime.h>
 #include <Framework/MainClass.h>
 #include <Framework/Script/ScriptBridge.h>
-#include <Framework/Script/ScriptRuntime.h>
+#include <Framework/Script/ScriptSystem.h>
 #include <Framework/Tools/ShadowCascadeResources.h>
 #include <Framework/World/WorldSystem.h>
 #include <Render/Asset/Shader/ShaderAsset.h>
@@ -823,7 +823,7 @@ namespace Engine {
 
     /** @brief Run the pipeline asset and compile its graph for rendering. */
     std::unique_ptr<RenderGraph> RenderPipelineScript::BuildFromAsset(
-        ScriptRuntime &bindings,
+        ScriptEnvironment &bindings,
         WorldSystem &world,
         RenderSystem &system,
         ScriptAsset &asset,

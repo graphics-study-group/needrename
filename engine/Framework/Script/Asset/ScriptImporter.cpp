@@ -1,7 +1,7 @@
 #include "ScriptImporter.h"
 
 #include "Framework/Script/Asset/ScriptAsset.h"
-#include <Script/ScriptSystem.h>
+#include <Script/ScriptVM.h>
 
 #include <Asset/AssetDatabase/FileSystemDatabase.h>
 #include <Asset/AssetManager/AssetManager.h>

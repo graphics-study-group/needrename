@@ -11,7 +11,7 @@ namespace Engine {
     class GUISystem;
     class RenderGraph;
     class RenderSystem;
-    class ScriptRuntime;
+    class ScriptEnvironment;
     class WorldSystem;
     class ScriptAsset;
 
@@ -45,7 +45,7 @@ namespace Engine {
          * @return The compiled graph, or nullptr on failure.
          */
         static std::unique_ptr<RenderGraph> BuildFromAsset(
-            ScriptRuntime &bindings,
+            ScriptEnvironment &bindings,
             WorldSystem &world,
             RenderSystem &system,
             ScriptAsset &asset,

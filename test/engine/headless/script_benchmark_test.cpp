@@ -6,7 +6,7 @@
 #include <Framework/MainClass.h>
 #include <Framework/Object/GameObject.h>
 #include <Framework/Script/Component/ScriptComponent.h>
-#include <Framework/Script/ScriptRuntime.h>
+#include <Framework/Script/ScriptSystem.h>
 #include <Framework/World/Scene.h>
 #include <Framework/World/WorldSystem.h>
 #include <Framework/Script/Asset/ScriptAsset.h>
@@ -129,7 +129,7 @@ int main() {
         scene.FlushCmdQueue();
         scene.ProcessEvents();
 
-        ScriptRuntime &runtime = main_class->GetSystem<ScriptRuntime>();
+        ScriptEnvironment &runtime = main_class->GetSystem<ScriptSystem>().Game();
         runtime.ResetProxyCrossingCount();
         const auto start = std::chrono::steady_clock::now();
         scene.AddTickEvent();

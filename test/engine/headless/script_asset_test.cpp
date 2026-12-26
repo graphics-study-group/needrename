@@ -9,7 +9,7 @@
 #include <Framework/Object/GameObject.h>
 #include <Framework/Scene/SceneAsset.h>
 #include <Framework/Script/Component/ScriptComponent.h>
-#include <Framework/Script/ScriptRuntime.h>
+#include <Framework/Script/ScriptSystem.h>
 #include <Framework/World/Scene.h>
 #include <Framework/World/WorldSystem.h>
 #include <Framework/Script/Asset/ScriptAsset.h>
@@ -119,7 +119,7 @@ int main() {
         Check(!probe_asset->GetSource().empty(), "the source restores from the sidecar");
         Check(probe_asset->m_class_name == "probe", "the class name defaults to the file stem");
         Check(
-            main_class->GetSystem<ScriptRuntime>().Properties(*probe_asset).size() == 2,
+            main_class->GetSystem<ScriptSystem>().Game().Properties(*probe_asset).size() == 2,
             "the declarations survive the reload"
         );
     }

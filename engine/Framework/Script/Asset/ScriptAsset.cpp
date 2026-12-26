@@ -1,6 +1,6 @@
 #include "ScriptAsset.h"
 
-#include "Script/ScriptSystem.h"
+#include "Script/ScriptVM.h"
 
 #include <AnnoRefl/serialization.h>
 #include <SDL3/SDL.h>
