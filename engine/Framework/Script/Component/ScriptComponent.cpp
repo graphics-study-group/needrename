@@ -5,9 +5,11 @@
 #include <Framework/World/Scene.h>
 
 namespace Engine {
+    /** @brief Attach the script component to its owning game object. */
     ScriptComponent::ScriptComponent(const GameObject &parent) : Component(parent) {
     }
 
+    /** @brief Release the script instance and its asset. */
     ScriptComponent::~ScriptComponent() {
         if (m_instance == k_invalid_script_instance) {
             return;
@@ -20,6 +22,7 @@ namespace Engine {
         m_script_asset.Release();
     }
 
+    /** @brief Create the instance when a script asset is assigned. */
     void ScriptComponent::Awake() {
         if (!m_script_asset.IsValid()) {
             SDL_LogWarn(
@@ -32,6 +35,7 @@ namespace Engine {
         Instantiate();
     }
 
+    /** @brief Start the instance through OnStart. */
     void ScriptComponent::Init() {
         if (m_instance == k_invalid_script_instance || m_failed) {
             return;
@@ -47,6 +51,7 @@ namespace Engine {
         m_started = true;
     }
 
+    /** @brief Run OnUpdate and suspend callbacks on failure. */
     void ScriptComponent::Tick() {
         if (m_instance == k_invalid_script_instance || m_failed) {
             return;
@@ -60,18 +65,22 @@ namespace Engine {
         }
     }
 
+    /** @brief Check whether the instance can receive callbacks. */
     bool ScriptComponent::IsRunning() const noexcept {
         return m_instance != k_invalid_script_instance && !m_failed;
     }
 
+    /** @brief Return the class name associated with the component. */
     const std::string &ScriptComponent::GetScriptClassName() const noexcept {
         return m_class_name;
     }
 
+    /** @brief Return the runtime handle for this instance. */
     ScriptInstanceHandle ScriptComponent::GetInstanceHandle() const noexcept {
         return m_instance;
     }
 
+    /** @brief Read the property schema of the assigned asset. */
     const std::vector<ScriptPropertyDeclaration> &ScriptComponent::GetDeclaredProperties() const noexcept {
         static const std::vector<ScriptPropertyDeclaration> EMPTY{};
         const ScriptAsset *asset = m_script_asset.cas<ScriptAsset>();
@@ -81,10 +90,12 @@ namespace Engine {
         return GetSystem<ScriptRuntime>().Properties(*asset);
     }
 
+    /** @brief Check whether a script failure disabled the component. */
     bool ScriptComponent::IsDisabledByError() const noexcept {
         return m_failed;
     }
 
+    /** @brief Validate and store an override, then update any live instance. */
     bool ScriptComponent::SetProperty(const std::string &name, const ScriptPropertyValue &value) {
         const auto &declarations = GetDeclaredProperties();
         const auto declaration =
@@ -103,6 +114,7 @@ namespace Engine {
         return runtime != nullptr && runtime->PushProperty(m_instance, name, value);
     }
 
+    /** @brief Create the runtime instance and record its class name. */
     void ScriptComponent::Instantiate() {
         auto *runtime = TryGetSystem<ScriptRuntime>();
         if (runtime == nullptr) {

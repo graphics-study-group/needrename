@@ -40,6 +40,7 @@ namespace Engine {
 
     namespace {
 
+        /** @brief Attach a Luau traceback to a script failure. */
         int ScriptErrorHandler(lua_State *L) {
             const char *message = lua_tostring(L, 1);
             if (message == nullptr) {
@@ -49,15 +50,18 @@ namespace Engine {
             return 1;
         }
 
+        /** @brief Log a script failure with its execution context. */
         void ReportScriptError(const std::string &message) {
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "[script] %s", message.c_str());
         }
 
+        /** @brief Extract the base directory for relative imports. */
         std::string DirectoryOf(const std::string &path) {
             const size_t slash = path.find_last_of('/');
             return slash == std::string::npos ? std::string{} : path.substr(0, slash);
         }
 
+        /** @brief Resolve a script import relative to its caller. */
         std::string ResolveRequirePath(const std::string &requirer, const std::string &path) {
             if (path.find("://") != std::string::npos) {
                 return path;
@@ -80,12 +84,16 @@ namespace Engine {
 
     } // namespace
 
+    /** @brief Connect framework assets and component instances to a shared script VM. */
     struct ScriptRuntime::impl {
         ScriptSystem &system;
         lua_State *state;
+
+        /** @brief Attach the runtime to its host script system. */
         explicit impl(ScriptSystem &scripts) : system(scripts), state(scripts.GetState()) {
         }
 
+        /** @brief Identify the script class and asset associated with an instance. */
         struct InstanceInfo {
             std::string class_name{};
             std::string asset_name{};
@@ -93,13 +101,13 @@ namespace Engine {
 
         std::unordered_map<ScriptInstanceHandle, InstanceInfo> instances{};
 
-        // Each asset module runs once per VM.
         std::unordered_map<GUID, int> module_refs{};
         std::unordered_map<std::string, int> engine_module_refs{};
 
         std::unordered_map<GUID, std::vector<ScriptPropertyDeclaration>> properties;
         uint64_t proxy_crossings{0};
 
+        /** @brief Run a protected Luau call with traceback reporting. */
         bool Call(int argument_count, int result_count, const char *what) {
             const int function_index = lua_gettop(state) - argument_count;
             const int base = function_index - 1;
@@ -119,6 +127,7 @@ namespace Engine {
             return false;
         }
 
+        /** @brief Push a built-in engine module. */
         bool PushEngineModule(const std::string &name) {
             const auto it = engine_module_refs.find(name);
             if (it == engine_module_refs.end()) {
@@ -128,6 +137,7 @@ namespace Engine {
             return lua_istable(state, -1);
         }
 
+        /** @brief Use ScriptBehaviour as the default base class. */
         void ChainToBaseClass() {
             if (lua_getmetatable(state, -1)) {
                 lua_pop(state, 1);
@@ -143,6 +153,7 @@ namespace Engine {
             lua_pop(state, 1);
         }
 
+        /** @brief Load an asset class once per VM and push its cached table. */
         bool PushAssetModule(const ScriptAsset &asset) {
             const GUID guid = asset.GetGUID();
             const auto cached = module_refs.find(guid);
@@ -180,12 +191,12 @@ namespace Engine {
                 return false;
             }
 
-            // Keep the class table on the stack for the caller.
             const int reference = lua_ref(state, -1);
             module_refs[guid] = reference;
             return true;
         }
 
+        /** @brief Route imports to engine modules or project script assets. */
         bool Require(const std::string &requirer, const std::string &path) {
             if (path.rfind(detail::ENGINE_MODULE_SCHEME, 0) == 0) {
                 if (PushEngineModule(path)) {
@@ -238,6 +249,7 @@ namespace Engine {
         void InstallRequire();
     };
 
+    /** @brief Expose framework services through the Engine global. */
     void ScriptRuntime::impl::RegisterFacade() {
         lua_newtable(state);
         const int facade_index = lua_gettop(state);
@@ -329,6 +341,7 @@ namespace Engine {
         lua_pop(state, 1);
     }
 
+    /** @brief Cache ScriptBehaviour for engine imports. */
     void ScriptRuntime::impl::RegisterEngineModules() {
         if (!system.PushChunk(std::string{"@"} + detail::SCRIPT_BEHAVIOUR_MODULE, detail::SCRIPT_BEHAVIOUR_SOURCE)) {
             throw std::runtime_error(system.LastError());
@@ -343,6 +356,7 @@ namespace Engine {
         engine_module_refs[detail::SCRIPT_BEHAVIOUR_MODULE] = reference;
     }
 
+    /** @brief Install the framework import handler. */
     void ScriptRuntime::impl::InstallRequire() {
         lua_pushcfunction(
             state,
@@ -369,10 +383,12 @@ namespace Engine {
         lua_setglobal(state, "require");
     }
 
+    /** @brief Find the runtime associated with a Luau state. */
     ScriptRuntime *ScriptRuntime::FromState(lua_State *state) noexcept {
         return static_cast<ScriptRuntime *>(lua_callbacks(state)->userdata);
     }
 
+    /** @brief Install framework bindings before sealing the VM. */
     ScriptRuntime::ScriptRuntime(ScriptSystem &system, SystemManager &systems) :
         m_systems(systems), pimpl(std::make_unique<impl>(system)) {
         lua_State *L = pimpl->state;
@@ -381,11 +397,11 @@ namespace Engine {
         pimpl->RegisterEngineModules();
         pimpl->InstallRequire();
 
-        // Seal the VM after installing all Framework globals.
         system.Seal();
         lua_callbacks(L)->userdata = this;
     }
 
+    /** @brief Release the runtime's references to script objects. */
     ScriptRuntime::~ScriptRuntime() {
         if (pimpl == nullptr) {
             return;
@@ -407,26 +423,32 @@ namespace Engine {
         pimpl->state = nullptr;
     }
 
+    /** @brief Return the shared Luau state. */
     lua_State *ScriptRuntime::GetState() const noexcept {
         return pimpl->state;
     }
 
+    /** @brief Report an error from a framework binding. */
     void ScriptRuntime::ReportError(const std::string &message) const {
         ReportScriptError(message);
     }
 
+    /** @brief Return the number of accesses across the proxy boundary. */
     uint64_t ScriptRuntime::GetProxyCrossingCount() const noexcept {
         return pimpl->proxy_crossings;
     }
 
+    /** @brief Count a crossing between Luau and a host proxy. */
     void ScriptRuntime::IncrementProxyCrossingCount() noexcept {
         pimpl->proxy_crossings++;
     }
 
+    /** @brief Start a fresh count of proxy crossings. */
     void ScriptRuntime::ResetProxyCrossingCount() noexcept {
         pimpl->proxy_crossings = 0;
     }
 
+    /** @brief Read the property schema and defaults from a script class. */
     bool ScriptRuntime::ReadPropertyDeclarations(
         const ScriptAsset &asset, std::vector<ScriptPropertyDeclaration> &out
     ) {
@@ -497,16 +519,19 @@ namespace Engine {
         return true;
     }
 
+    /** @brief Cache property declarations on first access to an asset. */
     const std::vector<ScriptPropertyDeclaration> &ScriptRuntime::Properties(const ScriptAsset &asset) {
         auto [it, inserted] = pimpl->properties.try_emplace(asset.GetGUID());
         if (inserted) ReadPropertyDeclarations(asset, it->second);
         return it->second;
     }
 
+    /** @brief Push the class table for a script asset. */
     bool ScriptRuntime::PushAssetClass(ScriptAsset &asset) {
         return pimpl->PushAssetModule(asset);
     }
 
+    /** @brief Bind a component to a script instance with scene overrides and class defaults. */
     ScriptInstanceHandle ScriptRuntime::Instantiate(ScriptAsset &asset, ScriptComponent &component) {
         lua_State *L = pimpl->state;
         const int base = lua_gettop(L);
@@ -552,6 +577,7 @@ namespace Engine {
         return handle;
     }
 
+    /** @brief Run OnStop and release the instance reference. */
     void ScriptRuntime::DestroyInstance(ScriptInstanceHandle instance) {
         const auto it = pimpl->instances.find(instance);
         if (it == pimpl->instances.end()) {
@@ -574,6 +600,7 @@ namespace Engine {
         pimpl->instances.erase(it);
     }
 
+    /** @brief Dispatch a lifecycle callback on a live instance. */
     bool ScriptRuntime::CallCallback(ScriptInstanceHandle instance, const char *callback_name) {
         const auto it = pimpl->instances.find(instance);
         if (it == pimpl->instances.end()) {
@@ -598,6 +625,7 @@ namespace Engine {
         return ok;
     }
 
+    /** @brief Apply a property value to a live instance. */
     bool ScriptRuntime::PushProperty(
         ScriptInstanceHandle instance, const std::string &name, const ScriptPropertyValue &value
     ) {
@@ -617,12 +645,14 @@ namespace Engine {
         return true;
     }
 
+    /** @brief Look up the class name associated with an instance. */
     const std::string &ScriptRuntime::GetInstanceClassName(ScriptInstanceHandle instance) const {
         static const std::string EMPTY{};
         const auto it = pimpl->instances.find(instance);
         return it == pimpl->instances.end() ? EMPTY : it->second.class_name;
     }
 
+    /** @brief Dispatch a method to matching script components in the main scene. */
     uint32_t ScriptRuntime::InvokeByClassName(
         const std::string &class_name, const std::string &method, const std::vector<ScriptValue> &args
     ) {

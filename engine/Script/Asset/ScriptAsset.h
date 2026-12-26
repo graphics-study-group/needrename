@@ -18,6 +18,7 @@ namespace Engine {
         REFL_SER_BODY_OVERRIDE(ScriptAsset)
     public:
         REFL_ENABLE ScriptAsset() = default;
+
         virtual ~ScriptAsset() = default;
 
         /** @brief Asset display name. */

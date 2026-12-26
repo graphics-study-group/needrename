@@ -7,6 +7,7 @@ namespace Engine {
         constexpr const char *KIND_KEY = "kind";
         constexpr const char *VALUE_KEY = "value";
 
+        /** @brief Return the archive name for a property kind. */
         const char *KindName(ScriptPropertyValue::Kind kind) {
             using Kind = ScriptPropertyValue::Kind;
             switch (kind) {
@@ -32,6 +33,7 @@ namespace Engine {
             }
         }
 
+        /** @brief Resolve a property kind from its archive name. */
         ScriptPropertyValue::Kind KindFromName(const std::string &name) {
             using Kind = ScriptPropertyValue::Kind;
             if (name == "number") return Kind::Number;
@@ -46,31 +48,38 @@ namespace Engine {
         }
     } // namespace
 
+    /** @brief Store a named property override. */
     void ScriptPropertyBag::Set(const std::string &name, ScriptPropertyValue value) {
         m_values[name] = std::move(value);
     }
 
+    /** @brief Clear a single override. */
     void ScriptPropertyBag::Remove(const std::string &name) {
         m_values.erase(name);
     }
 
+    /** @brief Check whether a property has an override. */
     bool ScriptPropertyBag::Has(const std::string &name) const noexcept {
         return m_values.contains(name);
     }
 
+    /** @brief Look up a property override by name. */
     const ScriptPropertyValue *ScriptPropertyBag::Find(const std::string &name) const noexcept {
         const auto it = m_values.find(name);
         return it == m_values.end() ? nullptr : &it->second;
     }
 
+    /** @brief Return the collection of named overrides. */
     const std::map<std::string, ScriptPropertyValue> &ScriptPropertyBag::GetValues() const noexcept {
         return m_values;
     }
 
+    /** @brief Clear all property overrides. */
     void ScriptPropertyBag::Clear() noexcept {
         m_values.clear();
     }
 
+    /** @brief Serialize each override with its property kind. */
     void ScriptPropertyBag::save_to_archive(AnnoRefl::Archive &archive) const {
         AnnoRefl::Json &json = *archive.m_cursor;
         json = AnnoRefl::Json::object();
@@ -110,6 +119,7 @@ namespace Engine {
         }
     }
 
+    /** @brief Restore overrides and resolve handles in the destination scene. */
     void ScriptPropertyBag::load_from_archive(AnnoRefl::Archive &archive) {
         m_values.clear();
         AnnoRefl::Json &json = *archive.m_cursor;

@@ -19,6 +19,7 @@ namespace Engine {
         REFL_SER_BODY_FINAL(ScriptPropertyBag)
     public:
         REFL_ENABLE ScriptPropertyBag() = default;
+
         ~ScriptPropertyBag() = default;
 
         /**

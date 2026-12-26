@@ -5,6 +5,7 @@
 
 extern "C"
 {
+    /** @brief Register script types with the reflection system. */
     SCRIPT_API void RegisterScriptTypes() {
         RegisterAllTypes();
     }

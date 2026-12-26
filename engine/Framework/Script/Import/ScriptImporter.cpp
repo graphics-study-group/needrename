@@ -20,6 +20,7 @@ namespace Engine::ScriptImporter {
         constexpr const char *SCRIPT_EXTENSION = ".luau";
     } // namespace
 
+    /** @brief Import a Luau asset and report compilation errors. */
     void ImportScriptResource(
         const std::filesystem::path &resource_path, const std::filesystem::path &path_in_project
     ) {
@@ -50,6 +51,7 @@ namespace Engine::ScriptImporter {
         }
     }
 
+    /** @brief Register the importer for Luau source files. */
     void Register() {
         Importer::RegisterImportHandler(
             SCRIPT_EXTENSION,

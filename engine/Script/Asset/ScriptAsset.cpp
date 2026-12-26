@@ -13,14 +13,17 @@ namespace Engine {
         constexpr const char *SOURCE_SIDECAR_EXTENSION = ".luau";
     } // namespace
 
+    /** @brief Set the asset's Luau source. */
     void ScriptAsset::SetSource(std::string source) {
         m_source = std::move(source);
     }
 
+    /** @brief Return the asset's Luau source. */
     const std::string &ScriptAsset::GetSource() const noexcept {
         return m_source;
     }
 
+    /** @brief Save script metadata and its companion source file. */
     void ScriptAsset::save_asset_to_archive(AnnoRefl::Archive &archive) const {
         auto &json = *archive.m_cursor;
         const size_t source_extra_data_id = archive.create_new_extra_data_buffer(SOURCE_SIDECAR_EXTENSION);
@@ -35,6 +38,7 @@ namespace Engine {
         Asset::save_asset_to_archive(archive);
     }
 
+    /** @brief Restore the source and validate it before use. */
     void ScriptAsset::load_asset_from_archive(AnnoRefl::Archive &archive) {
         Asset::load_asset_from_archive(archive);
         auto &json = *archive.m_cursor;

@@ -47,18 +47,20 @@ namespace Engine {
         constexpr const char *RG_USERDATA_NAME = "Engine.RenderGraphFacade";
         constexpr int RG_USERDATA_TAG = 0;
 
+        /** @brief Add a traceback to a render script error. */
         int FacadeErrorHandler(lua_State *L) {
             const char *message = lua_tostring(L, 1);
             luaL_traceback(L, L, message != nullptr ? message : "(non-string error)", 1);
             return 1;
         }
 
-        // Compiled passes share callback references for the lifetime of the graph.
+        /** @brief Keep script callbacks alive for the lifetime of the compiled graph. */
         struct LuaRefs {
             std::weak_ptr<void> lifetime;
             lua_State *state{nullptr};
             std::vector<int> refs{};
 
+            /** @brief Release callback references while the VM is available. */
             ~LuaRefs() {
                 if (lifetime.expired()) return;
                 for (const int ref : refs) {
@@ -67,11 +69,13 @@ namespace Engine {
             }
         };
 
+        /** @brief Track a pass's failure state across frames. */
         struct PassRuntime {
             bool disabled{false};
             std::string name{};
         };
 
+        /** @brief Borrow rendering services for one pass callback. */
         struct RecordContext {
             WorldSystem *world;
             CommandBuffer *command_buffer{nullptr};
@@ -82,6 +86,7 @@ namespace Engine {
 
         void PushCommandTable(lua_State *L, RecordContext *context);
 
+        /** @brief Collect resources, passes and callback references for one graph build. */
         struct FacadeState {
             WorldSystem &world;
             RenderSystem &system;
@@ -96,12 +101,14 @@ namespace Engine {
             bool shadows_imported{false};
             std::string error{};
 
+            /** @brief Connect the graph builder to the world, renderer and script VM. */
             FacadeState(lua_State *vm, WorldSystem &owner, RenderSystem &render_system) :
                 world(owner), system(render_system), builder(render_system) {
                 refs->state = vm;
             }
         };
 
+        /** @brief Read an integer option with a fallback. */
         int FieldInt(lua_State *L, int index, const char *name, int fallback) {
             lua_getfield(L, index, name);
             const int value = lua_isnumber(L, -1) ? static_cast<int>(lua_tonumber(L, -1)) : fallback;
@@ -109,6 +116,7 @@ namespace Engine {
             return value;
         }
 
+        /** @brief Read a numeric option with a fallback. */
         double FieldNumber(lua_State *L, int index, const char *name, double fallback) {
             lua_getfield(L, index, name);
             const double value = lua_isnumber(L, -1) ? lua_tonumber(L, -1) : fallback;
@@ -116,6 +124,7 @@ namespace Engine {
             return value;
         }
 
+        /** @brief Read a boolean option with a fallback. */
         bool FieldBool(lua_State *L, int index, const char *name, bool fallback) {
             lua_getfield(L, index, name);
             const bool value = lua_isboolean(L, -1) ? lua_toboolean(L, -1) != 0 : fallback;
@@ -123,6 +132,7 @@ namespace Engine {
             return value;
         }
 
+        /** @brief Read a string option with a fallback. */
         std::string FieldString(lua_State *L, int index, const char *name, const char *fallback = "") {
             lua_getfield(L, index, name);
             std::string value = fallback;
@@ -133,6 +143,7 @@ namespace Engine {
             return value;
         }
 
+        /** @brief Map a script format name to a render target format. */
         RenderTargetTexture::RenderTargetTextureDesc::RTTFormat RttFormatByName(const std::string &name) {
             using RTTFormat = RenderTargetTexture::RenderTargetTextureDesc::RTTFormat;
             static const std::unordered_map<std::string, RTTFormat> FORMATS{
@@ -146,6 +157,7 @@ namespace Engine {
             return it != FORMATS.end() ? it->second : RTTFormat::R8G8B8A8UNorm;
         }
 
+        /** @brief Decode the image access requested by a pass. */
         std::optional<Rhi::MemoryAccessTypeImageBits> ImageAccessByName(const std::string &name) {
             using Bits = Rhi::MemoryAccessTypeImageBits;
             static const std::unordered_map<std::string, Bits> ACCESS{
@@ -169,6 +181,7 @@ namespace Engine {
             return it->second;
         }
 
+        /** @brief Decode the buffer access requested by a pass. */
         std::optional<Rhi::MemoryAccessTypeBuffer> BufferAccessByName(const std::string &name) {
             using Bits = Rhi::MemoryAccessTypeBufferBits;
             static const std::unordered_map<std::string, Bits> ACCESS{
@@ -188,6 +201,7 @@ namespace Engine {
             return Rhi::MemoryAccessTypeBuffer{it->second};
         }
 
+        /** @brief Translate a script usage name into buffer usage flags. */
         Rhi::BufferType BufferUsageByName(const std::string &name) {
             using Bits = Rhi::BufferTypeBits;
             if (name == "vertex") {
@@ -205,6 +219,7 @@ namespace Engine {
             return Rhi::BufferType{Bits::ShaderReadOnly};
         }
 
+        /** @brief Map a pass affinity name to its render graph setting. */
         RenderGraphPassAffinity AffinityByName(const std::string &name) {
             if (name == "compute") {
                 return RenderGraphPassAffinity::Compute;
@@ -218,6 +233,7 @@ namespace Engine {
             return RenderGraphPassAffinity::Graphics;
         }
 
+        /** @brief Decode the attachment load operation. */
         AttachmentUtils::LoadOperation LoadOpByName(const std::string &name) {
             if (name == "clear") {
                 return AttachmentUtils::LoadOperation::Clear;
@@ -228,22 +244,28 @@ namespace Engine {
             return AttachmentUtils::LoadOperation::Load;
         }
 
+        /** @brief Decode the attachment store operation. */
         AttachmentUtils::StoreOperation StoreOpByName(const std::string &name) {
             return name == "dontcare" ? AttachmentUtils::StoreOperation::DontCare
                                       : AttachmentUtils::StoreOperation::Store;
         }
 
+        /** @brief Retrieve the graph build state bound to this script call. */
         FacadeState *GetFacade(lua_State *L) {
             return static_cast<FacadeState *>(lua_touserdata(L, lua_upvalueindex(1)));
         }
+
+        /** @brief Expose a graph resource handle to Luau. */
         void PushHandle(lua_State *L, int32_t handle) {
             lua_pushnumber(L, static_cast<double>(handle));
         }
 
+        /** @brief Read a graph resource handle from a script argument. */
         int32_t HandleArgument(lua_State *L, int index) {
             return static_cast<int32_t>(luaL_checknumber(L, index));
         }
 
+        /** @brief Declare a graph texture from its script descriptor. */
         int CreateTexture(lua_State *L) {
             auto *state = GetFacade(L);
             if (state == nullptr) {
@@ -280,6 +302,7 @@ namespace Engine {
             return 1;
         }
 
+        /** @brief Declare a graph buffer from its script descriptor. */
         int CreateBuffer(lua_State *L) {
             auto *state = GetFacade(L);
             if (state == nullptr) {
@@ -293,6 +316,7 @@ namespace Engine {
             return 1;
         }
 
+        /** @brief Share the renderer's model matrices with graph passes. */
         int ImportModelMatrices(lua_State *L) {
             auto *state = GetFacade(L);
             if (state == nullptr) {
@@ -309,6 +333,7 @@ namespace Engine {
             return 1;
         }
 
+        /** @brief Expose a shadow cascade as a graph texture. */
         int ImportShadowCascade(lua_State *L) {
             auto *state = GetFacade(L);
             if (state == nullptr) {
@@ -332,6 +357,7 @@ namespace Engine {
             return 1;
         }
 
+        /** @brief Add the renderer's shadow passes to the graph. */
         int AddShadowPasses(lua_State *L) {
             auto *state = GetFacade(L);
             if (state == nullptr) {
@@ -350,6 +376,7 @@ namespace Engine {
             return 1;
         }
 
+        /** @brief Register a pass with its resource dependencies and recording callback. */
         int AddPass(lua_State *L) {
             auto *state = GetFacade(L);
             if (state == nullptr) {
@@ -525,6 +552,7 @@ namespace Engine {
             return 0;
         }
 
+        /** @brief Select the graph output for presentation. */
         int BuildGraph(lua_State *L) {
             auto *state = GetFacade(L);
             if (state == nullptr) {
@@ -539,14 +567,17 @@ namespace Engine {
             return 0;
         }
 
+        /** @brief Retrieve the recording context for the active pass. */
         RecordContext *GetRecordContext(lua_State *L) {
             return static_cast<RecordContext *>(lua_touserdata(L, lua_upvalueindex(1)));
         }
 
+        /** @brief Return the presentation dimensions. */
         Rhi::Extent2D PresentExtent(const RecordContext &context) {
             return context.system->GetPresentProvider().GetExtent();
         }
 
+        /** @brief Set the viewport for subsequent draw commands. */
         int CommandSetViewport(lua_State *L) {
             auto *context = GetRecordContext(L);
             const Rhi::Extent2D extent = PresentExtent(*context);
@@ -558,6 +589,7 @@ namespace Engine {
             return 0;
         }
 
+        /** @brief Bind the active camera for rendering. */
         int CommandUseActiveCamera(lua_State *L) {
             auto *context = GetRecordContext(L);
             auto &world = *context->world;
@@ -570,6 +602,7 @@ namespace Engine {
             return 1;
         }
 
+        /** @brief Draw the sorted renderers using the requested pass tag. */
         int CommandDrawRenderers(lua_State *L) {
             auto *context = GetRecordContext(L);
             const char *tag = luaL_checkstring(L, 2);
@@ -582,6 +615,7 @@ namespace Engine {
             return 0;
         }
 
+        /** @brief Draw the mesh at the requested renderer index. */
         int CommandDrawMesh(lua_State *L) {
             auto *context = GetRecordContext(L);
             const char *tag = luaL_checkstring(L, 2);
@@ -598,6 +632,7 @@ namespace Engine {
             return 0;
         }
 
+        /** @brief Record the skybox draw. */
         int CommandSkybox(lua_State *L) {
             auto *context = GetRecordContext(L);
             const Rhi::Extent2D extent = PresentExtent(*context);
@@ -610,6 +645,7 @@ namespace Engine {
             return 0;
         }
 
+        /** @brief Record the GUI draw. */
         int CommandGUIDraw(lua_State *L) {
             auto *context = GetRecordContext(L);
             if (context->gui != nullptr) {
@@ -618,6 +654,7 @@ namespace Engine {
             return 0;
         }
 
+        /** @brief Copy color between graph textures. */
         int CommandBlitColor(lua_State *L) {
             auto *context = GetRecordContext(L);
             const int32_t source = HandleArgument(L, 2);
@@ -633,6 +670,7 @@ namespace Engine {
             return 0;
         }
 
+        /** @brief Report the dimensions of a graph texture. */
         int CommandTextureExtent(lua_State *L) {
             auto *context = GetRecordContext(L);
             const int32_t handle = HandleArgument(L, 2);
@@ -647,6 +685,7 @@ namespace Engine {
             return 2;
         }
 
+        /** @brief Dispatch a compute shader with script-defined resource bindings. */
         int CommandDispatch(lua_State *L) {
             auto *context = GetRecordContext(L);
             const char *shader_path = luaL_checkstring(L, 2);
@@ -719,6 +758,7 @@ namespace Engine {
             return 0;
         }
 
+        /** @brief Expose the commands available during pass recording. */
         void PushCommandTable(lua_State *L, RecordContext *context) {
             lua_createtable(L, 0, 8);
             const int table = lua_gettop(L);
@@ -739,6 +779,7 @@ namespace Engine {
             add("TextureExtent", CommandTextureExtent);
         }
 
+        /** @brief Expose resource and pass declarations to the pipeline script. */
         void PushFacadeTable(lua_State *L, FacadeState *state) {
             lua_newtable(L);
             const int table = lua_gettop(L);
@@ -757,6 +798,7 @@ namespace Engine {
         }
     } // namespace
 
+    /** @brief Run the pipeline asset and compile its graph for rendering. */
     std::unique_ptr<RenderGraph> RenderPipelineScript::BuildFromAsset(
         ScriptRuntime &bindings,
         WorldSystem &world,

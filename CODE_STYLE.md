@@ -7,6 +7,8 @@ This project references and adheres to the **[C++ Core Guidelines](https://isocp
 
 ## 1. Code Formatting
 
+Leave one blank line between consecutive function definitions, including those inside a class. Place the blank line before the next function’s documentation comment.
+
 All code must be formatted using the `.clang-format` configuration file. Before committing, run:
 
 ```bash

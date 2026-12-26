@@ -20,18 +20,21 @@ namespace Engine::ScriptBridge {
         constexpr const char *CLASS_KEY = "__class";
         constexpr const char *METATABLES_REGISTRY_KEY = "Engine.ScriptProxy.Metatables";
 
+        /** @brief Describe a field exposed through a script proxy. */
         struct FieldBinding {
             std::shared_ptr<const Field> field{};
             std::string name{};
             bool is_const{false};
         };
 
+        /** @brief Group reflected overloads under one script method name. */
         struct MethodBinding {
             std::shared_ptr<const Type> owner{};
             std::string name{};
             std::vector<std::shared_ptr<const Method>> overloads{};
         };
 
+        /** @brief Classify the value conversions shared by the host and Luau. */
         enum class Marshal {
             Unsupported,
             Bool,
@@ -50,6 +53,8 @@ namespace Engine::ScriptBridge {
         };
 
         const ProxyHooks *Hooks(lua_State *L);
+
+        /** @brief Select the conversion for a reflected type. */
         Marshal MarshalOf(lua_State *L, const Type &type) {
             if (type.GetTypeKind() == Type::TypeKind::Enum) {
                 return Marshal::Enum;
@@ -108,6 +113,7 @@ namespace Engine::ScriptBridge {
             return Marshal::Unsupported;
         }
 
+        /** @brief Resolve the underlying value type through qualifiers and indirection. */
         std::shared_ptr<const Type> PeelType(std::shared_ptr<const Type> type) {
             while (type) {
                 if (type->GetTypeKind() == Type::TypeKind::Const) {
@@ -121,14 +127,17 @@ namespace Engine::ScriptBridge {
             return type;
         }
 
+        /** @brief Check whether reflection marks the type as const. */
         bool IsConstType(const std::shared_ptr<const Type> &type) {
             return type && type->GetTypeKind() == Type::TypeKind::Const;
         }
 
+        /** @brief Release the object reference owned by proxy userdata. */
         void DestroyProxy(lua_State *, void *data) {
             static_cast<ScriptObjectRef *>(data)->~ScriptObjectRef();
         }
 
+        /** @brief Inspect the object reference carried by a Luau value. */
         ScriptObjectRef *InspectRef(lua_State *L, int index) {
             if (lua_type(L, index) != LUA_TUSERDATA || !luaL_getmetafield(L, index, CLASS_KEY)) {
                 return nullptr;
@@ -141,6 +150,7 @@ namespace Engine::ScriptBridge {
         void EnsureRegistryTable(lua_State *L);
         int MethodCall(lua_State *L);
 
+        /** @brief Give Luau ownership of a proxy reference. */
         void PushProxyUserdata(lua_State *L, ScriptObjectRef ref, const std::string &class_name) {
             void *storage = lua_newuserdatadtor(L, sizeof(ScriptObjectRef), DestroyProxy);
             new (storage) ScriptObjectRef(std::move(ref));
@@ -150,6 +160,7 @@ namespace Engine::ScriptBridge {
 
         void PushSnapshot(lua_State *L, const std::shared_ptr<const Type> &type, void *data);
 
+        /** @brief Resolve a nested field path from the current root object. */
         std::pair<std::shared_ptr<const Type>, void *> ResolvePath(
             std::shared_ptr<const Type> root_type, void *root_data, const std::string &path
         ) {
@@ -175,6 +186,7 @@ namespace Engine::ScriptBridge {
             return {current.GetType(), current.GetDataPtr()};
         }
 
+        /** @brief Retrieve the host conversion hooks for one VM. */
         const ProxyHooks *Hooks(lua_State *L) {
             lua_getfield(L, LUA_REGISTRYINDEX, "Engine.ProxyHooks");
             auto *hooks = static_cast<const ProxyHooks *>(lua_tolightuserdata(L, -1));
@@ -183,12 +195,17 @@ namespace Engine::ScriptBridge {
         }
     } // namespace
 
+    /** @brief Retrieve the object reference behind a proxy. */
     ScriptObjectRef *GetRef(lua_State *L, int index) {
         return InspectRef(L, index);
     }
+
+    /** @brief Expose a host object as a Luau proxy. */
     void PushObject(lua_State *L, ScriptObjectRef ref, const std::string &name) {
         PushProxyUserdata(L, std::move(ref), name);
     }
+
+    /** @brief Resolve the current target of this reference. */
     ScriptObjectRef::Target ScriptObjectRef::Resolve() {
         if (resolve) {
             auto [type, data] = resolve();
@@ -198,9 +215,12 @@ namespace Engine::ScriptBridge {
         return {pinned_type, pinned_value};
     }
 
+    /** @brief Check whether the target has expired. */
     bool ScriptObjectRef::IsDead() {
         return !Resolve().first;
     }
+
+    /** @brief Extend the reference path to a nested field. */
     ScriptObjectRef ScriptObjectRef::Child(const std::string &name) const {
         ScriptObjectRef child{};
         child.resolve = resolve;
@@ -210,6 +230,7 @@ namespace Engine::ScriptBridge {
     }
 
     namespace {
+        /** @brief Push a reflected scalar as a Luau value. */
         void PushScalar(lua_State *L, Var &var, Marshal marshal) {
             switch (marshal) {
             case Marshal::Bool:
@@ -257,6 +278,7 @@ namespace Engine::ScriptBridge {
             }
         }
 
+        /** @brief Expose reflected vectors through Luau's three-component vector type. */
         void PushVector(lua_State *L, Var &var, Marshal marshal) {
             if (marshal == Marshal::Vec2) {
                 const glm::vec2 &value = var.Get<glm::vec2>();
@@ -270,6 +292,7 @@ namespace Engine::ScriptBridge {
             }
         }
 
+        /** @brief Assign a Luau value to a reflected scalar. */
         bool WriteScalar(lua_State *L, int index, Var &target, Marshal marshal) {
             const double number = lua_tonumber(L, index);
             if (!lua_isnumber(L, index)) {
@@ -321,6 +344,7 @@ namespace Engine::ScriptBridge {
             }
         }
 
+        /** @brief Convert a Luau vector to the target dimension, using w = 1 for vec4. */
         bool WriteVector(lua_State *L, int index, Var &target, Marshal marshal) {
             if (!lua_isvector(L, index)) {
                 lua_pushfstring(
@@ -345,6 +369,7 @@ namespace Engine::ScriptBridge {
 
     } // namespace
 
+    /** @brief Convert a reflected value using the VM's type bindings. */
     void PushVar(lua_State *L, Var &var) {
         const auto type = var.GetType();
         if (!type || var.GetDataPtr() == nullptr) {
@@ -402,6 +427,7 @@ namespace Engine::ScriptBridge {
     }
 
     namespace {
+        /** @brief Copy a reflected result into a standalone Luau table. */
         void PushSnapshot(lua_State *L, const std::shared_ptr<const Type> &type, void *data) {
             lua_newtable(L);
             const int table_index = lua_gettop(L);
@@ -412,6 +438,7 @@ namespace Engine::ScriptBridge {
             }
         }
 
+        /** @brief Expose a member as a value or a live nested proxy. */
         void PushMember(lua_State *L, ScriptObjectRef &root, const FieldBinding &binding) {
             const auto &name = binding.name;
             auto [type, data] = root.Resolve();
@@ -438,6 +465,7 @@ namespace Engine::ScriptBridge {
         }
     } // namespace
 
+    /** @brief Convert a Luau argument to the expected reflected type. */
     bool ReadVar(lua_State *L, int index, Var &target) {
         const auto peeled = PeelType(target.GetType());
         if (!peeled) {
@@ -529,11 +557,13 @@ namespace Engine::ScriptBridge {
         }
     }
 
+    /** @brief Describe a Luau value for conversion diagnostics. */
     std::string DescribeLuaValue(lua_State *L, int index) {
         const char *type_name = luaL_typename(L, index);
         return type_name != nullptr ? type_name : "unknown";
     }
 
+    /** @brief Tie a borrowed result to its originating object. */
     void PushPinnedValue(lua_State *L, const ScriptObjectRef &origin, Var var) {
         ScriptObjectRef ref{};
         ref.resolve = origin.resolve;
@@ -542,6 +572,7 @@ namespace Engine::ScriptBridge {
         PushProxyUserdata(L, std::move(ref), var.GetType()->GetName());
     }
 
+    /** @brief Initialize proxy support for the VM. */
     void InitializeProxy(lua_State *L, const ProxyHooks *hooks) {
         if (hooks) {
             lua_pushlightuserdata(L, const_cast<ProxyHooks *>(hooks));
@@ -552,6 +583,7 @@ namespace Engine::ScriptBridge {
     }
 
     namespace {
+        /** @brief Collect the fields and methods exposed by a class. */
         void BuildMembers(lua_State *L, const std::shared_ptr<const Type> &type, int metatable_index) {
             lua_newtable(L);
             const int fields_index = lua_gettop(L);
@@ -585,6 +617,7 @@ namespace Engine::ScriptBridge {
     } // namespace
 
     namespace {
+        /** @brief Push the VM registry table for proxy metatables. */
         void EnsureRegistryTable(lua_State *L) {
             lua_getfield(L, LUA_REGISTRYINDEX, METATABLES_REGISTRY_KEY);
             if (lua_istable(L, -1)) {
@@ -596,6 +629,7 @@ namespace Engine::ScriptBridge {
             lua_setfield(L, LUA_REGISTRYINDEX, METATABLES_REGISTRY_KEY);
         }
 
+        /** @brief Resolve a proxy read to a field value or method closure. */
         int IndexProxy(lua_State *L) {
             auto *self = GetRef(L, 1);
             if (self == nullptr || lua_type(L, 2) != LUA_TSTRING) {
@@ -638,6 +672,7 @@ namespace Engine::ScriptBridge {
             return 1;
         }
 
+        /** @brief Apply a script assignment to a writable reflected field. */
         int NewIndexProxy(lua_State *L) {
             auto *self = GetRef(L, 1);
             if (self == nullptr || lua_type(L, 2) != LUA_TSTRING) {
@@ -671,6 +706,7 @@ namespace Engine::ScriptBridge {
             return 0;
         }
 
+        /** @brief Describe a proxy for script diagnostics. */
         int ProxyToString(lua_State *L) {
             auto *self = GetRef(L, 1);
             if (self == nullptr) {
@@ -686,6 +722,7 @@ namespace Engine::ScriptBridge {
             return 1;
         }
 
+        /** @brief Invoke the first reflected overload matching the argument count. */
         int MethodCall(lua_State *L) {
             auto *binding = static_cast<MethodBinding *>(lua_touserdata(L, lua_upvalueindex(1)));
             auto *self = GetRef(L, 1);
@@ -756,6 +793,7 @@ namespace Engine::ScriptBridge {
             return 1;
         }
 
+        /** @brief Push the shared proxy metatable for a reflected class. */
         void PushClassMetatable(lua_State *L, const std::string &class_name) {
             EnsureRegistryTable(L);
             const int metatables_index = lua_gettop(L);

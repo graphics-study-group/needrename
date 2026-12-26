@@ -49,7 +49,9 @@ namespace Engine::ScriptBridge {
         bool IsDead();
 
         ScriptObjectRef() = default;
+
         ScriptObjectRef(ScriptObjectRef &&) noexcept = default;
+
         ScriptObjectRef &operator=(ScriptObjectRef &&) noexcept = default;
         ScriptObjectRef(const ScriptObjectRef &) = delete;
         ScriptObjectRef &operator=(const ScriptObjectRef &) = delete;

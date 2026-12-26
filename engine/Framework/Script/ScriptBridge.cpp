@@ -21,6 +21,7 @@
 namespace Engine::ScriptBridge {
     using namespace AnnoRefl;
     namespace {
+        /** @brief Assign a scene handle from a compatible proxy or nil. */
         template <typename THandle, typename TGetter>
         bool WriteHandle(lua_State *L, int index, Var &target, TGetter getter) {
             if (lua_isnil(L, index)) {
@@ -48,6 +49,8 @@ namespace Engine::ScriptBridge {
             return true;
         }
     } // namespace
+
+    /** @brief Push a typed component property into Luau. */
     void PushPropertyValue(lua_State *L, const ScriptPropertyValue &value) {
         switch (value.kind) {
         case ScriptPropertyValue::Kind::Number:
@@ -79,6 +82,7 @@ namespace Engine::ScriptBridge {
         }
     }
 
+    /** @brief Read a script value according to its declared property kind. */
     bool ReadPropertyValue(lua_State *L, int index, ScriptPropertyValue::Kind kind, ScriptPropertyValue &out) {
         // A nil default represents an empty scene or asset reference.
         if (lua_isnil(L, index)) {
@@ -175,6 +179,7 @@ namespace Engine::ScriptBridge {
         }
     }
 
+    /** @brief Push a callback value onto the Luau stack. */
     void PushScriptValue(lua_State *L, const ScriptValue &value) {
         switch (value.kind) {
         case ScriptValue::Kind::Bool:
@@ -196,6 +201,7 @@ namespace Engine::ScriptBridge {
         }
     }
 
+    /** @brief Convert a Luau callback result to a host value. */
     bool ReadScriptValue(lua_State *L, int index, ScriptValue &out) {
         switch (lua_type(L, index)) {
         case LUA_TBOOLEAN:
@@ -224,6 +230,7 @@ namespace Engine::ScriptBridge {
         }
     }
 
+    /** @brief Expose a game object through its scene handle. */
     void PushGameObject(lua_State *L, ObjectHandle handle) {
         if (!handle.IsValid() || handle.GetGameObject() == nullptr) {
             lua_pushnil(L);
@@ -239,6 +246,7 @@ namespace Engine::ScriptBridge {
         PushObject(L, std::move(ref), "Engine::GameObject");
     }
 
+    /** @brief Expose a component through its scene handle. */
     void PushComponent(lua_State *L, ComponentHandle handle) {
         if (!handle.IsValid() || handle.GetComponent() == nullptr) {
             lua_pushnil(L);
@@ -254,6 +262,7 @@ namespace Engine::ScriptBridge {
         PushObject(L, std::move(ref), GetTypeFromObject(*handle.GetComponent())->GetName());
     }
 
+    /** @brief Register scene handle conversions with the reflection bridge. */
     void BindHandles(lua_State *L) {
         static const ProxyHooks hooks{
             [](const Type &type) {
