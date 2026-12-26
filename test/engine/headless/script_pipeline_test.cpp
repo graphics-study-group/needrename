@@ -220,6 +220,12 @@ int main() {
     }
     Check(script_graph->GetNumPasses() >= 2, "the script graph holds both passes");
 
+    // Exercise the installed callbacks after replacing the entire gameplay VM.
+    auto &sessions = main_class->GetSystem<ScriptSystem>();
+    const auto old_game = sessions.Game().Lifetime();
+    sessions.EndPlay();
+    sessions.BeginPlay();
+    Check(old_game.expired() && !sessions.Game().Lifetime().expired(), "game session was replaced");
     Readback script_readback{};
     Check(
         RenderAndReadback(*system, *script_graph, script_present, script_readback, error),

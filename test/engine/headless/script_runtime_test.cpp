@@ -246,9 +246,16 @@ int main() {
     Check(game_object.m_name == "probe|6|10", "the healthy instance kept updating after the failure");
 
     {
+        auto &sibling_owner = scene.CreateGameObject();
+        auto *sibling = AddScriptComponent(scene, sibling_owner, *probe_asset);
+        scene.FlushCmdQueue();
+        scene.ProcessEvents();
+        Check(sibling->IsRunning(), "two instances share the same source");
+        const auto untouched = sibling_owner.m_name;
         ScriptEnvironment &runtime = main_class->GetSystem<ScriptSystem>().Game();
         Check(runtime.CallPublic(*probe, "OnScriptCall", {std::string("ping")}), "public call");
         Check(game_object.m_name == "called:ping", "argument values reach the script faithfully");
+        Check(sibling_owner.m_name == untouched, "only the addressed instance receives the call");
         Check(!runtime.CallPublic(*probe, "OnStart", {}), "lifecycle methods are private");
     }
 
