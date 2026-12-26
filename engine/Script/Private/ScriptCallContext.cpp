@@ -3,6 +3,9 @@
 #include <cstdarg>
 namespace Engine {
     namespace { struct alignas(double) Header { void (*release)(void *); }; }
+    bool ScriptCallContext::SameVM(const ScriptCallContext &other) const noexcept {
+        return lua_mainthread(static_cast<lua_State *>(m_state)) == lua_mainthread(static_cast<lua_State *>(other.m_state));
+    }
     ScriptCallContext::Kind ScriptCallContext::Type(int index) {
         switch(lua_type(ContextAccess::State(this), index)) {
             case LUA_TNIL: return Kind::Nil;

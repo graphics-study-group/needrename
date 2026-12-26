@@ -23,8 +23,6 @@ namespace Engine {
 
         /** @brief Asset display name. */
         REFL_SER_ENABLE std::string m_name{};
-        /** @brief Class name for instance lookup. */
-        REFL_SER_ENABLE std::string m_class_name{};
 
         /**
          * @brief Set the asset source.

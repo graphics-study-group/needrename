@@ -36,7 +36,6 @@ namespace {
     ) {
         auto *asset = asset_manager.CreateAsset<ScriptAsset>();
         asset->m_name = name;
-        asset->m_class_name = class_name;
         asset->SetSource(source);
         return asset;
     }
@@ -80,6 +79,7 @@ function Probe:OnStop()
     self.gameObject.m_name = "stopped"
 end
 
+Probe.Public = { OnScriptCall = Probe.OnScriptCall }
 return Probe
 )LUAU";
 
@@ -242,11 +242,9 @@ int main() {
 
     {
         ScriptEnvironment &runtime = main_class->GetSystem<ScriptSystem>().Game();
-        const uint32_t invoked = runtime.InvokeByClassName("Probe", "OnScriptCall", {ScriptValue::MakeString("ping")});
-        Check(invoked == 1, "invoking a class name reaches its one live instance");
+        Check(runtime.CallPublic(*probe, "OnScriptCall", {ScriptValue::MakeString("ping")}), "public call");
         Check(game_object.m_name == "called:ping", "argument values reach the script faithfully");
-        const uint32_t missing = runtime.InvokeByClassName("NoSuchClass", "OnScriptCall", {});
-        Check(missing == 0, "an unknown class name reaches nothing");
+        Check(!runtime.CallPublic(*probe, "OnStart", {}), "lifecycle methods are private");
     }
 
     ScriptAsset *observer_asset = MakeScript(asset_manager, "observer", "Observer", OBSERVER_SOURCE);

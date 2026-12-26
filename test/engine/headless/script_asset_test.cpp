@@ -129,7 +129,6 @@ int main() {
     Check(probe_asset != nullptr, "the imported asset loads as a ScriptAsset");
     if (probe_asset != nullptr) {
         Check(!probe_asset->GetSource().empty(), "the source restores from the sidecar");
-        Check(probe_asset->m_class_name == "probe", "the class name defaults to the file stem");
         Check(
             main_class->GetSystem<ScriptSystem>().Game().Properties(*probe_asset).size() == 2,
             "the declarations survive the reload"

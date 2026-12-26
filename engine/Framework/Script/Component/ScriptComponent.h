@@ -55,9 +55,9 @@ namespace Engine {
         /**
          * @brief Identify this instance in the runtime.
          *
-         * @return The instance handle or k_invalid_script_instance.
+         * @return The instance handle or ScriptInstance{}.
          */
-        ScriptInstanceHandle GetInstanceHandle() const noexcept;
+        ScriptInstance GetInstanceHandle() const noexcept;
 
         /**
          * @brief Store a declared property override and apply it to any live instance.
@@ -81,7 +81,7 @@ namespace Engine {
         void PrepareInstance();
         void StopInstance();
 
-        ScriptInstanceHandle m_instance{k_invalid_script_instance};
+        ScriptInstance m_instance{};
         std::string m_class_name{};
         bool m_started{false};
         bool m_running{false};

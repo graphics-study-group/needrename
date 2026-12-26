@@ -16,6 +16,7 @@ namespace Engine {
     public:
         using Callback = int (*)(ScriptCallContext *);
         enum class Kind { Nil, Boolean, Number, String, Vector, Other };
+        bool SameVM(const ScriptCallContext &other) const noexcept;
         Kind Type(int index);
         void PushCallback(Callback callback, const char *name, int captures = 0);
         static int Capture(int slot);

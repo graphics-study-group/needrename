@@ -45,7 +45,6 @@ namespace {
     ScriptAsset *MakeScript(AssetManager &asset_manager, const char *name, const char *source) {
         auto *asset = asset_manager.CreateAsset<ScriptAsset>();
         asset->m_name = name;
-        asset->m_class_name = name;
         asset->SetSource(source);
         return asset;
     }

@@ -147,7 +147,7 @@ int main() {
     auto *pipeline_asset = pipeline_ref.as<ScriptAsset>();
     Check(pipeline_asset != nullptr, "the default pipeline asset loads as a script asset");
     Check(
-        pipeline_asset != nullptr && pipeline_asset->m_class_name == "DefaultPipeline",
+        pipeline_asset != nullptr && pipeline_asset->m_name == "default_pipeline",
         "the default pipeline asset names its class"
     );
     std::string syntax_error;

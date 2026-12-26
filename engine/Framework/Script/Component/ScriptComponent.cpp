@@ -22,13 +22,13 @@ namespace Engine {
         const bool started = m_started;
         m_started = false;
         m_running = false;
-        if (m_instance == k_invalid_script_instance) {
+        if (m_instance == ScriptInstance{}) {
             return;
         }
         if (auto *runtime = GetSystem<ScriptSystem>().ActiveGame()) {
             runtime->DestroyInstance(m_instance, started);
         }
-        m_instance = k_invalid_script_instance;
+        m_instance = ScriptInstance{};
 
     }
 
@@ -42,17 +42,17 @@ namespace Engine {
             );
             return;
         }
-        m_script_asset.as<ScriptAsset>();
+        if (auto *asset = m_script_asset.as<ScriptAsset>()) m_class_name = asset->m_name;
         PrepareInstance();
     }
 
     void ScriptComponent::PrepareInstance() {
-        if (m_script_asset.IsValid() && m_instance == k_invalid_script_instance && GetSystem<ScriptSystem>().ActiveGame()) Instantiate();
+        if (m_script_asset.IsValid() && m_instance == ScriptInstance{} && GetSystem<ScriptSystem>().ActiveGame()) Instantiate();
     }
 
     /** @brief Start the instance through OnStart. */
     void ScriptComponent::Init() {
-        if (m_instance == k_invalid_script_instance || m_failed) {
+        if (m_instance == ScriptInstance{} || m_failed) {
             return;
         }
         auto *runtime = GetSystem<ScriptSystem>().ActiveGame();
@@ -65,7 +65,7 @@ namespace Engine {
     /** @brief Run OnUpdate and suspend callbacks on failure. */
     void ScriptComponent::Tick() {
         if (!m_running) return;
-        if (m_instance == k_invalid_script_instance || m_failed) {
+        if (m_instance == ScriptInstance{} || m_failed) {
             return;
         }
         auto *runtime = GetSystem<ScriptSystem>().ActiveGame();
@@ -79,7 +79,7 @@ namespace Engine {
 
     /** @brief Check whether the instance can receive callbacks. */
     bool ScriptComponent::IsRunning() const noexcept {
-        return m_running && m_instance != k_invalid_script_instance && !m_failed;
+        return m_running && m_instance != ScriptInstance{} && !m_failed;
     }
 
     /** @brief Return the class name associated with the component. */
@@ -88,7 +88,7 @@ namespace Engine {
     }
 
     /** @brief Return the runtime handle for this instance. */
-    ScriptInstanceHandle ScriptComponent::GetInstanceHandle() const noexcept {
+    ScriptInstance ScriptComponent::GetInstanceHandle() const noexcept {
         return m_instance;
     }
 
@@ -111,7 +111,7 @@ namespace Engine {
     /** @brief Validate and store an override, then update any live instance. */
     ScriptPropertyValue ScriptComponent::DisplayedValue(const ScriptPropertyDeclaration &property) const {
         ScriptPropertyValue value;
-        if (m_instance != k_invalid_script_instance && GetSystem<ScriptSystem>().Game().ReadProperty(m_instance, property, value)) return value;
+        if (m_instance != ScriptInstance{} && GetSystem<ScriptSystem>().Game().ReadProperty(m_instance, property, value)) return value;
         const auto *stored = m_properties.Find(property.name);
         return stored && stored->kind == property.kind ? *stored : property.default_value;
     }
@@ -126,7 +126,7 @@ namespace Engine {
             return false;
         }
 
-        if (m_instance == k_invalid_script_instance) {
+        if (m_instance == ScriptInstance{}) {
             m_properties.Set(name, value);
             return true;
         }
@@ -153,11 +153,11 @@ namespace Engine {
         }
 
         m_instance = runtime->Instantiate(*asset, *this);
-        if (m_instance == k_invalid_script_instance) {
+        if (m_instance == ScriptInstance{}) {
             m_failed = true;
             return;
         }
-        m_class_name = asset->m_class_name.empty() ? asset->m_name : asset->m_class_name;
+        m_class_name = asset->m_name;
     }
 } // namespace Engine
 

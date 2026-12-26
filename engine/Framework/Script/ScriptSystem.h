@@ -3,6 +3,7 @@
 
 #include "Framework/framework_export.h"
 #include "ScriptValue.h"
+#include <Script/Value/ScriptReference.h>
 #include <Script/ScriptVM.h>
 
 #include <cstdint>
@@ -22,12 +23,6 @@ namespace Engine {
     class ScriptAsset;
     class ScriptComponent;
     class ScriptPropertyBag;
-
-    /** @brief Handle to a component instance in one Framework VM. */
-    using ScriptInstanceHandle = int32_t;
-
-    /** @brief Sentinel for an unbound instance. */
-    constexpr ScriptInstanceHandle k_invalid_script_instance = 0;
 
     /** @brief Connects scene components, assets and render pipelines to a ScriptVM. */
     class FRAMEWORK_API ScriptEnvironment {
@@ -77,16 +72,16 @@ namespace Engine {
          *
          * @param asset Script class to instantiate.
          * @param component Owner of the instance and its property overrides.
-         * @return The instance handle or k_invalid_script_instance on failure.
+         * @return The instance handle or an empty reference on failure.
          */
-        ScriptInstanceHandle Instantiate(ScriptAsset &asset, ScriptComponent &component);
+        ScriptInstance Instantiate(ScriptAsset &asset, ScriptComponent &component);
 
         /**
          * @brief Run OnStop and release the instance.
          *
          * @param instance Handle returned by Instantiate.
          */
-        void DestroyInstance(ScriptInstanceHandle instance, bool started = true);
+        void DestroyInstance(ScriptInstance instance, bool started = true);
 
         /**
          * @brief Invoke an optional lifecycle callback.
@@ -95,7 +90,7 @@ namespace Engine {
          * @param callback_name Lifecycle method name.
          * @return True on success or when the callback is absent.
          */
-        bool CallCallback(ScriptInstanceHandle instance, const char *callback_name);
+        bool CallCallback(ScriptInstance instance, const char *callback_name);
 
         /**
          * @brief Update a live instance field.
@@ -106,16 +101,8 @@ namespace Engine {
          * @return True if the field was updated.
          */
         /** @brief Copy a live Inspector value without changing the persisted override. */
-        bool ReadProperty(ScriptInstanceHandle instance, const ScriptPropertyDeclaration &property, ScriptPropertyValue &value);
-        bool PushProperty(ScriptInstanceHandle instance, const std::string &name, const ScriptPropertyValue &value);
-
-        /**
-         * @brief Look up the class of a live instance.
-         *
-         * @param instance Target instance.
-         * @return The class name or an empty string for an invalid handle.
-         */
-        const std::string &GetInstanceClassName(ScriptInstanceHandle instance) const;
+        bool ReadProperty(ScriptInstance instance, const ScriptPropertyDeclaration &property, ScriptPropertyValue &value);
+        bool PushProperty(ScriptInstance instance, const std::string &name, const ScriptPropertyValue &value);
 
         /**
          * @brief Read the script class Properties table.
@@ -134,17 +121,8 @@ namespace Engine {
          */
         bool PushAssetClass(ScriptAsset &asset);
 
-        /**
-         * @brief Invoke a method on running instances of a class in the main scene.
-         *
-         * @param class_name Script class to match.
-         * @param method Instance method name.
-         * @param args Arguments passed after self.
-         * @return Number of successful calls.
-         */
-        uint32_t InvokeByClassName(
-            const std::string &class_name, const std::string &method, const std::vector<ScriptValue> &args
-        );
+        /** @brief Invoke an explicitly exposed method on a running component. */
+        bool CallPublic(const ScriptComponent &component, const std::string &method, const std::vector<ScriptValue> &args);
 
         /** @brief Count proxy reads, writes and calls since the last reset. */
         uint64_t GetProxyCrossingCount() const noexcept;

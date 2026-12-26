@@ -93,17 +93,10 @@ namespace Engine {
         explicit impl(ScriptVM &scripts) : system(scripts), state(scripts.Context()) {
         }
 
-        /** @brief Identify the script class and asset associated with an instance. */
-        struct InstanceInfo {
-            std::string class_name{};
-            std::string asset_name{};
-        };
-
-        std::unordered_map<ScriptInstanceHandle, InstanceInfo> instances{};
-
-        std::unordered_map<GUID, int> module_refs{};
+        std::weak_ptr<void> lifetime;
+        std::unordered_map<GUID, ScriptModule> module_refs{};
         std::unordered_map<GUID, bool> loading;
-        std::unordered_map<std::string, int> engine_module_refs{};
+        std::unordered_map<std::string, ScriptModule> engine_module_refs{};
 
         std::unordered_map<GUID, std::vector<ScriptPropertyDeclaration>> properties;
         uint64_t proxy_crossings{0};
@@ -134,7 +127,7 @@ namespace Engine {
             if (it == engine_module_refs.end()) {
                 return false;
             }
-            state->PushReference(it->second);
+            it->second.Push(*state);
             return state->IsTable(-1);
         }
 
@@ -143,7 +136,7 @@ namespace Engine {
             const GUID guid = asset.GetGUID();
             const auto cached = module_refs.find(guid);
             if (cached != module_refs.end()) {
-                state->PushReference(cached->second);
+                cached->second.Push(*state);
                 if (!require_table || state->IsTable(-1)) return true;
                 state->Pop(1);
                 return false;
@@ -187,7 +180,7 @@ namespace Engine {
                 return false;
             }
 
-            const int reference = state->Reference(-1);
+            ScriptModule reference(*state, lifetime, state->Reference(-1));
             module_refs[guid] = reference;
             return true;
         }
@@ -227,7 +220,7 @@ namespace Engine {
 
             const auto cached = module_refs.find(*guid);
             if (cached != module_refs.end()) {
-                state->PushReference(cached->second);
+                cached->second.Push(*state);
                 return true;
             }
 
@@ -365,7 +358,7 @@ namespace Engine {
                 auto &modules = host->pimpl->module_refs;
                 const auto found = modules.find(script->m_script_asset.GetGUID());
                 if (found == modules.end()) continue;
-                vm->PushReference(found->second);
+                found->second.Push(*vm);
                 const bool matches = vm->Same(2, -1);
                 vm->Pop(1);
                 if (!matches) continue;
@@ -375,7 +368,7 @@ namespace Engine {
                     auto *id = proxy ? std::any_cast<ComponentHandle>(&proxy->identity) : nullptr;
                     auto *target = id ? dynamic_cast<ScriptComponent *>(id->GetComponent()) : nullptr;
                     if (!target || !target->IsRunning()) call->Fail("script is not running");
-                    call->PushReference(target->GetInstanceHandle());
+                    target->GetInstanceHandle().Push(*call);
                     return 1;
                 }, "ResolveScript", 1);
                 vm->WriteIndex(-2, ++count);
@@ -387,15 +380,15 @@ namespace Engine {
             state->Restore(0);
             throw std::runtime_error("Cannot bind ScriptBehaviour");
         }
-        const int reference = state->Reference(-1);
+        ScriptModule reference(*state, lifetime, state->Reference(-1));
         state->Pop(1);
         engine_module_refs[detail::SCRIPT_BEHAVIOUR_MODULE] = reference;
         if (!system.PushChunk("@engine://Script", detail::SCRIPT_SOURCE) || !Call(0, 1, "engine://Script"))
             throw std::runtime_error("Cannot load engine://Script");
-        engine_module_refs["engine://Script"] = state->Reference(-1);
+        engine_module_refs["engine://Script"] = ScriptModule(*state, lifetime, state->Reference(-1));
         state->Pop(1);
         state->NewTable();
-        engine_module_refs["engine://Types"] = state->Reference(-1);
+        engine_module_refs["engine://Types"] = ScriptModule(*state, lifetime, state->Reference(-1));
         state->Pop(1);
     }
 
@@ -429,6 +422,7 @@ namespace Engine {
     ScriptEnvironment::ScriptEnvironment(SystemManager &systems, bool gameplay) :
         m_systems(systems), pimpl(std::make_unique<impl>(m_vm)) {
         ScriptCallContext *L = pimpl->state;
+        pimpl->lifetime = Lifetime();
         ScriptBridge::BindHandles(L);
         pimpl->RegisterFacade(gameplay);
         pimpl->RegisterEngineModules();
@@ -443,17 +437,7 @@ namespace Engine {
         if (pimpl == nullptr) {
             return;
         }
-        for (const auto &[handle, info] : pimpl->instances) {
-            pimpl->state->Release(handle);
-        }
-        pimpl->instances.clear();
-        for (const auto &[guid, reference] : pimpl->module_refs) {
-            pimpl->state->Release(reference);
-        }
         pimpl->module_refs.clear();
-        for (const auto &[name, reference] : pimpl->engine_module_refs) {
-            pimpl->state->Release(reference);
-        }
         pimpl->engine_module_refs.clear();
 
         pimpl->state->Host() = nullptr;
@@ -569,13 +553,13 @@ namespace Engine {
     }
 
     /** @brief Bind a component to a script instance with scene overrides and class defaults. */
-    ScriptInstanceHandle ScriptEnvironment::Instantiate(ScriptAsset &asset, ScriptComponent &component) {
+    ScriptInstance ScriptEnvironment::Instantiate(ScriptAsset &asset, ScriptComponent &component) {
         ScriptCallContext *L = pimpl->state;
         const int base = L->Top();
 
         if (!pimpl->PushAssetModule(asset)) {
             L->Restore(base);
-            return k_invalid_script_instance;
+            return ScriptInstance{};
         }
         const int class_index = L->Top();
 
@@ -587,7 +571,7 @@ namespace Engine {
         L->Copy(class_index);
         if (!pimpl->PushEngineModule(detail::SCRIPT_BEHAVIOUR_MODULE)) {
             L->Restore(base);
-            return k_invalid_script_instance;
+            return ScriptInstance{};
         }
         L->PushCallback([](ScriptCallContext *vm) -> int {
             vm->Copy(2);
@@ -606,10 +590,6 @@ namespace Engine {
         ScriptBridge::PushGameObject(L, component.GetParentGameObject()->GetHandle());
         L->WriteField(instance_index, "gameObject");
 
-        const std::string class_name = asset.m_class_name.empty() ? asset.m_name : asset.m_class_name;
-        L->PushBytes(class_name.data(), class_name.size());
-        L->WriteField(instance_index, "__class");
-
         for (const auto &declaration : Properties(asset)) {
             const ScriptPropertyValue *stored = component.m_properties.Find(declaration.name);
             ScriptBridge::PushPropertyValue(L, stored && stored->kind == declaration.kind ? *stored : declaration.default_value);
@@ -617,49 +597,24 @@ namespace Engine {
         }
 
         L->Copy(instance_index);
-        const ScriptInstanceHandle handle = L->Reference(-1);
+        ScriptInstance instance(*L, Lifetime(), L->Reference(-1));
         L->Restore(base);
-
-        pimpl->instances[handle] = impl::InstanceInfo{
-            .class_name = class_name,
-            .asset_name = asset.m_name,
-        };
-        return handle;
+        return instance;
     }
 
-    /** @brief Run OnStop and release the instance reference. */
-    void ScriptEnvironment::DestroyInstance(ScriptInstanceHandle instance, bool started) {
-        const auto it = pimpl->instances.find(instance);
-        if (it == pimpl->instances.end()) {
-            return;
-        }
-
-        ScriptCallContext *L = pimpl->state;
-        const int base = L->Top();
-        L->PushReference(instance);
-        if (started && L->IsTable(-1)) {
-            L->ReadField(-1, "OnStop");
-            if (L->IsFunction(-1)) {
-                L->Copy(-2);
-                pimpl->Call(1, 0, it->second.asset_name.c_str());
-            }
-        }
-        L->Restore(base);
-
-        L->Release(instance);
-        pimpl->instances.erase(it);
+    void ScriptEnvironment::DestroyInstance(ScriptInstance instance, bool started) {
+        if (started) CallCallback(instance, "OnStop");
     }
 
     /** @brief Dispatch a lifecycle callback on a live instance. */
-    bool ScriptEnvironment::CallCallback(ScriptInstanceHandle instance, const char *callback_name) {
-        const auto it = pimpl->instances.find(instance);
-        if (it == pimpl->instances.end()) {
+    bool ScriptEnvironment::CallCallback(ScriptInstance instance, const char *callback_name) {
+        if (!instance.BelongsTo(*pimpl->state)) {
             return false;
         }
 
         ScriptCallContext *L = pimpl->state;
         const int base = L->Top();
-        L->PushReference(instance);
+        instance.Push(*L);
         if (!L->IsTable(-1)) {
             L->Restore(base);
             return false;
@@ -670,17 +625,17 @@ namespace Engine {
             return true;
         }
         L->Copy(-2);
-        const bool ok = pimpl->Call(1, 0, it->second.asset_name.c_str());
+        const bool ok = pimpl->Call(1, 0, callback_name);
         L->Restore(base);
         return ok;
     }
 
     /** @brief Apply a property value to a live instance. */
-    bool ScriptEnvironment::ReadProperty(ScriptInstanceHandle instance, const ScriptPropertyDeclaration &property, ScriptPropertyValue &value) {
-        if (!pimpl->instances.contains(instance)) return false;
+    bool ScriptEnvironment::ReadProperty(ScriptInstance instance, const ScriptPropertyDeclaration &property, ScriptPropertyValue &value) {
+        if (!instance.BelongsTo(*pimpl->state)) return false;
         auto *vm = pimpl->state;
         const int base = vm->Top();
-        vm->PushReference(instance);
+        instance.Push(*vm);
         vm->ReadField(-1, property.name.c_str());
         const bool ok = ScriptBridge::ReadPropertyValue(vm, vm->Top(), property.kind, value);
         vm->Restore(base);
@@ -688,14 +643,14 @@ namespace Engine {
     }
 
     bool ScriptEnvironment::PushProperty(
-        ScriptInstanceHandle instance, const std::string &name, const ScriptPropertyValue &value
+        ScriptInstance instance, const std::string &name, const ScriptPropertyValue &value
     ) {
-        if (!pimpl->instances.contains(instance)) {
+        if (!instance.BelongsTo(*pimpl->state)) {
             return false;
         }
         ScriptCallContext *L = pimpl->state;
         const int base = L->Top();
-        L->PushReference(instance);
+        instance.Push(*L);
         if (!L->IsTable(-1)) {
             L->Restore(base);
             return false;
@@ -706,65 +661,26 @@ namespace Engine {
         return true;
     }
 
-    /** @brief Look up the class name associated with an instance. */
-    const std::string &ScriptEnvironment::GetInstanceClassName(ScriptInstanceHandle instance) const {
-        static const std::string EMPTY{};
-        const auto it = pimpl->instances.find(instance);
-        return it == pimpl->instances.end() ? EMPTY : it->second.class_name;
+    bool ScriptEnvironment::CallPublic(const ScriptComponent &component, const std::string &method,
+        const std::vector<ScriptValue> &args) {
+        auto *vm = pimpl->state;
+        const int base = vm->Top();
+        if (!component.IsRunning() || !component.GetInstanceHandle().Push(*vm)) return false;
+        vm->ReadField(-1, "Public");
+        if (vm->IsTable(-1)) {
+            vm->ReadField(-1, method.c_str());
+            if (vm->IsFunction(-1)) {
+                vm->Copy(base + 1);
+                for (const auto &arg : args) ScriptBridge::PushScriptValue(vm, arg);
+                bool ok = pimpl->Call(static_cast<int>(args.size()) + 1, 0, method.c_str());
+                vm->Restore(base);
+                return ok;
+            }
+        }
+        vm->Restore(base);
+        return false;
     }
 
-    /** @brief Dispatch a method to matching script components in the main scene. */
-    uint32_t ScriptEnvironment::InvokeByClassName(
-        const std::string &class_name, const std::string &method, const std::vector<ScriptValue> &args
-    ) {
-        auto world = m_systems.TryGet<WorldSystem>();
-        if (world == nullptr) {
-            return 0;
-        }
-
-        // Callbacks can destroy components during dispatch.
-        std::vector<ScriptInstanceHandle> targets{};
-        for (const auto &component : world->GetMainSceneRef().GetComponents()) {
-            auto *script = dynamic_cast<ScriptComponent *>(component.get());
-            if (script == nullptr || !script->IsRunning()) {
-                continue;
-            }
-            if (script->GetScriptClassName() != class_name) {
-                continue;
-            }
-            targets.push_back(script->GetInstanceHandle());
-        }
-
-        uint32_t invoked = 0;
-        for (const ScriptInstanceHandle instance : targets) {
-            if (!pimpl->instances.contains(instance)) {
-                continue;
-            }
-            ScriptCallContext *L = pimpl->state;
-            const int base = L->Top();
-            L->PushReference(instance);
-            if (!L->IsTable(-1)) {
-                L->Restore(base);
-                continue;
-            }
-            L->ReadField(-1, method.c_str());
-            if (!L->IsFunction(-1)) {
-                L->Restore(base);
-                continue;
-            }
-            L->Copy(-2);
-            int argument_count = 1;
-            for (const auto &argument : args) {
-                ScriptBridge::PushScriptValue(L, argument);
-                argument_count++;
-            }
-            if (pimpl->Call(argument_count, 0, method.c_str())) {
-                invoked++;
-            }
-            L->Restore(base);
-        }
-        return invoked;
-    }
     ScriptEnvironment &ScriptSystem::Game() {
         if (!m_game) m_game = std::make_unique<ScriptEnvironment>(m_systems, true);
         return *m_game;

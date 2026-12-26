@@ -50,7 +50,6 @@ namespace Engine::ScriptImporter {
             asset = runtime.asset_manager->CreateAsset<ScriptAsset>();
         }
         asset->m_name = name;
-        asset->m_class_name = name;
         asset->SetSource(buffer.str());
 
         detail::import_shared::SaveAsset(*database, *asset, path_in_project, name);

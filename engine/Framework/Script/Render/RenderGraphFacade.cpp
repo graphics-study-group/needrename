@@ -54,21 +54,6 @@ namespace Engine {
             return 1;
         }
 
-        /** @brief Keep script callbacks alive for the lifetime of the compiled graph. */
-        struct LuaRefs {
-            std::weak_ptr<void> lifetime;
-            ScriptCallContext *state{nullptr};
-            std::vector<int> refs{};
-
-            /** @brief Release callback references while the VM is available. */
-            ~LuaRefs() {
-                if (lifetime.expired()) return;
-                for (const int ref : refs) {
-                    state->Release(ref);
-                }
-            }
-        };
-
         /** @brief Track a pass's failure state across frames. */
         struct PassRuntime {
             bool disabled{false};
@@ -94,7 +79,8 @@ namespace Engine {
             RenderSystem &system;
             GUISystem *gui{nullptr};
             RenderGraphBuilder builder;
-            std::shared_ptr<LuaRefs> refs{std::make_shared<LuaRefs>()};
+            ScriptCallContext *root{};
+            std::weak_ptr<void> vm_lifetime;
             RGTextureHandle present{};
             bool built{false};
             RGBufferHandle model_matrices{};
@@ -106,7 +92,7 @@ namespace Engine {
             /** @brief Connect the graph builder to the world, renderer and script VM. */
             FacadeState(ScriptCallContext *vm, WorldSystem &owner, RenderSystem &render_system) :
                 world(owner), system(render_system), builder(render_system) {
-                refs->state = vm;
+                root = vm;
             }
         };
 
@@ -521,27 +507,26 @@ namespace Engine {
             L->ReadField(spec, "execute");
             if (L->IsFunction(-1)) {
                 L->Copy(-1);
-                const int function_ref = L->Reference(-1);
+                ScriptFunction execute(*state->root, state->vm_lifetime, L->Reference(-1));
                 L->Pop(1);
-                state->refs->refs.push_back(function_ref);
 
                 auto *world = &state->world;
-                ScriptCallContext *vm = state->refs->state;
+                ScriptCallContext *vm = state->root;
                 RenderSystem *system = &state->system;
                 GUISystem *gui = state->gui;
                 auto runtime = std::make_shared<PassRuntime>();
                 runtime->name = name;
-                std::shared_ptr<LuaRefs> refs = state->refs;
+                const auto lifetime = state->vm_lifetime;
 
                 pass_builder.SetPassFunction(
-                    [vm, world, function_ref, system, gui, runtime, refs](CommandBuffer &cb, const RenderGraph &rg) {
-                        if (refs->lifetime.expired() || runtime->disabled) {
+                    [vm, world, execute, system, gui, runtime, lifetime](CommandBuffer &cb, const RenderGraph &rg) {
+                        if (lifetime.expired() || runtime->disabled) {
                             return;
                         }
 
                         const int base = vm->Top();
                         vm->PushCallback(FacadeErrorHandler, "Engine.PipelineErrorHandler");
-                        vm->PushReference(function_ref);
+                        execute.Push(*vm);
                         if (!vm->IsFunction(-1)) {
                             vm->Restore(base);
                             return;
@@ -881,9 +866,8 @@ namespace Engine {
         L->WriteField(instance_index, "gui_overlay");
 
         FacadeState state{L, world, system};
-        state.refs->lifetime = bindings.Lifetime();
+        state.vm_lifetime = bindings.Lifetime();
         state.gui = gui_overlay;
-        state.refs->state = L;
         PushFacadeTable(L, &state);
 
         const int status = L->ProtectedCall(2, 0, base + 2);

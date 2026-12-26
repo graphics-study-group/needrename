@@ -3,7 +3,6 @@
         "%type": "Engine::ScriptAsset",
         "Asset::m_guid": "ff76313c-e3f6-45e9-8a83-3b66c07b9111",
         "ScriptAsset::m_name": "FloatingMotion",
-        "ScriptAsset::m_class_name": "FloatingMotion",
         "source_extra_data_id": 0
     },
     "%extra_data": [

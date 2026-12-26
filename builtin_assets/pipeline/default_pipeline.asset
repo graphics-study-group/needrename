@@ -3,7 +3,6 @@
         "%type": "Engine::ScriptAsset",
         "Asset::m_guid": "3b1f0c62-8d4a-4f77-9a2e-5c6d80b41f39",
         "ScriptAsset::m_name": "default_pipeline",
-        "ScriptAsset::m_class_name": "DefaultPipeline",
         "source_extra_data_id": 0
     },
     "%extra_data": [
