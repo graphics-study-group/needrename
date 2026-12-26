@@ -220,6 +220,8 @@ namespace Engine {
     void WorldSystem::ClearUnusedScenes() {
         for (auto it = m_scene_map.begin(); it != m_scene_map.end();) {
             if (it->second.use_count() == 1) {
+                // OnDestroy can resolve its owner only while the scene is still registered.
+                it->second->Clear();
                 it = m_scene_map.erase(it);
             } else {
                 ++it;

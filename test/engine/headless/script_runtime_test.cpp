@@ -313,6 +313,22 @@ int main() {
         "SetPosition writes the current frame delta in seconds through the live transform"
     );
 
+    // Startup failure must not skip cleanup or cause a second start.
+    auto &failed_owner = scene.CreateGameObject();
+    auto *failed_asset = MakeScript(asset_manager, "failed_start", R"(
+        return {
+            OnStart = function(self) self.gameObject.name = "attempt" error("expected startup failure") end,
+            OnStop = function(self) self.gameObject.name ..= "|stop" end,
+        }
+    )");
+    auto *failed_script = AddScriptComponent(scene, failed_owner, *failed_asset);
+    scene.FlushCmdQueue();
+    scene.ProcessEvents();
+    Check(failed_script->IsDisabledByError(), "startup failure disables only that instance");
+    scene.RemoveComponent(failed_script->GetHandle());
+    scene.FlushCmdQueue();
+    Check(failed_owner.m_name == "attempt|stop", "failed startup receives one stop before handle removal");
+
     // Leave active instances for world shutdown.
     auto lifetime = main_class->GetSystem<ScriptSystem>().Game().Lifetime();
 

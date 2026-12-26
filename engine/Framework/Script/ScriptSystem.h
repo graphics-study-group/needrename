@@ -160,8 +160,6 @@ namespace Engine {
         std::unique_ptr<impl> pimpl;
     };
 
-    class Scene;
-
     /** @brief Own the independent environments of a Framework host.
      *
      * Play resets only the game session. Graph callbacks remain bound to their

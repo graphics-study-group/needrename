@@ -64,7 +64,11 @@ return { id = {} }
 )LUAU";
 
     const char *MAIN_SOURCE = R"LUAU(
-local relative = require("./helper.luau")
+local ok, relative = coroutine.resume(coroutine.create(function()
+    assert(require("engine://Script").Expose)
+    return require("./helper.luau")
+end))
+assert(ok and relative.id)
 local absolute = require("res://scripts/helper")
 
 local Probe = require("./probe")
@@ -219,10 +223,21 @@ int main() {
     scene.ProcessEvents();
     Check(duplicate.m_name == "ambiguous", "GetScript rejects duplicate modules");
     Check(first.IsRunning() && early.m_name == "default|1", "ready target starts independently");
+    auto &world = main_class->GetSystem<WorldSystem>();
+    auto &secondary = world.CreateScene();
+    auto &second_owner = secondary.CreateGameObject();
+    auto &other = secondary.CreateComponent<ScriptComponent>(second_owner);
+    other.m_script_asset = AssetRef(probe_asset);
+    secondary.FlushCmdQueue();
+    secondary.ProcessEvents();
+    Check(other.IsRunning(), "auxiliary scene runs in the shared session");
     auto &sessions = main_class->GetSystem<ScriptSystem>();
     auto game_lifetime = sessions.Game().Lifetime();
     auto pipeline_lifetime = sessions.Pipeline().Lifetime();
+    Check(other.SetProperty("speed", ScriptPropertyValue::MakeNumber(8)), "live edit");
+    Check(!other.m_properties.Has("speed"), "live edit leaves the scene unchanged");
     sessions.EndPlay();
+    Check(!other.IsRunning() && !other.GetInstanceHandle(), "stop includes auxiliary scenes");
     Check(game_lifetime.expired() && !pipeline_lifetime.expired(), "stop retires only gameplay");
     Check(!peer.IsRunning() && peer.GetDeclaredProperties().size() == 2, "edit without a game instance");
     Check(!peer.SetProperty("speed", ScriptPropertyValue::MakeNumber(-1)), "reject invalid range");
@@ -231,6 +246,10 @@ int main() {
     Check(!peer.m_properties.Has("speed"), "reset removes stored override");
     early.m_name = "early";
     sessions.BeginPlay();
+    secondary.AddInitEvent();
+    secondary.ProcessEvents();
+    Check(other.IsRunning() && second_owner.m_name == "default|1", "fresh session discards live edits");
+    world.ClearUnusedScenes();
     scene.AddInitEvent();
     scene.ProcessEvents();
     Check(peer.IsRunning() && requiring.IsRunning(), "a fresh play session gets fresh instances");

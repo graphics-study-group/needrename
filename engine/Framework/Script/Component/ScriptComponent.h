@@ -72,7 +72,7 @@ namespace Engine {
         bool SetProperty(const std::string &name, const ScriptPropertyValue &value);
 
         /** @brief Get the class property declarations and defaults. */
-        const std::vector<ScriptPropertyDeclaration> &GetDeclaredProperties() const noexcept;
+        const std::vector<ScriptPropertyDeclaration> &GetDeclaredProperties() const;
 
         /** @brief Check whether a script error disabled this instance. */
         bool IsDisabledByError() const noexcept;

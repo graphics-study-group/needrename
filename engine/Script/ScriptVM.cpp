@@ -327,10 +327,19 @@ namespace Engine {
     }
 
     ScriptModule ScriptVM::LoadModule(
-        const ScriptModuleID &id, const std::string &chunk, const std::string &source, ScriptError &error
+        const ScriptModuleID &id,
+        const std::string &chunk,
+        const std::string &source,
+        ScriptError &error,
+        ScriptCallContext *caller
     ) {
         Seal();
-        return m_impl->Load(m_impl->vm, id.key, chunk, source, error);
+        if (caller && !caller->SameVM(m_impl->context)) {
+            error = {ScriptError::Code::InvalidTarget, chunk, "Foreign VM frame", {}};
+            return {};
+        }
+        auto *stack = caller ? ContextAccess::State(caller) : m_impl->vm;
+        return m_impl->Load(stack, id.key, chunk, source, error);
     }
 
     ScriptModule ScriptVM::FindModule(const ScriptModuleID &id) const {

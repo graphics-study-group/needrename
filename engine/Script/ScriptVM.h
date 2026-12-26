@@ -113,8 +113,13 @@ namespace Engine {
          * @return An instance handle, or an empty reference on failure.
          */
         ScriptInstance Instantiate(const ScriptModule &module);
+        /** @brief Execute a canonical module on the caller's stack, retaining exports on the VM root. */
         ScriptModule LoadModule(
-            const ScriptModuleID &id, const std::string &chunk, const std::string &source, ScriptError &error
+            const ScriptModuleID &id,
+            const std::string &chunk,
+            const std::string &source,
+            ScriptError &error,
+            ScriptCallContext *caller = nullptr
         );
         ScriptModule FindModule(const ScriptModuleID &id) const;
         bool PushValue(const ScriptValue &value);

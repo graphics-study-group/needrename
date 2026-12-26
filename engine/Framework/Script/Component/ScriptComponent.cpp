@@ -98,7 +98,7 @@ namespace Engine {
     }
 
     /** @brief Read the property schema of the assigned asset. */
-    const std::vector<ScriptPropertyDeclaration> &ScriptComponent::GetDeclaredProperties() const noexcept {
+    const std::vector<ScriptPropertyDeclaration> &ScriptComponent::GetDeclaredProperties() const {
         static const std::vector<ScriptPropertyDeclaration> EMPTY{};
         if (!m_script_asset.IsValid()) return EMPTY;
         const ScriptAsset *asset = m_script_asset.cas<ScriptAsset>();
