@@ -123,7 +123,7 @@ namespace Engine {
         void load_from_archive(AnnoRefl::Archive &archive);
 
     public:
-        REFL_PROPERTY(name) SER_ENABLE std::string m_name{};
+        REFL_PROPERTY(name) SER_ENABLE std::string m_name {};
         REFL_SER_ENABLE ObjectHandle m_parentGameObject{};
         REFL_SER_ENABLE std::vector<ObjectHandle> m_childGameObject{};
 

@@ -1,6 +1,6 @@
-#include <Framework/Script/ScriptSystem.h>
 #include "Render/RenderSystem.h"
 #include <Core/FileSystem/DataRoot.h>
+#include <Framework/Script/ScriptSystem.h>
 #include <SDL3/SDL.h>
 #include <cassert>
 #include <charconv>

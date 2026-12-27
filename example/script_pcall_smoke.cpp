@@ -1,6 +1,6 @@
 #include <Script/ScriptVM.h>
-#include <emscripten.h>
 #include <cstdio>
+#include <emscripten.h>
 
 int main() {
     Engine::ScriptVM scripts;

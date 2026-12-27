@@ -30,7 +30,9 @@ namespace ExampleSupport {
 #if defined(__EMSCRIPTEN__)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdollar-in-identifier-extension"
+        // clang-format off
         EM_ASM({ if (typeof ReportHalt === 'function') { ReportHalt(UTF8ToString($0)); } }, message);
+        // clang-format on
 #pragma clang diagnostic pop
 #endif
         return 1;

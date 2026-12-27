@@ -10,6 +10,7 @@
 #include <Core/FileSystem/DataRoot.h>
 #include <Framework/MainClass.h>
 #include <Framework/Scene/LevelAsset.h>
+#include <Framework/Script/Asset/ScriptAsset.h>
 #include <Framework/Script/Render/RenderGraphFacade.h>
 #include <Framework/Script/ScriptSystem.h>
 #include <Render/FullRenderSystem.h>
@@ -18,7 +19,6 @@
 #include <Render/RenderSystem.h>
 #include <Render/RenderSystem/FrameManager.h>
 #include <Render/RenderSystem/IPresentProvider.h>
-#include <Framework/Script/Asset/ScriptAsset.h>
 
 #include <algorithm>
 #include <iostream>

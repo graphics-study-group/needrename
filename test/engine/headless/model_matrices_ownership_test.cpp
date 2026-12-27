@@ -97,7 +97,6 @@ int main() {
         device.waitIdle();
     };
 
-
     {
         Rhi::ComputeBuffer *const address = &scene_data.GetModelMatricesBuffer();
         const vk::Buffer handle_initial = Rhi::ToVulkanBuffer(address->GetBuffer());
@@ -162,7 +161,6 @@ int main() {
 
         graph.reset();
     }
-
 
     {
         PhysicsSystem physics;

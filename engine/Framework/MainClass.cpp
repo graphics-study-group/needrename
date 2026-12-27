@@ -1,10 +1,10 @@
 #include "Framework/MainClass.h"
 #include "Asset/AssetDatabase/AssetDatabase.h"
 #include "Render/RenderSystem.h"
+#include <Framework/Script/Asset/ScriptAsset.h>
 #include <Framework/Script/Asset/ScriptImporter.h>
 #include <Framework/Script/Render/RenderGraphFacade.h>
 #include <Framework/Script/ScriptSystem.h>
-#include <Framework/Script/Asset/ScriptAsset.h>
 
 #include <Asset/AssetDatabase/FileSystemDatabase.h>
 #include <Asset/AssetManager/AssetManager.h>
