@@ -1,3 +1,4 @@
+#include "Render/RenderSystem.h"
 #include "Rhi/Backend/Vulkan/VulkanHandles.h"
 #include "Rhi/Backend/Vulkan/VulkanStructs.h"
 // Model matrices initialization order (fix-model-matrices-init-order).
@@ -95,7 +96,7 @@ int main() {
     StartupOptions opt{.resol_x = 640, .resol_y = 480, .headless = true, .title = "Model Matrices Initialization Test"};
     auto cmc = MainClass::GetInstance();
     cmc->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_INFO);
-    auto rsys = cmc->GetRenderSystem();
+    auto rsys = &cmc->GetSystem<RenderSystem>();
 
     auto &allocator = rsys->GetAllocatorState();
     auto &device_context = rsys->GetDeviceContext();

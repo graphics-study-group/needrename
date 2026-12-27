@@ -3,7 +3,6 @@
 #include <Core/Delegate/Delegate.h>
 #include <Framework/Bridge/PhysicsAdaptor.h>
 #include <Framework/Component/TransformComponent/TransformComponent.h>
-#include <Framework/MainClass.h>
 #include <Framework/Object/GameObject.h>
 #include <Framework/Scene/SceneAsset.h>
 #include <Framework/World/WorldSystem.h>
@@ -16,20 +15,20 @@
 #include <unordered_set>
 
 namespace Engine {
-    Scene::Scene(uint32_t sceneID, bool enable_rendering, bool enable_physics) :
-        m_sceneID(sceneID), m_enable_rendering(enable_rendering), m_enable_physics(enable_physics) {
+    Scene::Scene(SystemManager &systems, uint32_t sceneID, bool enable_rendering, bool enable_physics) :
+        m_systems(systems), m_sceneID(sceneID), m_enable_rendering(enable_rendering), m_enable_physics(enable_physics) {
         m_event_queue = std::make_unique<EventQueue>(*this);
         if (enable_physics) {
-            MainClass::GetInstance()->GetPhysicsSystem()->CreateScene(sceneID);
+            GetSystem<PhysicsSystem>().CreateScene(sceneID);
         }
     }
 
     Scene::~Scene() {
-        // Destroy all game objects and components before PhysicsScene.
-        // Components may access PhysicsScene for unregistration during destruction.
+        // Component teardown needs both the parent object and the physics scene.
+        for (auto &component : m_components) component->OnDestroy();
         ClearEventQueue();
-        m_game_objects.clear();
         m_components.clear();
+        m_game_objects.clear();
         m_go_map.clear();
         m_comp_map.clear();
         m_go_add_queue.clear();
@@ -38,13 +37,7 @@ namespace Engine {
         m_comp_remove_queue.clear();
 
         if (m_enable_physics) {
-            auto cmc = MainClass::GetInstance();
-            if (cmc) {
-                auto physics_system = cmc->GetPhysicsSystem();
-                if (physics_system) {
-                    physics_system->DestroyScene(m_sceneID);
-                }
-            }
+            if (auto *physics = TryGetSystem<PhysicsSystem>()) physics->DestroyScene(m_sceneID);
         }
     }
 
@@ -123,7 +116,23 @@ namespace Engine {
             }
         }
 
-        for (auto handle : m_go_remove_queue) {
+        // Snapshot removals. Requests from OnDestroy belong to the next flush.
+        decltype(m_go_remove_queue) removed_objects;
+        removed_objects.swap(m_go_remove_queue);
+        for (auto handle : removed_objects) {
+            if (auto *owner = GetGameObject(handle)) {
+                for (auto comp : owner->m_components) RemoveComponent(comp);
+            }
+        }
+        decltype(m_comp_remove_queue) removed_components;
+        removed_components.swap(m_comp_remove_queue);
+        std::unordered_set<uint32_t> retiring;
+        for (auto handle : removed_components) {
+            if (auto *component = GetComponent(handle); component && retiring.insert(handle.GetID()).second) {
+                component->OnDestroy();
+            }
+        }
+        for (auto handle : removed_objects) {
             auto go_ptr = this->GetGameObject(handle);
             if (go_ptr == nullptr) {
                 continue;
@@ -136,9 +145,6 @@ namespace Engine {
                 }
             }
 
-            for (auto comp : go_ptr->m_components) {
-                this->RemoveComponent(comp);
-            }
             m_go_map.erase(handle);
             m_game_objects.erase(
                 std::remove_if(
@@ -149,15 +155,14 @@ namespace Engine {
                 m_game_objects.end()
             );
         }
-        m_go_remove_queue.clear();
-
         for (auto &comp_ptr : m_comp_add_queue) {
+            if (retiring.contains(comp_ptr->GetHandle().GetID())) continue;
             comp_ptr->Awake();
             m_event_queue->AddEvent(comp_ptr->GetHandle(), &Component::Init);
             m_components.push_back(std::move(comp_ptr));
         }
         m_comp_add_queue.clear();
-        for (auto handle : m_comp_remove_queue) {
+        for (auto handle : removed_components) {
             m_comp_map.erase(handle);
             m_components.erase(
                 std::remove_if(
@@ -168,7 +173,6 @@ namespace Engine {
                 m_components.end()
             );
         }
-        m_comp_remove_queue.clear();
     }
 
     void Scene::ProcessEvents() {
@@ -232,12 +236,14 @@ namespace Engine {
     }
 
     void Scene::Clear() {
+        for (auto &component : m_components) component->OnDestroy();
         ClearEventQueue();
         if (auto *physics_scene = GetPhysicsScene()) {
             physics_scene->Clear();
         }
-        m_game_objects.clear();
+        // Keep parent objects alive through component teardown.
         m_components.clear();
+        m_game_objects.clear();
         m_go_map.clear();
         m_comp_map.clear();
         m_go_add_queue.clear();
@@ -254,28 +260,16 @@ namespace Engine {
         if (!m_enable_physics) {
             return nullptr;
         }
-        auto cmc = MainClass::GetInstance();
-        if (cmc) {
-            auto physics_system = cmc->GetPhysicsSystem();
-            if (physics_system) {
-                return physics_system->GetScenePtr(m_sceneID);
-            }
-        }
-        return nullptr;
+        auto *physics = TryGetSystem<PhysicsSystem>();
+        return physics ? physics->GetScenePtr(m_sceneID) : nullptr;
     }
 
     const PhysicsScene *Scene::GetPhysicsScene() const {
         if (!m_enable_physics) {
             return nullptr;
         }
-        auto cmc = MainClass::GetInstance();
-        if (cmc) {
-            auto physics_system = cmc->GetPhysicsSystem();
-            if (physics_system) {
-                return physics_system->GetScenePtr(m_sceneID);
-            }
-        }
-        return nullptr;
+        auto *physics = TryGetSystem<PhysicsSystem>();
+        return physics ? physics->GetScenePtr(m_sceneID) : nullptr;
     }
 
     PhysicsAdaptor &Scene::GetPhysicsAdaptor() {

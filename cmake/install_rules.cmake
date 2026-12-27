@@ -63,6 +63,9 @@ set(ENGINE_EXPORT_LIBRARY_TARGETS
     imgui
     fastgltf
 )
+if (TARGET EngineScript)
+    list(APPEND ENGINE_EXPORT_LIBRARY_TARGETS EngineScript)
+endif()
 if (TARGET glslang)
     list(APPEND ENGINE_EXPORT_LIBRARY_TARGETS glslang)
 endif()
@@ -170,6 +173,7 @@ install(
     PATTERN "*.inl"
     PATTERN "*.tpp"
     PATTERN "Tests" EXCLUDE
+    PATTERN "Script/Private" EXCLUDE
 )
 
 install(
@@ -281,6 +285,37 @@ install(
     PATTERN "__pycache__" EXCLUDE
     PATTERN "*.pyc" EXCLUDE
 )
+
+install(FILES "${CMAKE_SOURCE_DIR}/tools/script_codegen/generator.py"
+    DESTINATION share/needrename/reflection COMPONENT sdk)
+
+# Install generated and handwritten Luau definitions together.
+set(ENGINE_LUAU_DEFINITIONS_DIR "share/needrename/luau-definitions")
+install(
+    DIRECTORY "${ENGINE_SOURCE_DIR}/Framework/Script/Luau/"
+    DESTINATION "${ENGINE_LUAU_DEFINITIONS_DIR}"
+    COMPONENT sdk
+    FILES_MATCHING
+    PATTERN "*.luau"
+)
+foreach(definition_module IN ITEMS
+        "${ENGINE_SOURCE_DIR}/Core/__generated__/meta_core"
+        "${ENGINE_SOURCE_DIR}/Rhi/__generated__/meta_rhi"
+        "${ENGINE_SOURCE_DIR}/Asset/__generated__/meta_asset_core"
+        "${ENGINE_SOURCE_DIR}/Physics/__generated__/meta_physics"
+        "${ENGINE_SOURCE_DIR}/Render/__generated__/meta_render"
+        "${ENGINE_SOURCE_DIR}/Framework/__generated__/meta_framework"
+        "${ENGINE_EDITOR_DIR}/__generated__/meta_editor")
+    if (EXISTS "${definition_module}")
+        install(
+            DIRECTORY "${definition_module}/"
+            DESTINATION "${ENGINE_LUAU_DEFINITIONS_DIR}"
+            COMPONENT sdk
+            FILES_MATCHING
+            PATTERN "*.d.luau"
+        )
+    endif()
+endforeach()
 
 foreach(module_cache IN ITEMS
         "${ENGINE_SOURCE_DIR}/Core/__generated__/meta_core"

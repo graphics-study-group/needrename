@@ -4,7 +4,6 @@
 #include <Core/Functional/Time.h>
 #include <Core/Math/Transform.h>
 #include <Framework/Input/Input.h>
-#include <Framework/MainClass.h>
 #include <Framework/Object/GameObject.h>
 
 #include <SDL3/SDL.h>
@@ -19,7 +18,8 @@ namespace AppPhysics {
     }
 
     void CameraControllerComponent::Tick() {
-        auto input = Engine::MainClass::GetInstance()->GetInputSystem();
+        auto *input = TryGetSystem<Input>();
+        if (!input) return;
         auto move_forward = input->GetAxis("move forward");
         auto move_right = input->GetAxis("move right");
         auto move_up = input->GetAxis("move up");
@@ -36,10 +36,10 @@ namespace AppPhysics {
         auto go = GetParentGameObject();
         if (!go) return;
         Transform &transform = go->GetTransformRef();
-        float dt = Engine::MainClass::GetInstance()->GetTimeSystem()->GetDeltaTimeInSeconds();
+        float dt = GetSystem<TimeSystem>().GetDeltaTimeInSeconds();
 
         // Alt + right mouse button: manage relative mouse mode.
-        auto window = Engine::MainClass::GetInstance()->GetWindow()->GetWindow();
+        auto window = GetSystem<SDLWindow>().GetWindow();
         if (look_armed) {
             if (!m_relative_mouse_enabled) {
                 SDL_SetWindowRelativeMouseMode(window, true);

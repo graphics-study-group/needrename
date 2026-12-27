@@ -41,6 +41,9 @@ namespace AnnoRefl
         % for class_type in parser.file_type_map[file_path]:
         void TypeRegistrar::RegisterMethodField_${class_type.mangled_name}(std::shared_ptr<Type> type)
         {
+            % for prop in class_type.properties.values():
+            type->AddProperty({${prop["initializer"]}});
+            % endfor
             % for constructor in class_type.constructors:
             type->AddConstructor<\
                 % for i in range(len(constructor.arg_types)):
@@ -58,7 +61,15 @@ ${constructor.arg_types[i].full_name}\
 , \
                         % endif
                     % endfor
-)); });
+)); },
+                std::vector<std::shared_ptr<const Type>>{\
+                    % for i in range(len(constructor.arg_types)):
+GetType<${constructor.arg_types[i].full_name}>()\
+                        % if i < len(constructor.arg_types) - 1:
+, \
+                        % endif
+                    % endfor
+});
             % endfor
 
             type->SetDeleter(
@@ -100,6 +111,14 @@ std::add_pointer<${method.return_type.full_name}>::type ret_ptr = new ${method.r
                     % endif
 }, 
                 GetType<${method.return_type.full_name}>(),
+                std::vector<std::shared_ptr<const Type>>{\
+                    % for i in range(len(method.arg_types)):
+GetType<${method.arg_types[i].full_name}>()\
+                        % if i < len(method.arg_types) - 1:
+, \
+                        % endif
+                    % endfor
+},
                 % if method.is_const:
                 true,
                 % else:

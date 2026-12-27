@@ -1,47 +1,33 @@
 # SDK consumer example
 
-A standalone CMake project that builds against the **installed** engine SDK
-only — no engine source paths, no in-tree targets. It answers one question: *is
-the installed prefix sufficient for an outside project?*
+Build this standalone CMake project against an installed engine SDK.
 
-It is **not** part of the engine build: [`example/CMakeLists.txt`](../CMakeLists.txt)
-does not add it, so a normal build never configures or compiles it. Build it by
-hand into its own `build/` directory when you want to check an installation.
-
-## What the two programs check
-
-| Target | Proves |
+| Target | Check |
 | --- | --- |
-| `sdk_consumer_minimal` | `find_package(needrename)` and `needrename::Engine` link and run; the runtime data locator resolves `share/needrename` from the executable's own location, with no environment variable; `builtin_assets/`, `projects/` and `assets/` exist; prints the installed shader form (`baked SPIR-V` for a Release install, `GLSL` for a Debug one) |
-| `sdk_consumer_reflection` | `needrename_add_reflection()` runs the shipped parser and `.pkl` type lists over a consumer header; the component derives from `Engine::Transform` and round-trips through the archive format |
+| `sdk_consumer_minimal` | Link `needrename::Engine`, locate runtime data relative to the executable and report shader storage. |
+| `sdk_consumer_script` | Link `needrename::EngineScript` and call a Luau module in a standalone VM. |
+| `sdk_consumer_reflection` | Register a component derived from `Engine::Transform`, round-trip its archive and generate Luau declarations. |
 
 ## Defaults
 
-The project looks for the installation at `install/` of the checkout that
-contains it, and for the reflection parser's interpreter in the checkout's
-`.venv/`, so the commands below need no paths. Consume a prefix elsewhere with
-`-DCMAKE_PREFIX_PATH=<prefix>`, and a different interpreter with
-`-DPython3_EXECUTABLE=<python>`.
+The project uses `install/` and `.venv/` in the checkout by default. Override
+them with `-DCMAKE_PREFIX_PATH=<prefix>` and `-DPython3_EXECUTABLE=<python>`.
+Use an interpreter with `clang` and `mako` installed.
 
-Requirements: SDL3 with a CMake config package, plus the Vulkan SDK
-(`VULKAN_SDK`) on the consumer machine — the same setup as building the engine.
-
-The configuration of the prefix and of the build must match: a Release install
-ships `needrenameTargets-release.cmake`, a Debug install ships
-`needrenameTargets-debug.cmake`.
+Install SDL3 and the Vulkan SDK (`VULKAN_SDK`). Match the consumer's Debug or
+Release configuration to the installed SDK.
 
 ## Windows
 
-From the checkout root:
+Run these commands from the checkout root.
 
 ```powershell
 cmake -S example\sdk_consumer -B example\sdk_consumer\build -G "Visual Studio 18 2026"
 cmake --build example\sdk_consumer\build --config Release
 ```
 
-The engine's DLLs resolve from `PATH`; the data root resolves from the
-executable's location, so `sdk_consumer_minimal` is copied into the prefix's
-`bin/` for its run and removed afterwards:
+Add the SDK DLLs to `PATH` and run the minimal example from the installed
+`bin/` directory to exercise executable-relative data lookup.
 
 ```powershell
 $env:PATH = "$PWD\install\bin;$env:PATH"
@@ -52,6 +38,7 @@ Copy-Item .\example\sdk_consumer\build\Release\sdk_consumer_minimal.exe .\instal
 Remove-Item .\install\bin\sdk_consumer_minimal.exe
 
 .\example\sdk_consumer\build\Release\sdk_consumer_reflection.exe
+.\example\sdk_consumer\build\Release\sdk_consumer_script.exe
 ```
 
 ## Linux
@@ -70,12 +57,10 @@ cp example/sdk_consumer/build/sdk_consumer_minimal "$prefix/bin/"
 rm "$prefix/bin/sdk_consumer_minimal"
 
 example/sdk_consumer/build/sdk_consumer_reflection
+example/sdk_consumer/build/sdk_consumer_script
 ```
 
 Use `-DCMAKE_BUILD_TYPE=Debug` when the prefix was installed from a Debug build.
-
-The checkout's `.venv` holds a Windows interpreter, so on Linux point
-`-DPython3_EXECUTABLE` at one that has the `clang` and `mako` packages.
 
 ## Expected output
 
@@ -93,10 +78,22 @@ engine base type   : Engine::Transform registered
 round trip         : speed=42.5 samples=3 z=3.0 -> PASSED
 ```
 
-`test_data` prints `(not installed)` for a default install; that is not a
-failure. Exit code 0 and `PASSED` mean the installation is complete and
-self-sufficient.
+The `test_data` directory is optional. The script example reports success
+through exit code 0.
 
-Reflection generation writes its per-header wrapper to `src/__generated__/`, next
-to the header, as it does for the in-tree examples; that directory is
-git-ignored.
+## Script integration
+
+For standalone tools, include `<Script/ScriptVM.h>`. Register host bindings
+before the first `Load`. Each VM caches modules by name. Use `Instantiate` for
+per-instance state, `Call` to invoke a function, and let the last reference release each instance.
+
+For [Framework hosts](../../docs/system_management.md), pass application type
+registration as the final argument to `MainClass::Initialize`. Framework manages
+the VM and the lifecycle of `ScriptComponent` instances.
+
+`needrename_add_reflection()` generates C++ registration and Luau declarations
+together. Read the declaration path from the target for use with `luau-analyze`.
+
+```cmake
+get_target_property(declaration sdk_consumer_reflection NEEDRENAME_REFLECTION_DECLARATION)
+```

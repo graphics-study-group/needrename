@@ -1,5 +1,6 @@
 #include "Framework/MainClass.h"
 #include "Render/FullRenderSystem.h"
+#include "Render/RenderSystem.h"
 #include "Rhi/Backend/Vulkan/VulkanHandles.h"
 #include "Rhi/Backend/Vulkan/VulkanStructs.h"
 #include "Rhi/Pipeline/ComputeKernel.h"
@@ -237,7 +238,7 @@ int main() try {
     StartupOptions opt{.resol_x = 1280, .resol_y = 720, .headless = true, .title = "Compact Unique Test"};
     auto cmc = MainClass::GetInstance();
     cmc->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_INFO);
-    auto rsys = cmc->GetRenderSystem();
+    auto rsys = &cmc->GetSystem<RenderSystem>();
 
     // ── All duplicates collapse to a single key ───────────────────────────
     {

@@ -1,3 +1,5 @@
+anro_add_test(system_manager_test FOLDER tests/engine/headless)
+
 # Headless tests that open a device and record through it directly. Those sources name
 # Vulkan types today (a Vulkan device fixture, `vk::CommandBuffer` for a one-time
 # submission), so they belong to the Vulkan backend and are not registered for another
@@ -14,6 +16,7 @@ if (ENGINE_RHI_BACKEND_VULKAN)
     anro_add_test(model_matrices_initialization_test FOLDER tests/engine/headless)
     anro_add_test(gpu_buffer_retirement_test FOLDER tests/engine/headless)
     anro_add_test(gpu_resource_identity_test FOLDER tests/engine/headless)
+    anro_add_test(rendergraph_transient_buffer_test FOLDER tests/engine/headless)
 
     # Isolated timing for SumByKey's block reduction.  Built with the suite but
     # disabled in CTest: it reports numbers instead of asserting, and it can be run
@@ -60,4 +63,32 @@ if (ENGINE_RHI_BACKEND_WEBGPU)
     # dispatch validation. It reads the backend's own counters, so it links that backend's unit
     # rather than the whole engine.
     anro_add_test(webgpu_submission_path_test LINK "EngineRhi" FOLDER tests/engine/headless)
+endif()
+
+anro_add_test(script_system_test LINK "EngineScript" FOLDER tests/engine/headless)
+anro_add_test(script_runtime_test LINK "Engine" FOLDER tests/engine/headless)
+anro_add_test(script_asset_test LINK "Engine" FOLDER tests/engine/headless)
+anro_add_test(script_benchmark_test LINK "Engine" FOLDER tests/engine/headless)
+anro_add_test(script_pcall_test LINK "Engine" FOLDER tests/engine/headless)
+anro_add_test(script_pipeline_test LINK "Engine" FOLDER tests/engine/headless)
+if (ENGINE_RHI_BACKEND_VULKAN)
+    anro_add_test(default_pipeline_test LINK "Engine" FOLDER tests/engine/headless)
+endif()
+if (NOT EMSCRIPTEN AND TARGET luau_analyze)
+    include("${CMAKE_SOURCE_DIR}/cmake/EngineScript.cmake")
+    set(script_manifest "${CMAKE_BINARY_DIR}/Luau/manifest.json")
+    engine_script_manifest("${CMAKE_SOURCE_DIR}/projects/test_project/assets" "${script_manifest}")
+    add_test(NAME luau_analyze_pipeline_scripts
+        COMMAND luau_analyze --mode=strict "--manifest=${script_manifest}" --environment=Pipeline
+            "${CMAKE_SOURCE_DIR}/builtin_assets/pipeline/default_pipeline.luau")
+    add_test(NAME luau_analyze_game_scripts
+        COMMAND luau_analyze --mode=strict "--manifest=${script_manifest}" --environment=Game
+            "${ENGINE_SOURCE_DIR}/Framework/Script/Luau/Script.luau"
+            "${ENGINE_SOURCE_DIR}/Framework/Script/Luau/Types.luau"
+            "${CMAKE_SOURCE_DIR}/projects/test_project/assets/scripts/FloatingMotion.luau")
+    add_test(NAME luau_analyze_invalid_api COMMAND "${CMAKE_COMMAND}"
+        "-Danalyzer=$<TARGET_FILE:luau_analyze>" "-Dmanifest=${script_manifest}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/luau/check_invalid.cmake")
+    set_tests_properties(luau_analyze_pipeline_scripts luau_analyze_game_scripts luau_analyze_invalid_api
+        PROPERTIES LABELS headless FOLDER tests/engine/headless)
 endif()

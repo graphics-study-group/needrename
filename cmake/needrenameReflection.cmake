@@ -17,6 +17,7 @@
 # The generated code is written into the consumer's tree: the per-header wrappers
 # next to the headers (as the in-tree examples do) and the generated archive code
 # under GENERATED_DIR.
+# The target property NEEDRENAME_REFLECTION_DECLARATION points to the generated .d.luau file.
 
 include_guard(GLOBAL)
 
@@ -29,6 +30,8 @@ endif()
 include("${NEEDRENAME_REFLECTION_PARSER_DIR}/parser.cmake")
 
 function(needrename_add_reflection target)
+    set(ANNOREFL_GENERATOR "${NEEDRENAME_REFLECTION_PARSER_DIR}/../generator.py")
+    set(ANNOREFL_GENERATOR_SUFFIXES ".script.inc" ".d.luau")
     cmake_parse_arguments(ARG "" "GENERATED_DIR" "HEADERS;INCLUDE_DIRS;TYPE_LISTS" ${ARGN})
 
     if (NOT TARGET ${target})
@@ -69,4 +72,10 @@ function(needrename_add_reflection target)
     )
     add_dependencies(${target} ${meta_target})
     target_link_libraries(${target} PRIVATE ${meta_target})
+
+    set_property(
+        TARGET ${target}
+        PROPERTY NEEDRENAME_REFLECTION_DECLARATION
+        "${ARG_GENERATED_DIR}/${meta_target}/${meta_target}.d.luau"
+    )
 endfunction()

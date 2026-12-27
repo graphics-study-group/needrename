@@ -104,6 +104,11 @@ namespace Engine::RenderSystemState {
 
     std::unique_ptr<RenderTargetTexture> ResizableRTTManager::ReleaseRTT(RRTTHandleEnum handle) noexcept {
         auto itr = pimpl->texture_map.find(handle);
+        if (itr == pimpl->texture_map.end()) {
+            // A graph can retire before its first texture allocation.
+            pimpl->description_map.erase(handle);
+            return nullptr;
+        }
         auto ptr = std::move(itr->second);
 
         pimpl->texture_map.erase(handle);

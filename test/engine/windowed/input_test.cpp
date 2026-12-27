@@ -1,3 +1,4 @@
+#include "Render/RenderSystem.h"
 #include <Core/FileSystem/DataRoot.h>
 #include <SDL3/SDL.h>
 #include <cassert>
@@ -13,10 +14,10 @@
 #include <Framework/Input/Input.h>
 #include <Framework/MainClass.h>
 #include <Framework/Object/GameObject.h>
-#include <Framework/Tools/ComplexRenderGraphBuilder.h>
 #include <Framework/World/Scene.h>
 #include <Framework/World/WorldSystem.h>
 #include <Render/FullRenderSystem.h>
+#include <Render/Pipeline/RenderGraph/RenderGraph.h>
 
 using namespace Engine;
 
@@ -30,7 +31,7 @@ public:
     float m_roll_speed = 1.0f;
 
     virtual void Tick() override {
-        auto input = MainClass::GetInstance()->GetInputSystem();
+        auto input = MainClass::GetInstance()->TryGetSystem<Input>();
         auto move_forward = input->GetAxis("move forward");
         auto move_backward = input->GetAxis("move backward");
         auto move_right = input->GetAxis("move right");
@@ -39,7 +40,7 @@ public:
         auto look_x = input->GetAxisRaw("look x");
         auto look_y = input->GetAxisRaw("look y");
         Transform &transform = this->GetParentGameObject()->GetTransformRef();
-        float dt = MainClass::GetInstance()->GetTimeSystem()->GetDeltaTimeInSeconds();
+        float dt = MainClass::GetInstance()->GetSystem<TimeSystem>().GetDeltaTimeInSeconds();
         transform.SetRotation(
             transform.GetRotation()
             * glm::quat(
@@ -73,12 +74,12 @@ int main(int argc, char **argv) {
 
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Loading project");
     cmc->LoadProject(project_path);
-    auto rgb = std::make_unique<ComplexRenderGraphBuilder>(*cmc->GetRenderSystem());
-    RGTextureHandle final_color_id;
-    auto rg = rgb->BuildDefaultRenderGraph(final_color_id);
-    cmc->SetRenderGraph(std::move(rg), final_color_id);
+    if (!cmc->HasRenderGraph() && !cmc->InstallDefaultPipeline()) {
+        std::cerr << "input_test: the default pipeline did not install" << std::endl;
+        return 1;
+    }
 
-    auto input = MainClass::GetInstance()->GetInputSystem();
+    auto input = MainClass::GetInstance()->TryGetSystem<Input>();
     input->AddAxis(Input::ButtonAxis("move forward", Input::AxisType::TypeKey, "w", "s"));
     input->AddAxis(Input::ButtonAxis("move right", Input::AxisType::TypeKey, "d", "a"));
     input->AddAxis(Input::ButtonAxis("move up", Input::AxisType::TypeKey, "space", "left shift"));
@@ -174,7 +175,7 @@ int main(int argc, char **argv) {
         )
     );
 
-    auto &main_scene = cmc->GetWorldSystem()->GetMainSceneRef();
+    auto &main_scene = cmc->GetSystem<WorldSystem>().GetMainSceneRef();
     auto &camera_go = main_scene.CreateGameObject();
     Transform transform{};
     transform.SetPosition({0.0f, -0.7f, 0.5f});
@@ -184,10 +185,13 @@ int main(int argc, char **argv) {
     auto &camera_comp = camera_go.template AddComponent<CameraComponent>();
     camera_comp.m_camera->set_aspect_ratio(1.0f * opt.resol_x / opt.resol_y);
     camera_go.template AddComponent<ControlComponent>();
-    cmc->GetWorldSystem()->SetActiveCamera(camera_comp.GetHandle(), &cmc->GetRenderSystem()->GetCameraManager());
+    cmc->GetSystem<WorldSystem>().SetActiveCamera(
+        camera_comp.GetHandle(), &cmc->GetSystem<RenderSystem>().GetCameraManager()
+    );
 
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Entering main loop");
     cmc->LoopFinite(max_frame_count);
 
+    cmc->Shutdown();
     return 0;
 }

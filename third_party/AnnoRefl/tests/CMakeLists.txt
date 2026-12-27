@@ -50,6 +50,9 @@ endfunction()
 
 add_annorefl_reflection_test(stdint reflection/reflection_stdint.cpp reflection_stdint.h)
 add_annorefl_reflection_test(method_invoke reflection/reflection_method_invoke.cpp reflection_method_invoke.h)
+add_annorefl_reflection_test(
+    method_metadata reflection/reflection_method_metadata.cpp reflection_method_metadata.h
+)
 add_annorefl_reflection_test(const_ref_ptr reflection/reflection_const_ref_ptr.cpp reflection_const_ref_ptr.h)
 add_annorefl_reflection_test(namespace reflection/reflection_namespace.cpp reflection_namespace.h)
 add_annorefl_reflection_test(array reflection/reflection_array.cpp reflection_array.h)

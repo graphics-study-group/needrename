@@ -1,5 +1,7 @@
 # Game Framework
 
+See [ScriptSystem architecture and Luau guide](script_system.md) for component event dispatch, VM ownership, script APIs and the render pipeline.
+
 This document describes the framework for how a game operates, focusing on the **World → Scene → GameObject / Component** hierarchy, ownership management, and how game-related elements are loaded, initialized, updated, and connected to rendering.
 
 ## Ownership and Lifetime Management

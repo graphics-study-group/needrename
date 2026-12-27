@@ -276,6 +276,55 @@
                 "CollisionShapeComponent::m_shape_type": "Sphere",
                 "Component::m_handle": 12,
                 "Component::m_parentGameObject": 4
+            },
+            {
+                "%type": "Engine::TransformComponent",
+                "Component::m_handle": 13,
+                "Component::m_parentGameObject": 5,
+                "TransformComponent::m_transform": {
+                    "%type": "Engine::Transform",
+                    "Transform::m_position": [
+                        -1.7,
+                        0.0,
+                        1.1
+                    ],
+                    "Transform::m_rotation": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        1.0
+                    ],
+                    "Transform::m_scale": [
+                        0.45,
+                        0.45,
+                        0.45
+                    ]
+                }
+            },
+            {
+                "%type": "Engine::StaticMeshComponent",
+                "Component::m_handle": 14,
+                "Component::m_parentGameObject": 5,
+                "RendererComponent::m_cast_shadow": true,
+                "RendererComponent::m_is_eagerly_loaded": false,
+                "RendererComponent::m_layer": 4294967295,
+                "RendererComponent::m_material_assets": [
+                    "e4d9820c-f01d-4627-8daf-1182e54e1401"
+                ],
+                "RendererComponent::m_priority": 0,
+                "StaticMeshComponent::m_mesh_asset": "145431a2-3c39-4a30-9088-26a4a1d49b36"
+            },
+            {
+                "%type": "Engine::ScriptComponent",
+                "Component::m_handle": 15,
+                "Component::m_parentGameObject": 5,
+                "ScriptComponent::m_script_asset": "ff76313c-e3f6-45e9-8a83-3b66c07b9111",
+                "ScriptComponent::m_properties": {
+                    "amplitude": {
+                        "kind": "number",
+                        "value": 0.5
+                    }
+                }
             }
         ],
         "SceneAsset::objects": [
@@ -330,6 +379,19 @@
                 "GameObject::m_name": "Sphere",
                 "GameObject::m_parentGameObject": 0,
                 "GameObject::m_transformComponent": 4
+            },
+            {
+                "%type": "Engine::GameObject",
+                "GameObject::m_childGameObject": [],
+                "GameObject::m_components": [
+                    13,
+                    14,
+                    15
+                ],
+                "GameObject::m_handle": 5,
+                "GameObject::m_name": "Scripted Sphere",
+                "GameObject::m_parentGameObject": 0,
+                "GameObject::m_transformComponent": 13
             }
         ]
     },

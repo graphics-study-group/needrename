@@ -1,4 +1,5 @@
 #include "PhysicsApp.h"
+#include "Asset/AssetDatabase/AssetDatabase.h"
 
 #include <Core/FileSystem/DataRoot.h>
 
@@ -16,7 +17,6 @@
 #include <Framework/Input/Input.h>
 #include <Framework/MainClass.h>
 #include <Framework/Object/GameObject.h>
-#include <Framework/Tools/ComplexRenderGraphBuilder.h>
 #include <Framework/World/Scene.h>
 #include <Framework/World/WorldSystem.h>
 #include <Physics/PhysicsScene.h>
@@ -155,9 +155,8 @@ namespace AppPhysics {
         CameraComponent *camera_component{};
         CameraControllerComponent *camera_controller{};
 
-        std::unique_ptr<ComplexRenderGraphBuilder> rg_builder{};
-        std::unique_ptr<RenderGraph> render_graph{};
-        RGTextureHandle final_color_id{0};
+        // Borrowed from MainClass until graph replacement or shutdown.
+        RenderGraph *render_graph{};
 
         uint32_t resol_x{1280};
         uint32_t resol_y{720};
@@ -330,10 +329,6 @@ namespace AppPhysics {
             }
         }
 
-        /// @brief Make every dirty field's pending host writes device-visible.
-        ///
-        /// One flush per dirty field (a no-op on coherent memory), replacing the
-        /// per-call flush that `SetBodyValue` used to do.
         void FlushDirtyFieldStaging() {
             const size_t bytes = FieldBytes();
             for (size_t i = 0; i < field_staging.size(); ++i) {
@@ -688,26 +683,25 @@ namespace AppPhysics {
         SDL_SetHint(SDL_HINT_MUTE_CONSOLE_KEYBOARD, "0");
 
         cmc->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_INFO);
+
         cmc->LoadBuiltinAssets(BuiltinAssetsDir());
+        // A level can build its graph during LoadProject, using these host options.
+        cmc->SetPipelineBackgroundColor(impl.background_color.r, impl.background_color.g, impl.background_color.b);
+        const bool gui_overlay = impl.mode == AppMode::Windowed && cmc->TryGetSystem<GUISystem>() != nullptr;
+        cmc->SetPipelineGuiOverlay(gui_overlay);
         cmc->LoadProject(ProjectsDir() / "empty_with_sky", &solver_config);
 
         impl.main_class = cmc;
-        impl.world = cmc->GetWorldSystem().get();
-        impl.renderer = cmc->GetRenderSystem().get();
-        impl.physics = cmc->GetPhysicsSystem().get();
-        impl.input = cmc->GetInputSystem().get();
-        impl.time = cmc->GetTimeSystem().get();
+        impl.world = &cmc->GetSystem<WorldSystem>();
+        impl.renderer = &cmc->GetSystem<RenderSystem>();
+        impl.physics = &cmc->GetSystem<PhysicsSystem>();
+        impl.input = cmc->TryGetSystem<Input>();
+        impl.time = &cmc->GetSystem<TimeSystem>();
         impl.scene = &impl.world->GetMainSceneRef();
 
-        // The control hint is an ImGui overlay on the presented frame; it exists
-        // only for a windowed run (headless initialization creates no GUI
-        // system). The backend is created against the render graph's final
-        // color format, which `BuildDefaultRenderGraph` fixes at R8G8B8A8UNorm.
-        impl.gui = cmc->GetGUISystem().get();
-        if (impl.mode == AppMode::Windowed && impl.gui != nullptr) {
+        impl.gui = gui_overlay ? cmc->TryGetSystem<GUISystem>() : nullptr;
+        if (impl.gui != nullptr) {
             impl.gui->CreateBackend(*impl.renderer, Rhi::ImageFormat::R8G8B8A8UNorm);
-        } else {
-            impl.gui = nullptr;
         }
 
         // Register input axes used by the built-in camera controls and the
@@ -744,7 +738,7 @@ namespace AppPhysics {
         }
         impl.root = &root;
 
-        auto *adb = std::dynamic_pointer_cast<FileSystemDatabase>(cmc->GetAssetDatabase()).get();
+        auto *adb = dynamic_cast<FileSystemDatabase *>(&cmc->GetSystem<AssetDatabase>());
         const bool with_visuals = (impl.mode != AppMode::PhysicsOnly);
         impl.builder = std::make_unique<SceneBuilder>(*impl.scene, *adb, root, with_visuals);
 
@@ -1083,23 +1077,14 @@ namespace AppPhysics {
             }
         }
 
-        // Build the default render graph once. The builder must outlive the graph:
-        // its pass lambdas capture references into it. (Skipped headless.)
         if (impl.mode != AppMode::PhysicsOnly) {
-            impl.rg_builder = std::make_unique<ComplexRenderGraphBuilder>(*impl.renderer);
-            RGTextureHandle final_color_id{0};
-            // Solid background clear color (linear rgb); replaces the skybox.
-            const AttachmentUtils::ColorClearValue background{
-                impl.background_color.r, impl.background_color.g, impl.background_color.b, 1.0f
-            };
-            auto rg = impl.rg_builder->BuildDefaultRenderGraph(final_color_id, background, impl.gui);
-            impl.render_graph = std::move(rg);
-            impl.final_color_id = final_color_id;
+            if (!impl.main_class->HasRenderGraph() && !impl.main_class->InstallDefaultPipeline()) {
+                throw std::runtime_error("PhysicsApp: the default pipeline script did not install");
+            }
+            impl.render_graph = impl.main_class->GetRenderGraph();
         }
 
-        // Freeze the scene and start paused (mirrors the previous example UX).
-        // Pause is now an app-level flag; the scene simulation is enabled exactly
-        // once here and never toggled by the app afterwards.
+        // The app controls pause while the scene remains active.
         impl.phase = Impl::Phase::Committed;
         impl.paused = true;
         if (auto *phys_scene = impl.scene->GetPhysicsScene()) {
@@ -1301,6 +1286,11 @@ namespace AppPhysics {
             }
         }
 
+        if (impl.render_graph == nullptr) {
+            throw std::logic_error("PhysicsApp: Render called with no pipeline installed");
+        }
+        const RGTextureHandle final_color_id = impl.main_class->GetFinalColorAttachmentId();
+
         const uint32_t frame_index = impl.renderer->TryStartFrame();
         if (frame_index == Engine::k_frame_busy || frame_index == std::numeric_limits<uint32_t>::max()) {
             // The slot is still in flight, or the presentation target is out of date: skip this
@@ -1312,30 +1302,21 @@ namespace AppPhysics {
         // render graph: the graph's GUI pass consumes the draw data built here.
         // Doing this only after a successful StartFrame keeps the ImGui
         // frame/Render pairing intact when a frame is skipped.
-        if (impl.gui != nullptr && impl.render_graph && impl.render_graph->GetNumPasses() > 0) {
+        if (impl.gui != nullptr && impl.render_graph->GetNumPasses() > 0) {
             ImGui::SetCurrentContext(impl.gui->GetCurrentContext());
             impl.gui->PrepareGUI();
             DrawControlHint();
         }
         auto cb = impl.renderer->GetFrameManager().BeginMainCommandBuffer();
-        if (impl.render_graph && impl.render_graph->GetNumPasses() > 0) {
+        if (impl.render_graph->GetNumPasses() > 0) {
             impl.render_graph->RecordAllPasses(cb.GetEncoder());
         }
 
-        // Opt-in render readback: record a copy of the final RTT into the
-        // resident staging buffer after all passes.
-        //
-        // The layout the final color target is left in depends on what the graph
-        // last did with it: the ImGui overlay pass ends in a color attachment
-        // (e.COLOR_ATTACHMENT_OPTIMAL), while without it the bloom compute pass
-        // leaves it as a storage image (e.GENERAL). Both the readback copy and
-        // the present blit derive their source layout from this value, so it
-        // must match the graph's real last access.
-        Rhi::MemoryAccessTypeImageBits final_last_access = impl.gui != nullptr
-                                                               ? Rhi::MemoryAccessTypeImageBits::ColorAttachmentWrite
-                                                               : Rhi::MemoryAccessTypeImageBits::ShaderRandomWrite;
-        if (impl.render_readback_enabled && impl.render_graph) {
-            auto *final_tex = impl.render_graph->GetInternalTextureResource(impl.final_color_id);
+        // Readback and presentation share the final texture access.
+        const Rhi::MemoryAccessTypeImageBits final_last_access =
+            impl.render_graph->GetTextureLastAccess(final_color_id);
+        if (impl.render_readback_enabled) {
+            auto *final_tex = impl.render_graph->GetInternalTextureResource(final_color_id);
             impl.EnsureRenderStaging(*final_tex);
             // The previous frame's capture has been read by now; a mapped buffer cannot be the
             // destination of this frame's copy.
@@ -1349,9 +1330,7 @@ namespace AppPhysics {
             impl.has_render_capture = true;
         }
 
-        impl.renderer->CompleteFrame(
-            *impl.render_graph->GetInternalTextureResource(impl.final_color_id), final_last_access
-        );
+        impl.renderer->CompleteFrame(*impl.render_graph->GetInternalTextureResource(final_color_id), final_last_access);
 
         // While paused the caller's loop does not call Step(), so nothing drains
         // the renderer: the present queue lags the graphics queue and FrameManager

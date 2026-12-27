@@ -5,3 +5,7 @@
 if (ENGINE_BUILD_WEBGPU_SPIKE)
     add_subdirectory(webgpu_spike)
 endif()
+
+if (NOT EMSCRIPTEN)
+    add_subdirectory(luau_analyze)
+endif()

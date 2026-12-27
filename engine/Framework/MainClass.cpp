@@ -1,4 +1,10 @@
 #include "Framework/MainClass.h"
+#include "Asset/AssetDatabase/AssetDatabase.h"
+#include "Render/RenderSystem.h"
+#include <Framework/Script/Asset/ScriptAsset.h>
+#include <Framework/Script/Asset/ScriptImporter.h>
+#include <Framework/Script/Render/RenderGraphFacade.h>
+#include <Framework/Script/ScriptSystem.h>
 
 #include <Asset/AssetDatabase/FileSystemDatabase.h>
 #include <Asset/AssetManager/AssetManager.h>
@@ -41,7 +47,6 @@ namespace Engine {
     std::once_flag MainClass::m_instance_ready{};
 
     std::shared_ptr<MainClass> MainClass::GetInstance() {
-        // XXX: Check thread safety!
         if (!m_instance.expired()) {
             return m_instance.lock();
         }
@@ -57,40 +62,32 @@ namespace Engine {
     MainClass::MainClass() = default;
 
     MainClass::~MainClass() {
-        SetRenderRuntime({});
-        SetAssetRuntime({});
+        Shutdown();
+    }
 
-        // Teardown order is load-bearing: the swapchain's present operations
-        // reference the platform window, and SDL_Quit() destroys every window.
-        // Destroying a swapchain after its window is gone makes the driver's
-        // WSI tear down a dead window (observed as a libxcb "buffer overflow
-        // detected" abort at process exit), so: drain the GPU, destroy the
-        // renderer (swapchain) and the GUI backend while the window is still
-        // alive, and only then destroy the window and quit SDL.
-        if (renderer) {
-            renderer->WaitForIdle();
+    void MainClass::Shutdown() noexcept {
+        if (!m_started) return;
+        m_started = false;
+        m_on_quit = true;
+        if (auto *renderer = TryGetSystem<RenderSystem>()) {
+            try {
+                renderer->WaitForIdle();
+            } catch (...) {
+                SDL_LogError(SDL_LOG_CATEGORY_RENDER, "GPU drain failed during shutdown");
+            }
         }
-
-        // The render graph owns RRTTHandles, which reference the
-        // ResizableRTTManager inside the renderer. It must be released while
-        // the renderer is still alive; left to member destruction it would
-        // release handles through a dangling reference after renderer.reset().
         render_graph.reset();
-
-        gui.reset();
-        renderer.reset();
-        input.reset();
-        window.reset();
+        m_systems.Shutdown();
+        m_device_context.reset();
         SDL_Quit();
     }
 
     void MainClass::LoadBuiltinAssets(const std::filesystem::path &path) {
-        // XXX: Modify here when multiple AssetDatabase types are supported
-        std::dynamic_pointer_cast<FileSystemDatabase>(this->asset_database)->LoadBuiltinAssets(path);
+        dynamic_cast<FileSystemDatabase *>(&GetSystem<AssetDatabase>())->LoadBuiltinAssets(path);
     }
 
     void MainClass::LoadProject(const std::filesystem::path &path, const XpbdConfig *solver_config) {
-        std::dynamic_pointer_cast<FileSystemDatabase>(this->asset_database)->LoadProjectAssets(path / "assets");
+        dynamic_cast<FileSystemDatabase *>(&GetSystem<AssetDatabase>())->LoadProjectAssets(path / "assets");
 
         nlohmann::json project_config;
         std::ifstream file(path / "project.config");
@@ -102,146 +99,206 @@ namespace Engine {
         }
         assert(project_config.contains("default_level"));
         GUID default_level_guid(project_config["default_level"].get<std::string>());
-        auto level_asset = dynamic_cast<LevelAsset *>(this->asset_manager->LoadAssetImmediately(default_level_guid));
+        auto level_asset =
+            dynamic_cast<LevelAsset *>(GetSystem<AssetManager>().LoadAssetImmediately(default_level_guid));
         level_asset->LoadToWorld();
 
-        auto *phys_scene = world->GetMainSceneRef().GetPhysicsScene();
+        auto *phys_scene = GetSystem<WorldSystem>().GetMainSceneRef().GetPhysicsScene();
         auto solver = std::make_unique<XpbdGpuSolver>(*this->m_device_context);
-        // Temporary seam: project-level configuration is not implemented yet, so
-        // the caller may supply the whole solver config at creation time.
-        // When it is, the config source moves into the project and the
-        // parameter is removed.
         const XpbdConfig config = (solver_config != nullptr) ? *solver_config : MakeDefaultSolverConfig();
         solver->SetConfig(config);
-        physics->RegisterSolver(phys_scene->GetSceneID(), std::move(solver));
+        GetSystem<PhysicsSystem>().RegisterSolver(phys_scene->GetSceneID(), std::move(solver));
     }
 
     void MainClass::Initialize(
-        const StartupOptions *opt, Uint32 sdl_init_flags, SDL_LogPriority sdl_logPrior, Uint32 sdl_window_flags
+        const StartupOptions *opt,
+        Uint32 sdl_init_flags,
+        SDL_LogPriority sdl_logPrior,
+        Uint32 sdl_window_flags,
+        std::function<void()> register_types
     ) {
+        if (m_started || m_on_quit) throw std::logic_error("MainClass already started or stopped");
         if (!SDL_Init(sdl_init_flags)) throw std::runtime_error("Cannot initialize SDL systems.");
-        SDL_SetLogPriorities(sdl_logPrior);
-        this->window = nullptr;
+        m_started = true;
+        try {
+            SDL_SetLogPriorities(sdl_logPrior);
+            SDLWindow *window = nullptr;
 
-        if (sdl_window_flags == 0) {
-            // The window flag names the presentation API the window is for. Asking
-            // for a Vulkan window on a backend that does not use Vulkan is what makes
-            // SDL_CreateWindow fail with "Vulkan support is not configured".
-            sdl_window_flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+            if (sdl_window_flags == 0) {
+                sdl_window_flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
 #if defined(ENGINE_RHI_BACKEND_VULKAN)
-            sdl_window_flags |= SDL_WINDOW_VULKAN;
+                sdl_window_flags |= SDL_WINDOW_VULKAN;
 #endif
-        }
-        if (opt->instantQuit) return;
+            }
+            if (opt->instantQuit) return;
 
-        const bool is_headless = opt->headless;
-        if (!is_headless) {
-            this->window =
-                std::make_shared<SDLWindow>(opt->title.c_str(), opt->resol_x, opt->resol_y, sdl_window_flags);
-        }
-        this->time = std::make_shared<TimeSystem>();
-        Rhi::DeviceInterface::DeviceConfiguration cfg{
-            .window = is_headless ? nullptr : this->window->GetWindow(),
-            .application_name = opt->title.c_str(),
-            .application_version = 0,
-        };
-        this->m_device_context = std::make_unique<Rhi::DeviceContext>(cfg);
-        const Rhi::Extent2D render_extent =
-            is_headless ? Rhi::Extent2D{(uint32_t)opt->resol_x, (uint32_t)opt->resol_y}
-                        : Rhi::Extent2D{0, 0}; // windowed: render system derives from SDL pixels
-        this->renderer = std::make_shared<RenderSystem>(this->window, *this->m_device_context, render_extent);
-        this->physics = std::make_shared<PhysicsSystem>();
-        this->world = std::make_shared<WorldSystem>();
-        this->asset_database = std::make_shared<FileSystemDatabase>();
-        this->asset_manager = std::make_shared<AssetManager>();
-        SetAssetRuntime({asset_manager.get(), asset_database.get()});
-        if (!is_headless) {
-            this->gui = std::make_shared<GUISystem>();
-            this->input = std::make_shared<Input>();
-        }
+            const bool is_headless = opt->headless;
+            if (!is_headless) {
+                window = &m_systems.Create<SDLWindow>(opt->title.c_str(), opt->resol_x, opt->resol_y, sdl_window_flags);
+            }
+            m_systems.Create<TimeSystem>();
+            Rhi::DeviceInterface::DeviceConfiguration cfg{
+                .window = is_headless ? nullptr : window->GetWindow(),
+                .application_name = opt->title.c_str(),
+                .application_version = 0,
+            };
+            this->m_device_context = std::make_unique<Rhi::DeviceContext>(cfg);
+            const Rhi::Extent2D render_extent =
+                is_headless ? Rhi::Extent2D{(uint32_t)opt->resol_x, (uint32_t)opt->resol_y}
+                            : Rhi::Extent2D{0, 0}; // windowed: render system derives from SDL pixels
+            auto &asset_database = m_systems.Create<AssetDatabase, FileSystemDatabase>();
+            auto &asset_manager =
+                m_systems.Create<AssetManager, AssetManager, [](AssetManager &) noexcept { SetAssetRuntime({}); }>();
+            SetAssetRuntime({&asset_manager, &asset_database});
+            auto &shader_compiler = m_systems.Create<ShaderCompiler>(
+                static_cast<FileSystemDatabase &>(asset_database).GetProjectAssetsPath()
+            );
+            auto &renderer = m_systems.Create<RenderSystem, RenderSystem, [](RenderSystem &system) noexcept {
+                SetRenderRuntime({});
+                system.Shutdown();
+            }>(window, *m_device_context, render_extent);
+            renderer.Create();
+            SetRenderRuntime({&renderer, &shader_compiler});
+            if (!is_headless) {
+                m_systems.Create<GUISystem>();
+                m_systems.Create<Input>();
+            }
+            m_systems.Create<PhysicsSystem>();
+            if (!is_headless) {
+                GetSystem<GUISystem>().Create(window->GetWindow());
+            }
+            AnnoRefl::Initialize();
+            RegisterCoreTypes();
+            RegisterRhiTypes();
+            RegisterAssetCoreTypes();
+            RegisterPhysicsTypes();
+            RegisterRenderTypes();
+            RegisterFrameworkTypes();
+            if (register_types) register_types();
+            ScriptImporter::Register();
+            m_systems.Create<ScriptSystem>(m_systems);
 
-        this->renderer->Create();
-        if (!is_headless) {
-            this->gui->Create(this->window->GetWindow());
+            m_systems.Create<WorldSystem, WorldSystem, [](WorldSystem &world) noexcept { world.Shutdown(); }>(
+                m_systems
+            );
+        } catch (...) {
+            Shutdown();
+            throw;
         }
-        AnnoRefl::Initialize();
-        RegisterCoreTypes();
-        RegisterRhiTypes();
-        RegisterAssetCoreTypes();
-        RegisterPhysicsTypes();
-        RegisterRenderTypes();
-        RegisterFrameworkTypes();
-
-        // if in editor mode
-        auto *fs_db = std::dynamic_pointer_cast<FileSystemDatabase>(this->asset_database).get();
-        assert(fs_db);
-        this->shader_compiler = std::make_shared<ShaderCompiler>(fs_db->GetProjectAssetsPath());
-        SetRenderRuntime({renderer.get(), shader_compiler.get()});
     }
 
     void MainClass::MainLoop() {
         while (!m_on_quit) {
-            this->time->NextFrame();
+            GetSystem<TimeSystem>().NextFrame();
             this->RunOneFrame();
         }
         SDL_LogVerbose(SDL_LOG_CATEGORY_APPLICATION, "The main loop is ended.");
-        renderer->WaitForIdle();
+        GetSystem<RenderSystem>().WaitForIdle();
     }
 
     void MainClass::LoopFinite(uint64_t max_frame_count, float max_time_seconds) {
         while (!m_on_quit) {
-            this->time->NextFrame();
+            GetSystem<TimeSystem>().NextFrame();
             this->RunOneFrame();
-            if (max_frame_count > 0 && this->time->GetFrameCount() >= max_frame_count) break;
-            if (max_time_seconds > 0.0f && this->time->GetDeltaTimeInSeconds() >= max_time_seconds) break;
+            if (max_frame_count > 0 && GetSystem<TimeSystem>().GetFrameCount() >= max_frame_count) break;
+            if (max_time_seconds > 0.0f && GetSystem<TimeSystem>().GetDeltaTimeInSeconds() >= max_time_seconds) break;
         }
         SDL_LogVerbose(SDL_LOG_CATEGORY_APPLICATION, "The main loop is ended.");
-        renderer->WaitForIdle();
-    }
-
-    std::shared_ptr<SDLWindow> MainClass::GetWindow() const {
-        return window;
-    }
-
-    std::shared_ptr<TimeSystem> MainClass::GetTimeSystem() const {
-        return time;
-    }
-
-    std::shared_ptr<AssetDatabase> MainClass::GetAssetDatabase() const {
-        return asset_database;
-    }
-
-    std::shared_ptr<AssetManager> MainClass::GetAssetManager() const {
-        return asset_manager;
-    }
-
-    std::shared_ptr<WorldSystem> MainClass::GetWorldSystem() const {
-        return world;
-    }
-
-    std::shared_ptr<PhysicsSystem> MainClass::GetPhysicsSystem() const {
-        return physics;
-    }
-
-    std::shared_ptr<GUISystem> MainClass::GetGUISystem() const {
-        return gui;
-    }
-
-    std::shared_ptr<RenderSystem> MainClass::GetRenderSystem() const {
-        return renderer;
-    }
-
-    std::shared_ptr<Input> MainClass::GetInputSystem() const {
-        return input;
-    }
-
-    std::shared_ptr<ShaderCompiler> MainClass::GetShaderCompiler() const {
-        return shader_compiler;
+        GetSystem<RenderSystem>().WaitForIdle();
     }
 
     void MainClass::SetRenderGraph(std::unique_ptr<RenderGraph> graph, RGTextureHandle final_color_attachment_id) {
         this->render_graph = std::move(graph);
         this->m_final_color_attachment_id = final_color_attachment_id;
+    }
+
+    bool MainClass::HasRenderGraph() const noexcept {
+        return this->render_graph != nullptr;
+    }
+
+    RenderGraph *MainClass::GetRenderGraph() const noexcept {
+        return this->render_graph.get();
+    }
+
+    RGTextureHandle MainClass::GetFinalColorAttachmentId() const noexcept {
+        return this->m_final_color_attachment_id;
+    }
+
+    void MainClass::SetPipelineBackgroundColor(float r, float g, float b) noexcept {
+        this->m_pipeline_background[0] = r;
+        this->m_pipeline_background[1] = g;
+        this->m_pipeline_background[2] = b;
+    }
+
+    void MainClass::SetPipelineGuiOverlay(bool has_overlay) noexcept {
+        this->m_pipeline_gui_overlay = has_overlay;
+    }
+
+    namespace {
+        constexpr const char *DEFAULT_PIPELINE_ASSET_PATH = "pipeline/default_pipeline.asset";
+    } // namespace
+
+    bool MainClass::InstallPipelineScript(AssetRef pipeline_script) {
+        if (!pipeline_script.IsValid()) {
+            SDL_LogCritical(SDL_LOG_CATEGORY_RENDER, "The pipeline script reference is not valid.");
+            return false;
+        }
+
+        PipelineScriptOptions options{};
+        options.background_r = this->m_pipeline_background[0];
+        options.background_g = this->m_pipeline_background[1];
+        options.background_b = this->m_pipeline_background[2];
+        options.diagnostic_skip = diagnostic_skip;
+        options.gui_overlay = this->m_pipeline_gui_overlay;
+
+        RGTextureHandle present_handle{};
+        std::unique_ptr<RenderGraph> graph;
+        try {
+            auto *asset = pipeline_script.as<ScriptAsset>();
+            if (!asset) throw std::runtime_error("Expected a pipeline ScriptAsset");
+            std::string error;
+            graph = RenderPipelineScript::BuildFromAsset(
+                GetSystem<ScriptSystem>().Pipeline(),
+                GetSystem<WorldSystem>(),
+                GetSystem<RenderSystem>(),
+                *asset,
+                options.gui_overlay ? TryGetSystem<GUISystem>() : nullptr,
+                present_handle,
+                error,
+                options
+            );
+            if (!graph) throw std::runtime_error(error);
+        } catch (const std::exception &exception) {
+            SDL_LogCritical(SDL_LOG_CATEGORY_RENDER, "The pipeline script failed to load: %s", exception.what());
+            return false;
+        }
+        if (graph == nullptr) {
+            SDL_LogCritical(
+                SDL_LOG_CATEGORY_RENDER, "The level's pipeline script failed to build; keeping the current graph."
+            );
+            return false;
+        }
+        this->SetRenderGraph(std::move(graph), present_handle);
+        return true;
+    }
+
+    bool MainClass::InstallDefaultPipeline() {
+        auto *database = dynamic_cast<FileSystemDatabase *>(&GetSystem<AssetDatabase>());
+        if (database == nullptr) {
+            SDL_LogCritical(SDL_LOG_CATEGORY_RENDER, "The default pipeline needs the file-system asset database.");
+            return false;
+        }
+
+        const AssetPath path{AssetPath::k_scheme_builtin, DEFAULT_PIPELINE_ASSET_PATH};
+        if (!database->GetGUID(path).has_value()) {
+            SDL_LogCritical(
+                SDL_LOG_CATEGORY_RENDER,
+                "The default pipeline asset is not registered: builtin://%s",
+                DEFAULT_PIPELINE_ASSET_PATH
+            );
+            return false;
+        }
+        return this->InstallPipelineScript(database->GetNewAssetRef(path));
     }
 
     void MainClass::SetDiagnosticSkip(DiagnosticSkip skip) noexcept {
@@ -253,8 +310,12 @@ namespace Engine {
     }
 
     void MainClass::RunOneFrame() {
-        // TODO: asynchronous execution
-        this->asset_manager->LoadAssetsInQueue();
+        auto *renderer = &GetSystem<RenderSystem>();
+        auto *physics = &GetSystem<PhysicsSystem>();
+        auto *world = &GetSystem<WorldSystem>();
+        auto *input = TryGetSystem<Input>();
+        auto *time = &GetSystem<TimeSystem>();
+        GetSystem<AssetManager>().LoadAssetsInQueue();
 
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
@@ -262,63 +323,54 @@ namespace Engine {
                 m_on_quit = true;
                 break;
             }
-            // this->gui->ProcessEvent(&event);
-            // if (this->gui->WantCaptureMouse() && SDL_EVENT_MOUSE_MOTION <= event.type && event.type <
-            // SDL_EVENT_JOYSTICK_AXIS_MOTION) // 0x600+
-            //     continue;
-            // if (this->gui->WantCaptureKeyboard() && (event.type == SDL_EVENT_KEY_DOWN || event.type ==
-            // SDL_EVENT_KEY_UP))
-            //     continue;
-            if (this->input) input->ProcessEvent(&event);
+            if (input) input->ProcessEvent(&event);
         }
 
-        if (this->input) this->input->Update(time->GetDeltaTimeInSeconds());
-        this->world->GetMainSceneRef().FlushCmdQueue();
-        // TODO: add input event
-        this->world->GetMainSceneRef().AddTickEvent();
-        // this->gui->PrepareGUI();
+        if (input) input->Update(time->GetDeltaTimeInSeconds());
+        world->GetMainSceneRef().FlushCmdQueue();
+        world->GetMainSceneRef().AddTickEvent();
 
-        this->world->GetMainSceneRef().ProcessEvents();
-        this->world->GetMainSceneRef().FlushPhysics(*this->renderer);
-        this->world->UpdateRendererData(*this->renderer);
+        world->GetMainSceneRef().ProcessEvents();
+        world->GetMainSceneRef().FlushPhysics(*renderer);
+        world->UpdateRendererData(*renderer);
 
-        // Model matrices are render-owned. Size the buffer to the main scene's rigid body slot count here
-        PhysicsScene *phys_scene = this->world->GetMainSceneRef().GetPhysicsScene();
+        // Size the renderer buffer before StartFrame binds it.
+        PhysicsScene *phys_scene = world->GetMainSceneRef().GetPhysicsScene();
         if (phys_scene != nullptr) {
-            this->renderer->GetSceneDataManager().EnsureModelMatricesCapacity(
+            renderer->GetSceneDataManager().EnsureModelMatricesCapacity(
                 phys_scene->GetGpuBuffers().rigid_body_slot_count
             );
         }
 
-        // Keep the active camera's aspect ratio aligned with the present extent,
-        // only when the extent changes. Interim shim (see design): the camera
-        // system lacks a size-notification mechanism; the projection matrix is
-        // lazily recomputed each frame, so no resize event is needed.
-        const Rhi::Extent2D present_extent = this->renderer->GetPresentProvider().GetExtent();
+        const Rhi::Extent2D present_extent = renderer->GetPresentProvider().GetExtent();
         if ((present_extent.width > 0 && present_extent.height > 0)
             && (present_extent.width != m_last_present_width || present_extent.height != m_last_present_height)) {
             m_last_present_width = present_extent.width;
             m_last_present_height = present_extent.height;
-            if (auto active_camera = this->world->GetActiveCamera()) {
+            if (auto active_camera = world->GetActiveCamera()) {
                 active_camera->set_aspect_ratio(
                     static_cast<float>(present_extent.width) / static_cast<float>(present_extent.height)
                 );
             }
         }
 
-        if (this->renderer->StartFrame() == std::numeric_limits<uint32_t>::max()) {
-            // Swapchain out of date after the recreation retry (e.g. window
-            // minimized or resized again mid-frame): skip this frame. The
-            // frame state was left untouched by StartFrame, so the next frame
-            // resumes cleanly.
+        if (!this->render_graph) {
+            static bool logged_missing_graph = false;
+            if (!logged_missing_graph) {
+                logged_missing_graph = true;
+                SDL_LogCritical(
+                    SDL_LOG_CATEGORY_RENDER,
+                    "No render graph is installed; frames are skipped. Call InstallDefaultPipeline()."
+                );
+            }
             return;
         }
-        // Physics prepares itself inside GPUStep, then records its compute passes;
-        // physics + rendering share one CB.
-        auto cb = this->renderer->GetFrameManager().BeginMainCommandBuffer();
-        // A diagnosis switch: the browser's first frame is where a heap bug shows, and the work
-        // below is what it records. Set NEEDRENAME_SKIP_* (desktop) or state the same skip
-        // through SetDiagnosticSkip (any runtime) to leave a part of it out.
+
+        if (renderer->StartFrame() == std::numeric_limits<uint32_t>::max()) {
+            return;
+        }
+        // Physics and rendering share the frame command buffer.
+        auto cb = renderer->GetFrameManager().BeginMainCommandBuffer();
         const auto skip = static_cast<uint32_t>(GetDiagnosticSkip());
         const bool skip_physics = (skip & static_cast<uint32_t>(DiagnosticSkip::Physics)) != 0
                                   || SDL_getenv("NEEDRENAME_SKIP_PHYSICS") != nullptr;
@@ -327,23 +379,20 @@ namespace Engine {
         const bool skip_passes = (skip & static_cast<uint32_t>(DiagnosticSkip::Passes)) != 0
                                  || SDL_getenv("NEEDRENAME_SKIP_PASSES") != nullptr;
         if (!skip_physics) {
-            this->physics->GPUStep(cb.GetEncoder()); // physics solvers record their compute passes
+            physics->GPUStep(cb.GetEncoder());
         }
-        // Calculate model matrices for main scene
         if (phys_scene != nullptr && !skip_matrices) {
-            this->physics->GPUCalcModelMatrices(
-                *phys_scene, cb.GetEncoder(), this->renderer->GetSceneDataManager().GetModelMatricesBuffer()
+            physics->GPUCalcModelMatrices(
+                *phys_scene, cb.GetEncoder(), renderer->GetSceneDataManager().GetModelMatricesBuffer()
             );
         }
         if (!skip_passes && this->render_graph && this->render_graph->GetNumPasses() > 0) {
             this->render_graph->RecordAllPasses(cb.GetEncoder());
         }
 
-        // Phase 3: Frame completion — ends the main CB, records the copy CB,
-        // submits one batch (main CB + copy CB) and presents.
-        this->renderer->CompleteFrame(
+        renderer->CompleteFrame(
             *this->render_graph->GetInternalTextureResource(this->m_final_color_attachment_id),
-            Rhi::MemoryAccessTypeImageBits::ShaderRandomWrite
+            this->render_graph->GetTextureLastAccess(this->m_final_color_attachment_id)
         );
     }
 } // namespace Engine

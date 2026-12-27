@@ -4,6 +4,9 @@ import shlex
 import clang.cindex as CX
 from pathlib import Path
 from mako.template import Template
+import json
+import runpy
+import csv
 from reflection.Type import Type, Enum, Method, Field
 
 
@@ -78,6 +81,9 @@ class ReflectionParser:
 
     def traverse_class(self, node: CX.Cursor, args: list):
         current_type = Type(node.type)
+        current_type.metadata = set(args)
+        current_type.properties = {}
+        current_type.named_methods = {}
         # check if the class has been parsed
         # some clang bug may cause the same class to be parsed multiple times
         if self.types.get(current_type.full_name) is not None:
@@ -104,6 +110,26 @@ class ReflectionParser:
             # check if the field, constructor, or method should be reflected
             if not self.is_reflection(child, mode):
                 continue
+            for attr in child.get_children():
+                if attr.kind != CX.CursorKind.ANNOTATE_ATTR or not attr.spelling.startswith("%MEMBER "):
+                    continue
+                _, kind, raw = attr.spelling.split(" ", 2)
+                values = next(csv.reader([raw], skipinitialspace=True))
+                name, *tags = values
+                if not name.isidentifier():
+                    raise ValueError(f"Invalid member name {name}")
+                description = next((tag for tag in tags if tag != "NoScript"), child.brief_comment or "")
+                if kind == "Method":
+                    current_type.named_methods[name] = (Method(child), tags, description)
+                    continue
+                prop = current_type.properties.setdefault(name, dict(name=name, tags=[], description="", Field="", Getter="", Setter=""))
+                if prop[kind]:
+                    raise ValueError(f"Duplicate {kind} for {name}")
+                prop[kind] = child.spelling
+                prop["tags"].extend(tags)
+                if kind != "Setter":
+                    prop["description"] = description
+                    prop["type"] = Type(child.type if kind == "Field" else child.result_type).full_name
             # if the node is not a forward declaration, it must have one of the following kinds
             # because every reflected class has a backdoor constructor in REFL_SER_BODY() macro
             if child.kind == CX.CursorKind.FIELD_DECL:
@@ -123,6 +149,11 @@ class ReflectionParser:
                 current_type.methods.append(Method(child))
                 flag = True
         
+        for prop in current_type.properties.values():
+            if bool(prop["Field"]) == bool(prop["Getter"]) or (prop["Field"] and prop["Setter"]):
+                raise ValueError(f"Expected a field or a getter for {prop['name']}")
+            prop["initializer"] = ", ".join(json.dumps(prop[key], ensure_ascii=False)
+                for key in ("name", "type", "Field", "Getter", "Setter", "description"))
         if serialization_mode == "DefaultSerialization":
             for child in node.get_children():
                 if not self.is_serialized(child, mode):
@@ -152,6 +183,8 @@ class ReflectionParser:
         self.enums[current_type.full_name] = current_type
         assert node.location.file is not None
         path = str(Path(node.location.file.name).resolve())
+        # Publish reflected names for dependent modules.
+        self.type_file_map[current_type.full_name] = path
         if path not in self.file_enum_map:
             self.file_enum_map[path] = []
         self.file_enum_map[path].append(current_type)
@@ -187,6 +220,9 @@ class ReflectionParser:
             template_init = Template(f.read())
         with open(os.path.join(generated_temp_dir, "reflection_init.inc"), "w") as f:
             f.write(template_init.render(parser=self))
+
+        if config.get("generator"):
+            runpy.run_path(config["generator"])["generate"](self, config)
         
         with open("template/registrar_impl.ipp.template", "r") as f:
             template_impl = Template(f.read())
@@ -223,7 +259,6 @@ class ReflectionParser:
                         serialization=config["generated_code_dir"] + "/" + file["output_impl_file"]["serialization"] if has_serialization else None,
                     )
                 )
-
 
 def clang_parse(file, config, verbose):
     index = CX.Index.create()

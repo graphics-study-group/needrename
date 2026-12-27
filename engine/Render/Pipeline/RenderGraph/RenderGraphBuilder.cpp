@@ -8,6 +8,7 @@
 #include "Render/Pipeline/RenderGraph/RenderGraphPass.h"
 #include "Render/Pipeline/RenderGraph/RenderGraphStruct.hpp"
 #include "Render/RenderSystem/ResizableRTTManager.h"
+#include "Rhi/Buffer/DeviceBuffer.h"
 #if defined(ENGINE_RHI_BACKEND_VULKAN)
 #include "Rhi/Backend/Vulkan/MemoryAccessHelper.hpp"
 #include "Rhi/Backend/Vulkan/VulkanImageUtils.h"
@@ -194,6 +195,14 @@ namespace Engine {
                 float scale_x{-0.0f}, scale_y{-0.0f};
             };
             std::unordered_map<RGTextureHandle, TextureCreationInfo> texture_creation_info;
+
+            struct BufferCreationInfo {
+                Rhi::BufferType usage{};
+                size_t size{0};
+                std::string name{};
+            };
+            std::unordered_map<RGBufferHandle, BufferCreationInfo> buffer_creation_info;
+
             std::unordered_map<RGTextureHandle, RenderTargetTextureVariant> texture_mapping;
             std::unordered_map<RGBufferHandle, const Rhi::DeviceBuffer *> buffer_mapping;
 
@@ -212,6 +221,16 @@ namespace Engine {
                     } else {
                         ret[k] = s.GetResizableRTTManager().RequestRTT(v.t, v.s, v.scale_x, v.scale_y, v.name);
                     }
+                }
+                return ret;
+            }
+
+            std::unordered_map<RGBufferHandle, std::unique_ptr<Rhi::DeviceBuffer>> MaterializeRenderBuffers(
+                RenderSystem &s
+            ) const {
+                std::unordered_map<RGBufferHandle, std::unique_ptr<Rhi::DeviceBuffer>> ret{};
+                for (const auto &[k, v] : buffer_creation_info) {
+                    ret[k] = Rhi::DeviceBuffer::CreateUnique(s.GetAllocatorState(), v.usage, v.size, v.name);
                 }
                 return ret;
             }
@@ -395,6 +414,19 @@ namespace Engine {
             }
             pimpl->passes.front().buffer_access[ret] = prev_access;
         }
+        return ret;
+    }
+
+    RGBufferHandle RenderGraphBuilder::RequestBuffer(
+        Rhi::BufferType usage, size_t size, std::string_view name
+    ) noexcept {
+        pimpl->rs.resource_counter++;
+        auto ret = static_cast<RGBufferHandle>(pimpl->rs.resource_counter);
+        pimpl->rs.buffer_creation_info[ret] = {
+            .usage = usage,
+            .size = size,
+            .name = std::string{name},
+        };
         return ret;
     }
 
@@ -737,6 +769,14 @@ namespace Engine {
         }
 
         RenderGraph2ExtraInfo e{};
+        // Pass summaries follow declaration order.
+        for (const auto &pass : pimpl->passes) {
+            RenderGraphPassSummary summary{};
+            summary.name = pass.name;
+            summary.image_accesses.assign(pass.image_access.begin(), pass.image_access.end());
+            summary.buffer_accesses.assign(pass.buffer_access.begin(), pass.buffer_access.end());
+            e.pass_summaries.push_back(std::move(summary));
+        }
         e.buffer_mapping = std::move(pimpl->rs.buffer_mapping);
         e.texture_mapping = std::move(pimpl->rs.texture_mapping);
         e.transient_texture_storage = pimpl->rs.MaterializeRenderTargetTextures(system);
@@ -751,10 +791,20 @@ namespace Engine {
                 e.texture_mapping[k] = std::get<1>(v);
             }
         }
+        e.transient_buffer_storage = pimpl->rs.MaterializeRenderBuffers(system);
+        for (const auto &[k, v] : e.transient_buffer_storage) {
+            assert(!e.buffer_mapping.contains(k));
+            e.buffer_mapping[k] = v.get();
+        }
         for (const auto &[r, a] : usage.image_usages) {
             if (static_cast<int32_t>(r) > 0) continue;
             e.first_persistent_texture_access[r] = a.front().second;
             e.last_persistent_texture_access[r] = a.back().second;
+        }
+        // Presentation uses the final access in compiled order.
+        for (const auto &[r, a] : reordered_usage.image_usages) {
+            if (a.empty()) continue;
+            e.last_texture_access[r] = a.back().second;
         }
         return std::make_unique<RenderGraph>(std::move(p), std::move(e));
     }

@@ -617,7 +617,7 @@ namespace Engine {
     void UrdfLoader::BuildAndSaveSceneAsset(
         const UrdfRobot &robot, const std::filesystem::path &path_in_project, AssetManager &am, FileSystemDatabase &db
     ) {
-        auto &temp_scene = MainClass::GetInstance()->GetWorldSystem()->CreateScene();
+        auto &temp_scene = MainClass::GetInstance()->GetSystem<WorldSystem>().CreateScene();
 
         UrdfBuildOptions options; // defaults: no placement, default friction, visuals on
         BuildRobotScene(robot, temp_scene, nullptr, options);

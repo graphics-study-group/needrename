@@ -8,6 +8,7 @@ target_link_libraries(EngineFramework
     AnnoRefl
     EngineDepGlm
     PRIVATE
+    EngineScript
     EngineRender
     EnginePhysics
     EngineAssetCore
@@ -46,15 +47,14 @@ add_reflection_parser(
 add_dependencies(EngineFramework meta_framework)
 target_link_libraries(EngineFramework PRIVATE meta_framework)
 
-# Engine modules already share the global output directory. Only SDL3 and
-# libktx need copying from their own dependency output locations.
 if (NOT EMSCRIPTEN)
     add_custom_command(TARGET EngineFramework POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            $<TARGET_FILE:SDL3::SDL3-shared>
             $<TARGET_FILE:ktx>
             $<TARGET_FILE_DIR:EngineFramework>
-        COMMENT "Copying SDL3 and libktx to the runtime output directory"
+        COMMENT "Copying libktx to the runtime output directory"
     )
 endif()
 
+include("${CMAKE_SOURCE_DIR}/cmake/EngineScript.cmake")
+engine_embed_script_modules(EngineFramework)

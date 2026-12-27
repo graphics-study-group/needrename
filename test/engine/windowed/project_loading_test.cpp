@@ -9,9 +9,9 @@
 #include <Core/Functional/SDLWindow.h>
 #include <Framework/Component/RenderComponent/CameraComponent.h>
 #include <Framework/MainClass.h>
-#include <Framework/Tools/ComplexRenderGraphBuilder.h>
 #include <Framework/World/WorldSystem.h>
 #include <Render/FullRenderSystem.h>
+#include <Render/Pipeline/RenderGraph/RenderGraph.h>
 
 using namespace Engine;
 
@@ -35,13 +35,14 @@ int main(int argc, char **argv) {
 
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Loading project");
     cmc->LoadProject(project_path);
-    auto rgb = std::make_unique<ComplexRenderGraphBuilder>(*cmc->GetRenderSystem());
-    RGTextureHandle final_color_id;
-    auto rg = rgb->BuildDefaultRenderGraph(final_color_id);
-    cmc->SetRenderGraph(std::move(rg), final_color_id);
+    if (!cmc->HasRenderGraph() && !cmc->InstallDefaultPipeline()) {
+        std::cerr << "project_loading_test: the default pipeline did not install" << std::endl;
+        return 1;
+    }
 
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Entering main loop");
     cmc->LoopFinite(max_frame_count);
 
+    cmc->Shutdown();
     return 0;
 }

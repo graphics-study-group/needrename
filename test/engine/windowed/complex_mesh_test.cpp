@@ -1,3 +1,4 @@
+#include "Render/RenderSystem.h"
 #include <Core/FileSystem/DataRoot.h>
 #include <SDL3/SDL.h>
 #include <cassert>
@@ -73,7 +74,7 @@ public:
         if (identity == 4) return;
 
         m_uniform_data.specular = glm::vec4{spec_r, spec_g, spec_b, spec_coef};
-        auto &rsys = *MainClass::GetInstance()->GetRenderSystem();
+        auto &rsys = MainClass::GetInstance()->GetSystem<RenderSystem>();
         auto *mat_mng = rsys.GetRenderResourceManager<RenderSystemState::MaterialInstanceManager>();
         for (auto guid : m_material_guids) {
             auto handle = mat_mng->CreateOrReuseFromAsset(guid);
@@ -119,7 +120,7 @@ void PrepareGui() {
     ImGui::End();
 }
 
-void SubmitSceneData(std::shared_ptr<RenderSystem> rsys, uint32_t) {
+void SubmitSceneData(RenderSystem *rsys, uint32_t) {
     rsys->GetSceneDataManager().SetLightDirectionalNonShadowCasting(
         0, GetCartesian(g_SceneData.zenith, g_SceneData.azimuth), glm::vec3{1.0, 1.0, 1.0}
     );
@@ -144,12 +145,12 @@ int main(int argc, char **argv) {
     auto cmc = MainClass::GetInstance();
     cmc->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_VERBOSE);
 
-    auto asys = cmc->GetAssetManager();
+    auto asys = &cmc->GetSystem<AssetManager>();
     cmc->LoadBuiltinAssets(BuiltinAssetsDir());
 
-    auto rsys = cmc->GetRenderSystem();
+    auto rsys = &cmc->GetSystem<RenderSystem>();
 
-    auto gsys = cmc->GetGUISystem();
+    auto gsys = cmc->TryGetSystem<GUISystem>();
     gsys->CreateBackend(*rsys, Engine::Rhi::ImageFormat::R8G8B8A8UNorm);
 
     RenderGraphBuilder rgb{*rsys};
@@ -230,7 +231,7 @@ int main(int argc, char **argv) {
 
     auto rg = rgb.BuildRenderGraph();
 
-    auto &scene = cmc->GetWorldSystem()->GetMainSceneRef();
+    auto &scene = cmc->GetSystem<WorldSystem>().GetMainSceneRef();
     // Setup mesh
     std::filesystem::path mesh_path{(AssetsDir() / "red_brick_sphere" / "red_brick_sphere.obj").string()};
     auto &go = scene.CreateGameObject();

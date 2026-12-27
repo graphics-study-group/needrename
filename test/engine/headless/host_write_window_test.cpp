@@ -11,6 +11,7 @@
 
 #include "Framework/MainClass.h"
 #include "Render/FullRenderSystem.h"
+#include "Render/RenderSystem.h"
 #include "Rhi/Buffer/DeviceBuffer.h"
 #include "Rhi/Command/CommandBuffer.h"
 #include "Rhi/Command/CommandEncoder.h"
@@ -38,7 +39,7 @@ int main(int, char **) {
     StartupOptions opt{.resol_x = 320, .resol_y = 240, .headless = true, .title = "Host write window test"};
     auto cmc = MainClass::GetInstance();
     cmc->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_ERROR);
-    auto rsys = cmc->GetRenderSystem();
+    auto rsys = &cmc->GetSystem<RenderSystem>();
     if (rsys == nullptr) {
         std::cerr << "Host write window test FAILED: no render system." << std::endl;
         return 1;
@@ -91,8 +92,7 @@ int main(int, char **) {
         return 1;
     }
 
-    // The readback window opened with the submission's completion; the invalidate it
-    // used to need is the backend's rider now, not a call here.
+    // Readback becomes available when the submission completes.
     const auto *got = reinterpret_cast<const uint32_t *>(readback->GetReadbackAddress());
     if (got == nullptr) {
         std::cerr << "Host write window test FAILED: the readback window is null." << std::endl;

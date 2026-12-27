@@ -130,6 +130,8 @@ else()
 endif()
 include(cmake/WebGPUDependencies.cmake)
 
+include(cmake/EmscriptenBuild.cmake)
+
 add_subdirectory(third_party)
 
 # CMake's configuration flags already supply debug symbols, optimization and
@@ -156,6 +158,8 @@ endif()
 include(cmake/ShaderTooling.cmake)
 
 if (NOT ENGINE_HOST_TOOLS_ONLY)
+    set(ANNOREFL_GENERATOR "${CMAKE_SOURCE_DIR}/tools/script_codegen/generator.py")
+    set(ANNOREFL_GENERATOR_SUFFIXES ".script.inc" ".d.luau")
     add_subdirectory(engine)
     include(cmake/RuntimeData.cmake)
     include(cmake/RuntimeAssembly.cmake)

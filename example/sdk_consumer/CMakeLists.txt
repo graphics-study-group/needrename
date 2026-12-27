@@ -43,6 +43,9 @@ endif()
 add_executable(sdk_consumer_minimal src/minimal_main.cpp)
 target_link_libraries(sdk_consumer_minimal PRIVATE needrename::Engine)
 
+add_executable(sdk_consumer_script src/script_main.cpp)
+target_link_libraries(sdk_consumer_script PRIVATE needrename::EngineScript)
+
 # 2. Declares a component that derives from an engine type and asks the shipped
 #    parser to generate registration/serialization code for it, then round-trips
 #    it through the archive format. This is the same code path the in-tree
@@ -57,6 +60,6 @@ needrename_add_reflection(sdk_consumer_reflection
 # resolves them from PATH; on Linux the build RPATH points at the directory the
 # exported module target reports, so no LD_LIBRARY_PATH is needed.
 if (UNIX)
-    set_target_properties(sdk_consumer_minimal sdk_consumer_reflection PROPERTIES
+    set_target_properties(sdk_consumer_minimal sdk_consumer_reflection sdk_consumer_script PROPERTIES
         BUILD_RPATH "$<TARGET_FILE_DIR:needrename::EngineCore>")
 endif()

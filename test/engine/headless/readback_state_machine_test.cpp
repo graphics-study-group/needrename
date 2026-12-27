@@ -12,6 +12,7 @@
 
 #include "Framework/MainClass.h"
 #include "Render/FullRenderSystem.h"
+#include "Render/RenderSystem.h"
 #include "Rhi/Buffer/DeviceBuffer.h"
 #include "Rhi/Command/CommandBuffer.h"
 #include "Rhi/Command/CommandEncoder.h"
@@ -93,7 +94,7 @@ int main(int, char **) {
     StartupOptions opt{.resol_x = 320, .resol_y = 240, .headless = true, .title = "Readback state machine test"};
     auto cmc = MainClass::GetInstance();
     cmc->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_ERROR);
-    auto rsys = cmc->GetRenderSystem();
+    auto rsys = &cmc->GetSystem<RenderSystem>();
     if (rsys == nullptr) {
         std::cerr << "Readback state machine FAILED: no render system." << std::endl;
         return 1;

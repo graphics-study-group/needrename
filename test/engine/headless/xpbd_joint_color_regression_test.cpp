@@ -22,6 +22,7 @@
 
 #include "Framework/MainClass.h"
 #include "Render/FullRenderSystem.h"
+#include "Render/RenderSystem.h"
 
 #include <Physics/PhysicsScene.h>
 #include <Physics/PhysicsSystem.h>
@@ -428,7 +429,7 @@ int main() {
     StartupOptions opt{.resol_x = 640, .resol_y = 480, .headless = true, .title = "XPBD Joint Color Regression"};
     auto cmc = MainClass::GetInstance();
     cmc->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_ERROR);
-    auto rsys = cmc->GetRenderSystem();
+    auto rsys = &cmc->GetSystem<RenderSystem>();
     if (rsys == nullptr) {
         std::cerr << "xpbd joint color regression FAILED: no render system." << std::endl;
         return 1;

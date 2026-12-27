@@ -10,6 +10,7 @@
 
 #include "Render/Pipeline/PipelineRuntimeInfo.h"
 #include "Render/RenderSystem/ResizableRTTManager.h"
+#include "Rhi/Buffer/DeviceBuffer.h"
 #include "Rhi/Command/CommandEncoder.h"
 #include "Rhi/Device/MemoryAccessTypes.h"
 
@@ -61,6 +62,13 @@ namespace Engine {
         std::vector<Subpass> subpasses{};
     };
 
+    /** @brief Pass name and resource accesses in the graph declaration. */
+    struct RENDER_API RenderGraphPassSummary {
+        std::string name{};
+        std::vector<std::pair<RGTextureHandle, Rhi::MemoryAccessTypeImageBits>> image_accesses{};
+        std::vector<std::pair<RGBufferHandle, Rhi::MemoryAccessTypeBuffer>> buffer_accesses{};
+    };
+
     /**
      * @brief Extra info used for constructing a render graph.
      */
@@ -68,11 +76,20 @@ namespace Engine {
         std::unordered_map<RGTextureHandle, Rhi::MemoryAccessTypeImageBits> first_persistent_texture_access,
             last_persistent_texture_access;
 
+        /** @brief Final access of each texture in compiled pass order. */
+        std::unordered_map<RGTextureHandle, Rhi::MemoryAccessTypeImageBits> last_texture_access;
+
         std::unordered_map<RGTextureHandle, OwnedRenderTargetTextureVariant> transient_texture_storage;
+
+        /** @brief Transient buffers owned by the graph. */
+        std::unordered_map<RGBufferHandle, std::unique_ptr<Rhi::DeviceBuffer>> transient_buffer_storage;
 
         std::unordered_map<RGTextureHandle, RenderTargetTextureVariant> texture_mapping;
 
         std::unordered_map<RGBufferHandle, const Rhi::DeviceBuffer *> buffer_mapping;
+
+        /** @brief Passes in declaration order. */
+        std::vector<RenderGraphPassSummary> pass_summaries{};
 
         RenderGraph2ExtraInfo() = default;
         RenderGraph2ExtraInfo(const RenderGraph2ExtraInfo &) = delete;

@@ -1,3 +1,5 @@
+#include "Core/Functional/SDLWindow.h"
+#include "Render/RenderSystem.h"
 #include "Rhi/Backend/Vulkan/VulkanHandles.h"
 #include "Rhi/Backend/Vulkan/VulkanStructs.h"
 #include <SDL3/SDL.h>
@@ -38,9 +40,9 @@ int main() {
     StartupOptions opt{.resol_x = 1280, .resol_y = 720, .headless = true, .title = "Headless Offscreen Test"};
     auto cmc = MainClass::GetInstance();
     cmc->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_INFO);
-    assert(cmc->GetWindow() == nullptr && "Headless test should not create a window.");
+    assert(cmc->TryGetSystem<SDLWindow>() == nullptr && "Headless test should not create a window.");
 
-    auto rsys = cmc->GetRenderSystem();
+    auto rsys = &cmc->GetSystem<RenderSystem>();
 
     // Prepare attachments
     RenderTargetTexture::RenderTargetTextureDesc desc{
@@ -120,6 +122,13 @@ int main() {
     );
     auto rg = rgb.BuildRenderGraph();
 
+    const Rhi::MemoryAccessTypeImageBits derived_last_access = rg->GetTextureLastAccess(c);
+    if (derived_last_access != Rhi::MemoryAccessTypeImageBits::TransferRead) {
+        std::cerr << "Headless offscreen test FAILED: the compiled graph's last access for the present texture "
+                  << "does not match the final pass's declared transfer read." << std::endl;
+        return 1;
+    }
+
     // Execute multiple frames headlessly. Running ≥4 frames exercises the full
     // frames-in-flight sync chain (FRAMES_IN_FLIGHT = 3): without the
     // frame-completion submit (FrameManager::SubmitFrame) signaling
@@ -184,7 +193,7 @@ int main() {
         }
 
         rg->RecordIntoMainCommandBuffer(*rsys);
-        rsys->CompleteFrame(*color, Rhi::MemoryAccessTypeImageBits::TransferRead);
+        rsys->CompleteFrame(*color, derived_last_access);
     }
     rsys->WaitForIdle();
 

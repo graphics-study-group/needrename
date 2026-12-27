@@ -9,118 +9,118 @@ namespace vk {
 }
 
 namespace Engine {
+    namespace Rhi {
+        class DeviceBuffer;
+    }
 
     class RenderGraphCompiledPass;
+    struct RenderGraphPassSummary;
     class RenderGraph2ExtraInfo;
     struct PipelineRuntimeInfoPerRendering;
 
     enum class RGTextureHandle : int32_t;
     enum class RGBufferHandle : int32_t;
 
-    /**
-     * @brief Render Graph 2.
-     *
-     * Contains a list of passes compiled by the builder.
-     * It holds ownerships of transient render target textures, and compiles
-     * image barriers accordingly.
-     */
+    /** @brief Compiled passes, resource synchronization and graph-owned transient resources. */
     class RENDER_API RenderGraph {
         struct impl;
         std::unique_ptr<impl> pimpl;
 
     public:
+        /**
+         * @brief Take ownership of a compiled graph.
+         *
+         * @param passes Ordered passes.
+         * @param extra Resource mappings and synchronization data.
+         */
         RenderGraph(std::vector<RenderGraphCompiledPass> &&passes, RenderGraph2ExtraInfo &&extra) noexcept;
         ~RenderGraph() noexcept;
 
         /**
-         * @brief Add an external input dependency on a texture for this frame.
-         * Useful for setting up temporal reused textures.
+         * @brief Synchronize an imported texture before this frame's passes.
          *
-         * This method can only be used on imported resources. It may insert
-         * a full pipeline barrier to effectuate the desired access, so use this
-         * method sparingly.
+         * @param rt_handle Imported texture.
+         * @param access External access before the graph.
          */
         void AddExternalInputDependency(RGTextureHandle rt_handle, Rhi::MemoryAccessTypeImageBits access);
 
         /**
-         * @brief Add an external output dependency on a texture for this frame.
-         * Useful for setting up textures read-back by CPU side.
+         * @brief Synchronize an imported texture after this frame's passes.
          *
-         * This method can only be used on imported resources. It may insert
-         * a full pipeline barrier to effectuate the desired access, so use this
-         * method sparingly.
+         * @param rt_handle Imported texture.
+         * @param access External access after the graph.
          */
         void AddExternalOutputDependency(RGTextureHandle rt_handle, Rhi::MemoryAccessTypeImageBits access);
 
         /**
-         * @brief Get a internally managed render target texture.
+         * @brief Resolve a transient or imported texture at its current size.
          *
-         * If the render target texture is managed by a `ResizableRTTManager`,
-         * it will be automatically resolved.
-         *
-         * @return nullptr if handle is not available.
+         * @param handle Texture handle in this graph.
+         * @return A borrowed texture or nullptr for an unknown handle.
          */
         RenderTargetTexture *GetInternalTextureResource(RGTextureHandle handle) const noexcept;
 
         /**
-         * @brief Request the graphics pipeline runtime information of the
-         * current pass or subpass.
+         * @brief Resolve a transient or imported buffer.
+         *
+         * @param handle Buffer handle in this graph.
+         * @return A borrowed buffer or nullptr for an unknown handle.
          */
+        const Rhi::DeviceBuffer *GetInternalBufferResource(RGBufferHandle handle) const noexcept;
+
+        /**
+         * @brief Query the final texture access in compiled pass order.
+         *
+         * @param handle Texture handle in this graph.
+         * @return The last declared access, or MemoryAccessTypeImageBits::None for an unused texture.
+         */
+        Rhi::MemoryAccessTypeImageBits GetTextureLastAccess(RGTextureHandle handle) const noexcept;
+
+        /** @brief Get pipeline information for the current pass or subpass. */
         const PipelineRuntimeInfoPerRendering &GetCurrentPassRuntimeInfo() const noexcept;
 
         /**
-         * @brief Record all operations of a given pass onto the specified
-         * command buffer.
+         * @brief Record one compiled pass.
+         *
+         * @param pass Compiled pass index.
+         * @param encoder Destination command encoder.
          */
         void Record(uint32_t pass, Rhi::CommandEncoder &encoder) const;
 
         /**
-         * @brief Record synchronization prior to any passes.
+         * @brief Record and consume this frame's external input dependencies.
          *
-         * Such synchronization will only happen if external input dependencies
-         * are specified.
-         * External input dependencies will be reset.
+         * @param encoder Destination command encoder.
          */
         void RecordPrePass(Rhi::CommandEncoder &);
 
         /**
-         * @brief Record synchronization after the render graph.
+         * @brief Record and consume this frame's external output dependencies.
          *
-         * Such synchronization will only happen if external output dependencies
-         * are specified.
-         * External output dependencies will be reset.
+         * @param encoder Destination command encoder.
          */
         void RecordPostPass(Rhi::CommandEncoder &);
 
         /**
-         * @brief Record all passes onto the same command buffer.
+         * @brief Record all passes serially.
          *
-         * This method disregards task affinities, and enforces serialized
-         * start of execution on GPU.
+         * @param encoder Destination command encoder.
          */
         void RecordAllPasses(Rhi::CommandEncoder &);
 
-        /**
-         * @brief Get the number of compiled passes in this render graph.
-         */
+        /** @brief Count the compiled passes. */
         [[nodiscard]]
         uint32_t GetNumPasses() const noexcept;
 
+        /** @brief Get pass names and resource accesses in declaration order. */
+        [[nodiscard]]
+        const std::vector<RenderGraphPassSummary> &GetPassSummaries() const noexcept;
+
         /**
-         * @brief Record all passes of this render graph onto the main command
-         * buffer of the given render system.
+         * @brief Record the graph into the active frame command buffer.
          *
-         * Recording only — the command buffer is NOT ended or submitted here.
-         * The caller must have started the main command buffer (via
-         * `FrameManager::BeginMainCommandBuffer`) and must submit afterwards
-         * via `RenderSystem::CompleteFrame` (→ `FrameManager::SubmitFrame`),
-         * which ends, submits (main CB + copy CB in one batch) and presents.
-         *
-         * This method disregards task affinities, and enforces serialized
-         * start of execution on GPU.
-         *
-         * @param system The render system whose current frame-in-flight main
-         *               command buffer receives the recorded passes.
+         * The host calls BeginMainCommandBuffer before recording and CompleteFrame afterwards.
+         * @param system Renderer managing the current frame.
          */
         void RecordIntoMainCommandBuffer(RenderSystem &system);
     };

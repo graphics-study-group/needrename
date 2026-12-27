@@ -1,3 +1,4 @@
+#include "Render/RenderSystem.h"
 #include <Core/FileSystem/DataRoot.h>
 #include <SDL3/SDL.h>
 #include <iostream>
@@ -81,7 +82,7 @@ int main(int argc, char *argv[]) {
     auto cmc = MainClass::GetInstance();
     cmc->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_VERBOSE);
 
-    auto asys = cmc->GetAssetManager();
+    auto asys = &cmc->GetSystem<AssetManager>();
     cmc->LoadBuiltinAssets(BuiltinAssetsDir());
 
     // This test builds its kernel from a shader *source* file, which a staging tree that ships
@@ -99,7 +100,7 @@ int main(int argc, char *argv[]) {
     auto cs = std::make_shared<ShaderAsset>();
     cs->LoadFromFile(BuiltinAssetsDir() / "shaders/fluid.comp.0.glsl", ShaderAsset::ShaderType::Compute);
 
-    auto rsys = cmc->GetRenderSystem();
+    auto rsys = &cmc->GetSystem<RenderSystem>();
 
     Engine::RenderTargetTexture::RenderTargetTextureDesc desc{
         .dimensions = 2,

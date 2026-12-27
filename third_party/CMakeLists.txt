@@ -142,6 +142,17 @@ if (NOT EMSCRIPTEN)
     add_subdirectory(glslang EXCLUDE_FROM_ALL SYSTEM)
 endif()
 
+# Luau shares the engine exception mode across the runtime and host tools.
+set(LUAU_BUILD_CLI OFF CACHE BOOL "Luau: do not build upstream's CLI tools" FORCE)
+set(LUAU_BUILD_TESTS OFF CACHE BOOL "Luau: do not build upstream's tests" FORCE)
+set(LUAU_BUILD_WEB OFF CACHE BOOL "Luau: do not build the web module" FORCE)
+add_subdirectory(luau EXCLUDE_FROM_ALL SYSTEM)
+foreach(_luau_target Luau.Common Luau.VM Luau.Ast Luau.Bytecode Luau.Compiler Luau.Config Luau.Analysis Luau.Require Luau.CLI.lib)
+    if (TARGET ${_luau_target})
+        set_target_properties(${_luau_target} PROPERTIES FOLDER third_party)
+    endif()
+endforeach()
+
 # --- SDK install interfaces ------------------------------------------------
 # The targets below are exported with the engine package, so their include
 # directories must not point into this checkout. Headers are installed beneath

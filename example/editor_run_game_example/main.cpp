@@ -1,11 +1,15 @@
+#include "Render/RenderSystem.h"
 #include <Core/FileSystem/DataRoot.h>
+#include <Framework/Script/ScriptSystem.h>
 #include <SDL3/SDL.h>
 #include <cassert>
 #include <charconv>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -116,12 +120,35 @@ namespace {
         }
     }
 
+    // Shared by the browser callbacks after the startup stack unwinds.
+    struct RunState {
+        std::shared_ptr<MainClass> m_main_class{};
+        std::shared_ptr<Editor::EditorMainClass> m_editor_main_class{};
+        RenderSystem *m_render_system{};
+        AssetManager *m_asset_manager{};
+        WorldSystem *m_world_system{};
+        GUISystem *m_gui_system{};
+        // Inspector construction requires registered types and a mounted asset database.
+        std::unique_ptr<Editor::MainWindow> m_main_window{};
+        std::shared_ptr<Editor::SceneWidget> m_scene_widget{};
+        std::shared_ptr<Editor::GameWidget> m_game_widget{};
+        std::shared_ptr<Editor::ProjectWidget> m_project_widget{};
+        std::unique_ptr<RenderGraph> m_render_graph{};
+        RGTextureHandle m_final_color_id{0};
+        std::filesystem::path m_project_path{};
+        bool m_keep_project{false};
+        bool m_on_quit{false};
+        int64_t m_frame_count{0};
+        int64_t m_max_frames{0};
+    };
+
 } // namespace
 
 void Start() {
     auto cmc = MainClass::GetInstance();
-    auto &scene = cmc->GetWorldSystem()->GetMainSceneRef();
+    auto &scene = cmc->GetSystem<WorldSystem>().GetMainSceneRef();
     scene.ClearEventQueue();
+    cmc->GetSystem<Engine::ScriptSystem>().BeginPlay();
     scene.AddInitEvent();
     scene.GetPhysicsAdaptor().SetPhysicsActive(true);
     if (auto *ps = scene.GetPhysicsScene()) {
@@ -131,7 +158,8 @@ void Start() {
 
 void Stop() {
     auto cmc = MainClass::GetInstance();
-    auto &scene = cmc->GetWorldSystem()->GetMainSceneRef();
+    auto &scene = cmc->GetSystem<WorldSystem>().GetMainSceneRef();
+    cmc->GetSystem<Engine::ScriptSystem>().EndPlay();
     scene.GetPhysicsAdaptor().SetPhysicsActive(false);
     if (auto *ps = scene.GetPhysicsScene()) {
         ps->SetSimulationEnabled(false);
@@ -144,16 +172,11 @@ int main(int argc, char **argv) {
     try {
         return RunExample(argc, argv);
     } catch (const std::exception &error) {
-        // Installed executables must fail with a diagnostic, not a crash: the
-        // data locator names the missing data directory and the resolution step.
-        SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION, "%s", error.what());
-        return 1;
+        return ExampleSupport::ReportFatal(error.what());
     }
 }
 
 int RunExample(int argc, char **argv) {
-    // The engine resolves its data root by looking next to the executable; a browser page
-    // has no such place, so the shared utility points the root at the preloaded tree.
     ExampleSupport::PointDataRootAtPreload();
 
     const ExampleOptions options = ParseArguments(argc, argv);
@@ -161,10 +184,7 @@ int RunExample(int argc, char **argv) {
     std::filesystem::path project_template_path(ProjectsDir());
     project_template_path = project_template_path / "test_project";
 
-    // Runtime scratch: the working copy of the project is materialised in the
-    // platform's temporary directory. It must not land in the working directory,
-    // because that may be the product directory, which has to stay exactly what
-    // the build assembled. `--keep-project` logs the path for inspection.
+    // Use --keep-project to inspect the temporary project.
     const std::filesystem::path project_path = std::filesystem::temp_directory_path() / "needrename_editor_project";
 
     SDL_Init(SDL_INIT_VIDEO);
@@ -172,11 +192,8 @@ int RunExample(int argc, char **argv) {
     int screenWidth = 1280;
     int screenHeight = 720;
 #if defined(__EMSCRIPTEN__)
-    // A page has exactly one display, and its reported size is the browser window's; the engine
-    // sizes the canvas from these numbers, so they are the page's viewport rather than a mode.
+    // The browser display size tracks the viewport.
 #else
-    // Prefer the second monitor when there is one (the editor was written for a dual-head setup),
-    // and fall back to the primary when there is not.
     auto displayMode = SDL_GetDesktopDisplayMode(1);
     if (displayMode == nullptr) {
         displayMode = SDL_GetDesktopDisplayMode(0);
@@ -191,24 +208,28 @@ int RunExample(int argc, char **argv) {
 
     ResetExampleProject(project_template_path, project_path);
 
-    auto emc = Editor::EditorMainClass::GetInstance();
-    auto cmc = MainClass::GetInstance();
+    auto state = std::make_shared<RunState>();
+    state->m_project_path = project_path;
+    state->m_keep_project = options.keep_project;
 
-    cmc->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_VERBOSE);
-    RegisterAllTypes();
-    cmc->LoadBuiltinAssets(BuiltinAssetsDir());
-    auto rsys = cmc->GetRenderSystem();
-    auto asys = cmc->GetAssetManager();
-    auto world = cmc->GetWorldSystem();
-    auto gui = cmc->GetGUISystem();
-    gui->CreateBackend(*rsys, Engine::Rhi::ImageFormat::R8G8B8A8UNorm);
+    state->m_editor_main_class = Editor::EditorMainClass::GetInstance();
+    state->m_main_class = MainClass::GetInstance();
+
+    state->m_main_class->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_VERBOSE, 0, RegisterAllTypes);
+    state->m_main_class->GetSystem<Engine::ScriptSystem>().EndPlay();
+    state->m_main_class->LoadBuiltinAssets(BuiltinAssetsDir());
+    state->m_render_system = &state->m_main_class->GetSystem<RenderSystem>();
+    state->m_asset_manager = &state->m_main_class->GetSystem<AssetManager>();
+    state->m_world_system = &state->m_main_class->GetSystem<WorldSystem>();
+    state->m_gui_system = state->m_main_class->TryGetSystem<GUISystem>();
+    state->m_gui_system->CreateBackend(*state->m_render_system, Engine::Rhi::ImageFormat::R8G8B8A8UNorm);
 
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Loading project");
-    cmc->LoadProject(project_path);
-    emc->Initialize();
+    state->m_main_class->LoadProject(project_path);
+    state->m_editor_main_class->Initialize();
 
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Add extra objects");
-    auto input = MainClass::GetInstance()->GetInputSystem();
+    auto input = MainClass::GetInstance()->TryGetSystem<Input>();
     input->AddAxis(Input::ButtonAxis("move forward", Input::AxisType::TypeKey, "w", "s"));
     input->AddAxis(Input::ButtonAxis("move right", Input::AxisType::TypeKey, "d", "a"));
     input->AddAxis(Input::ButtonAxis("move up", Input::AxisType::TypeKey, "space", "left shift"));
@@ -221,30 +242,30 @@ int RunExample(int argc, char **argv) {
     );
 
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Create Editor Window");
-    Editor::MainWindow main_window;
-    auto scene_widget = std::make_shared<Editor::SceneWidget>(Editor::MainWindow::k_scene_widget_name);
-    main_window.AddWidget(scene_widget);
-    auto game_widget = std::make_shared<Editor::GameWidget>(Editor::MainWindow::k_game_widget_name);
-    main_window.AddWidget(game_widget);
-    auto project_widget = main_window.FindWidgetAs<Editor::ProjectWidget>(Editor::MainWindow::k_project_widget_name);
+    state->m_main_window = std::make_unique<Editor::MainWindow>();
+    state->m_scene_widget = std::make_shared<Editor::SceneWidget>(Editor::MainWindow::k_scene_widget_name);
+    state->m_main_window->AddWidget(state->m_scene_widget);
+    state->m_game_widget = std::make_shared<Editor::GameWidget>(Editor::MainWindow::k_game_widget_name);
+    state->m_main_window->AddWidget(state->m_game_widget);
+    state->m_project_widget =
+        state->m_main_window->FindWidgetAs<Editor::ProjectWidget>(Editor::MainWindow::k_project_widget_name);
 
-    auto rgb = std::make_unique<Editor::EditorRenderGraphBuilder>(*cmc->GetRenderSystem());
-    RGTextureHandle final_color_id, scene_color_id, game_color_id;
-    // Build the graph at the size the window actually presents at, not at the display's size: the
-    // final target is copied into the surface, and a mismatch would present a sub-rectangle.
-    const Rhi::Extent2D present_extent = rsys->GetPresentProvider().GetExtent();
-    auto rg = rgb->BuildEditorRenderGraph(
+    auto rgb = std::make_unique<Editor::EditorRenderGraphBuilder>(*state->m_render_system);
+    RGTextureHandle scene_color_id, game_color_id;
+    // Match the graph extent to the presentation surface.
+    const Rhi::Extent2D present_extent = state->m_render_system->GetPresentProvider().GetExtent();
+    state->m_render_graph = rgb->BuildEditorRenderGraph(
         present_extent.width,
         present_extent.height,
-        scene_widget.get(),
-        game_widget.get(),
+        state->m_scene_widget.get(),
+        state->m_game_widget.get(),
         scene_color_id,
         game_color_id,
-        final_color_id
+        state->m_final_color_id
     );
 
-    auto scene_texture = rg->GetInternalTextureResource(scene_color_id);
-    auto game_texture = rg->GetInternalTextureResource(game_color_id);
+    auto scene_texture = state->m_render_graph->GetInternalTextureResource(scene_color_id);
+    auto game_texture = state->m_render_graph->GetInternalTextureResource(game_color_id);
     SDL_LogInfo(
         SDL_LOG_CATEGORY_APPLICATION,
         "[main] Init: scene_handle=%d game_handle=%d scene_tex=%p game_tex=%p",
@@ -253,57 +274,50 @@ int RunExample(int argc, char **argv) {
         static_cast<const void *>(scene_texture),
         static_cast<const void *>(game_texture)
     );
-    scene_widget->SetDisplayTexture(*scene_texture);
-    game_widget->SetDisplayTexture(*game_texture);
+    state->m_scene_widget->SetDisplayTexture(*scene_texture);
+    state->m_game_widget->SetDisplayTexture(*game_texture);
 
-    main_window.m_OnStart.AddDelegate(std::make_unique<FuncDelegate<>>(Start));
-    main_window.m_OnStop.AddDelegate(std::make_unique<FuncDelegate<>>(Stop));
+    state->m_main_window->m_OnStart.AddDelegate(std::make_unique<FuncDelegate<>>(Start));
+    state->m_main_window->m_OnStop.AddDelegate(std::make_unique<FuncDelegate<>>(Stop));
 
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Entering main loop");
 
-    bool onQuit = false;
-    int64_t frame_count = 0;
-    int64_t max_frames = options.max_frame_count;
+    state->m_max_frames = options.max_frame_count;
 #if defined(__EMSCRIPTEN__)
-    // A page has no command line the shell can set from a URL, and a headless capture needs a
-    // finite run; `?frames=N` is that bound. Without it the editor runs until the page is closed.
-    if (max_frames == std::numeric_limits<int64_t>::max()) {
+    if (state->m_max_frames == std::numeric_limits<int64_t>::max()) {
         const int64_t browser_limit = BrowserFrameLimit();
         if (browser_limit > 0) {
-            max_frames = browser_limit;
+            state->m_max_frames = browser_limit;
         }
     }
 #endif
-    // One loop for both targets via the shared helper: the desktop runs a plain `while`,
-    // and the browser hands each frame to the page's own animation loop - a loop that
-    // sleeps inside `main` was what held the turns the device callbacks need. The
-    // post-loop work rides in the finish callback so a browser page runs it too.
     ExampleSupport::RunExampleLoop(
-        [&]() {
-            if (onQuit || frame_count >= max_frames) {
+        [state]() {
+            if (state->m_on_quit || state->m_frame_count >= state->m_max_frames) {
                 return false;
             }
-            ++frame_count;
-            cmc->GetTimeSystem()->NextFrame();
+            ++state->m_frame_count;
+            state->m_main_class->GetSystem<TimeSystem>().NextFrame();
 
-            asys->LoadAssetsInQueue();
+            state->m_asset_manager->LoadAssetsInQueue();
 
             SDL_Event event;
             while (SDL_PollEvent(&event)) {
                 if (event.type == SDL_EVENT_QUIT) {
-                    onQuit = true;
+                    state->m_on_quit = true;
                     break;
                 }
 
                 if (event.type == SDL_EVENT_DROP_FILE) {
                     const char *dropped = event.drop.data;
-                    if (dropped && project_widget) {
+                    if (dropped && state->m_project_widget) {
                         SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "File dropped: %s", event.drop.data);
                         try {
                             const std::filesystem::path source_path(dropped);
-                            const std::filesystem::path target_dir = project_widget->GetCurrentPath().GetSubPath();
+                            const std::filesystem::path target_dir =
+                                state->m_project_widget->GetCurrentPath().GetSubPath();
                             Importer::ImportExternalResource(source_path, target_dir);
-                            project_widget->RefreshCurrentDirectory();
+                            state->m_project_widget->RefreshCurrentDirectory();
                             SDL_LogInfo(
                                 SDL_LOG_CATEGORY_APPLICATION,
                                 "Imported dropped file %s into %s",
@@ -316,66 +330,74 @@ int RunExample(int argc, char **argv) {
                     }
                 }
 
-                gui->ProcessEvent(&event);
-                if (game_widget->m_accept_input) cmc->GetInputSystem()->ProcessEvent(&event);
+                state->m_gui_system->ProcessEvent(&event);
+                if (state->m_game_widget->m_accept_input) {
+                    state->m_main_class->GetSystem<Input>().ProcessEvent(&event);
+                }
             }
 
-            if (game_widget->m_accept_input)
-                cmc->GetInputSystem()->Update(cmc->GetTimeSystem()->GetDeltaTimeInSeconds());
-            else cmc->GetInputSystem()->ResetAxes();
-            world->GetMainSceneRef().FlushCmdQueue();
-
-            if (main_window.m_is_playing) {
-                world->GetMainSceneRef().AddTickEvent();
-                world->GetMainSceneRef().ProcessEvents();
+            if (state->m_game_widget->m_accept_input) {
+                state->m_main_class->GetSystem<Input>().Update(
+                    state->m_main_class->GetSystem<TimeSystem>().GetDeltaTimeInSeconds()
+                );
+            } else {
+                state->m_main_class->GetSystem<Input>().ResetAxes();
             }
-            world->GetMainSceneRef().FlushPhysics(*rsys);
+            state->m_world_system->GetMainSceneRef().FlushCmdQueue();
 
-            world->UpdateRendererData(*rsys);
-            // Size the render-owned model matrices buffer for this frame's rigid
-            // body slot count before StartFrame writes the frame's descriptor set,
-            // so the handle bound for the frame is final.
-            if (auto *phys_scene = world->GetMainSceneRef().GetPhysicsScene()) {
-                rsys->GetSceneDataManager().EnsureModelMatricesCapacity(
+            if (state->m_main_window->m_is_playing) {
+                state->m_world_system->GetMainSceneRef().AddTickEvent();
+                state->m_world_system->GetMainSceneRef().ProcessEvents();
+            }
+            state->m_world_system->GetMainSceneRef().FlushPhysics(*state->m_render_system);
+
+            state->m_world_system->UpdateRendererData(*state->m_render_system);
+            // Finalize capacity before StartFrame binds the buffer.
+            if (auto *phys_scene = state->m_world_system->GetMainSceneRef().GetPhysicsScene()) {
+                state->m_render_system->GetSceneDataManager().EnsureModelMatricesCapacity(
                     phys_scene->GetGpuBuffers().rigid_body_slot_count
                 );
             }
 
-            gui->PrepareGUI();
-            main_window.Render();
+            state->m_gui_system->PrepareGUI();
+            state->m_main_window->Render();
 
-            if (rsys->StartFrame() == std::numeric_limits<uint32_t>::max()) {
-                // Swapchain out of date after the recreation retry: skip this
-                // frame (frame state untouched, next frame resumes cleanly).
+            if (state->m_render_system->StartFrame() == std::numeric_limits<uint32_t>::max()) {
                 return true;
             }
 
-            auto cb = rsys->GetFrameManager().BeginMainCommandBuffer();
+            auto cb = state->m_render_system->GetFrameManager().BeginMainCommandBuffer();
 
-            if (main_window.m_is_playing) {
-                cmc->GetPhysicsSystem()->GPUStep(cb.GetEncoder());
+            if (state->m_main_window->m_is_playing) {
+                state->m_main_class->GetSystem<PhysicsSystem>().GPUStep(cb.GetEncoder());
             }
-            // Model matrix production is NOT gated on the play state: the physics
-            // driven renderers read their transforms from this buffer in both
-            // states, so every rendered frame produces them, after the step and
-            // before the render graph's passes.
-            if (auto *phys_scene = world->GetMainSceneRef().GetPhysicsScene()) {
-                cmc->GetPhysicsSystem()->GPUCalcModelMatrices(
-                    *phys_scene, cb.GetEncoder(), rsys->GetSceneDataManager().GetModelMatricesBuffer()
+            // Both edit and play modes render physics-driven transforms.
+            if (auto *phys_scene = state->m_world_system->GetMainSceneRef().GetPhysicsScene()) {
+                state->m_main_class->GetSystem<PhysicsSystem>().GPUCalcModelMatrices(
+                    *phys_scene, cb.GetEncoder(), state->m_render_system->GetSceneDataManager().GetModelMatricesBuffer()
                 );
             }
-            rg->RecordAllPasses(cb.GetEncoder());
+            state->m_render_graph->RecordAllPasses(cb.GetEncoder());
 
-            rsys->CompleteFrame(
-                *rg->GetInternalTextureResource(final_color_id), Rhi::MemoryAccessTypeImageBits::ColorAttachmentWrite
+            state->m_render_system->CompleteFrame(
+                *state->m_render_graph->GetInternalTextureResource(state->m_final_color_id),
+                state->m_render_graph->GetTextureLastAccess(state->m_final_color_id)
             );
             return true;
         },
-        [&]() {
-            rsys->WaitForIdle();
+        [state]() {
+            state->m_render_system->WaitForIdle();
+
+            state->m_render_graph.reset();
+            state->m_main_window.reset();
+            state->m_scene_widget.reset();
+            state->m_game_widget.reset();
+            state->m_project_widget.reset();
+            state->m_editor_main_class.reset();
+            state->m_main_class->Shutdown();
 
             SDL_LogVerbose(SDL_LOG_CATEGORY_APPLICATION, "Unloading Main-class");
-            CleanupProject(project_path, options.keep_project);
+            CleanupProject(state->m_project_path, state->m_keep_project);
         }
     );
     return 0;

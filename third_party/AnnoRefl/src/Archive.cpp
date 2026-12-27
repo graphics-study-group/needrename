@@ -51,7 +51,7 @@ namespace AnnoRefl {
         for (size_t i = 0; i < m_context->extra_data.size(); ++i) {
             auto &data = m_context->extra_data[i];
             std::string ext = m_context->json["%extra_data"][i]["%extension"].get<std::string>();
-            std::ofstream extra_data_file(path.string() + "." + std::to_string(i) + ext, std::ios::binary);
+            std::ofstream extra_data_file(path.string() + (m_context->json["%extra_data"][i].value("%named", false) && i == 0 ? std::string{} : "." + std::to_string(i)) + ext, std::ios::binary);
             if (extra_data_file.is_open()) {
                 extra_data_file.write(reinterpret_cast<const char *>(data.data()), data.size());
                 extra_data_file.close();
@@ -77,7 +77,7 @@ namespace AnnoRefl {
         for (size_t i = 0; i < m_context->extra_data.size(); ++i) {
             auto &data = m_context->extra_data[i];
             std::string ext = m_context->json["%extra_data"][i]["%extension"].get<std::string>();
-            std::ifstream extra_data_file(path.string() + "." + std::to_string(i) + ext, std::ios::binary);
+            std::ifstream extra_data_file(path.string() + (m_context->json["%extra_data"][i].value("%named", false) && i == 0 ? std::string{} : "." + std::to_string(i)) + ext, std::ios::binary);
             if (extra_data_file.is_open()) {
                 extra_data_file.seekg(0, std::ios::end);
                 size_t size = extra_data_file.tellg();

@@ -11,6 +11,7 @@
 #include <typeindex>
 #include <typeinfo>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 // Suppress warning from std::enable_shared_from_this
@@ -37,6 +38,9 @@ namespace AnnoRefl {
         // The map between type name and std::type_index
         static std::unordered_map<std::string, std::type_index> s_name_index_map;
 
+        /** @brief Reflected overloads grouped by method name. */
+        using MethodOverloads = std::unordered_map<std::string, std::vector<std::shared_ptr<const Method>>>;
+
         enum class TypeKind {
             None,
             Const,
@@ -51,9 +55,7 @@ namespace AnnoRefl {
         /// @param size Type size
         /// @param reflectable whether the type is reflectable
         /// @param deleter the deleter for the type
-        Type(
-            const std::string &name, size_t size, bool reflectable = false, const WrapperDeleter &deleter = nullptr
-        );
+        Type(const std::string &name, size_t size, bool reflectable = false, const WrapperDeleter &deleter = nullptr);
 
         // suppress the warning of -Weffc++
         Type(const Type &) = delete;
@@ -67,6 +69,8 @@ namespace AnnoRefl {
             const std::string &name, bool is_constructor = false
         ) const;
 
+        void CollectMethods(MethodOverloads &methods, std::unordered_set<std::string> &seen) const;
+
     protected:
         std::vector<std::shared_ptr<const Type>> m_base_type{};
         WrapperDeleter m_deleter = nullptr;
@@ -74,6 +78,29 @@ namespace AnnoRefl {
         std::unordered_map<std::string, std::shared_ptr<const ArrayField>> m_array_fields{};
         std::unordered_map<std::string, std::shared_ptr<const Method>> m_methods{};
 
+    public:
+        /** @brief Named access to a field or to an existing getter and optional setter. */
+        struct Property {
+            std::string name, native_type, field, getter, setter, description;
+            bool IsWritable() const noexcept { return !field.empty() || !setter.empty(); }
+        };
+
+        void AddProperty(Property property) {
+            auto name = property.name;
+            m_properties.emplace(std::move(name), std::move(property));
+        }
+
+        const Property *GetProperty(const std::string &name) const {
+            auto it = m_properties.find(name);
+            if (it != m_properties.end()) return &it->second;
+            for (const auto &base : m_base_type) {
+                if (auto *property = base->GetProperty(name)) return property;
+            }
+            return nullptr;
+        }
+
+    protected:
+        std::unordered_map<std::string, Property> m_properties{};
         std::string m_name{};
         // The size of the type in bytes
         size_t m_size = 0;
@@ -88,21 +115,33 @@ namespace AnnoRefl {
         // Delete an object of the type
         void DeleteObject(void *obj) const;
 
-        // Add a constructor to the type
+        /**
+         * @brief Register a reflected constructor.
+         *
+         * @param func Constructor wrapper.
+         * @param parameter_types Parameter types in declaration order.
+         */
         template <typename... Args>
-        void AddConstructor(const WrapperMemberFunc &func);
+        void AddConstructor(
+            const WrapperMemberFunc &func, std::vector<std::shared_ptr<const Type>> parameter_types = {}
+        );
 
-        /// @brief Add a member function to the type.
-        /// @param name the name of the function
-        /// @param func the member function wrapper
-        /// @param return_type the return type of the function
-        /// @param is_const whether the function is const
-        /// @param return_value_needs_free whether the return value needs to be freed (only void functions should be false)
+        /**
+         * @brief Register a reflected method overload.
+         *
+         * @param name Declared method name.
+         * @param func Member function wrapper.
+         * @param return_type Reflected return type.
+         * @param parameter_types Parameter types in declaration order.
+         * @param is_const Whether the method is const.
+         * @param return_value_needs_free Whether the result owns its storage.
+         */
         template <typename... Args>
         void AddMethod(
             const std::string &name,
             const WrapperMemberFunc &func,
             std::shared_ptr<const Type> return_type,
+            std::vector<std::shared_ptr<const Type>> parameter_types,
             bool is_const,
             bool return_value_needs_free
         );
@@ -119,9 +158,7 @@ namespace AnnoRefl {
         /// @param field_getter the wrapper function for getting the field
         /// @param const_field_getter the wrapper function for getting the field when the object is const
         void AddField(
-            const std::shared_ptr<const Type> field_type,
-            const std::string &name,
-            const WrapperFieldFunc &field_getter
+            const std::shared_ptr<const Type> field_type, const std::string &name, const WrapperFieldFunc &field_getter
         );
         /// @brief Add a field to the type.
         void AddField(const std::shared_ptr<const Field> field);
@@ -146,16 +183,19 @@ namespace AnnoRefl {
          * @return size_t representing the size of the type in bytes
          */
         size_t GetTypeSize() const;
+
         /**
          * @brief Check if the type is reflectable.
          */
         bool IsReflectable() const;
+
         /**
          * @brief Check if the type is derived from another type.
          * @param base_type the base type to check against
          * @return true if the type is derived from base_type, false otherwise
          */
         bool IsDerivedFrom(std::shared_ptr<const Type> &base_type) const;
+
         /**
          * @brief Get the kind of the type.
          * @return TypeKind enum value representing the kind of the type
@@ -179,6 +219,13 @@ namespace AnnoRefl {
         /// @param name the name of the field
         /// @return the shared pointer to the Field object
         std::shared_ptr<const Field> GetField(const std::string &name) const;
+
+        /**
+         * @brief Enumerate declared and inherited methods.
+         *
+         * @return Overloads grouped by name and ordered by arity, then by registry key.
+         */
+        MethodOverloads GetMethods() const;
 
         /// @brief Get an array field of the type.
         /// @param name the name of the array field
@@ -227,10 +274,7 @@ namespace AnnoRefl {
             Unique
         };
         PointerType(
-            std::shared_ptr<const Type> pointed_type,
-            size_t size,
-            PointerTypeKind kind,
-            const WrapperDeleter &deleter
+            std::shared_ptr<const Type> pointed_type, size_t size, PointerTypeKind kind, const WrapperDeleter &deleter
         );
         virtual ~PointerType() = default;
 

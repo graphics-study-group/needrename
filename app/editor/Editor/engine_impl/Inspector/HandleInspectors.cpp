@@ -12,7 +12,7 @@
 namespace Editor {
     void ObjectHandleInspector::Inspect(const std::string &name, AnnoRefl::Var var) {
         const Engine::ObjectHandle &handle = var.Get<Engine::ObjectHandle>();
-        const auto &scene = Engine::MainClass::GetInstance()->GetWorldSystem()->GetMainSceneRef();
+        const auto &scene = Engine::MainClass::GetInstance()->GetSystem<Engine::WorldSystem>().GetMainSceneRef();
         ImGui::Text(
             "%s: [GameObject]%s",
             name.c_str(),
@@ -22,7 +22,7 @@ namespace Editor {
 
     void ComponentHandleInspector::Inspect(const std::string &name, AnnoRefl::Var var) {
         const Engine::ComponentHandle &handle = var.Get<Engine::ComponentHandle>();
-        const auto &scene = Engine::MainClass::GetInstance()->GetWorldSystem()->GetMainSceneRef();
+        const auto &scene = Engine::MainClass::GetInstance()->GetSystem<Engine::WorldSystem>().GetMainSceneRef();
         std::string display_text = "Invalid";
         if (handle.IsValid()) {
             const auto *component = scene.GetComponent(handle);

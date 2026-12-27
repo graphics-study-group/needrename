@@ -70,6 +70,7 @@ add_subdirectory(Rhi)
 add_subdirectory(Asset)
 add_subdirectory(Physics)
 add_subdirectory(Render)
+add_subdirectory(Script)
 add_subdirectory(Framework)
 
 ###########################################
@@ -93,6 +94,7 @@ target_link_libraries(Engine
     EnginePhysics
     EngineRender
     EngineFramework
+    EngineScript
 )
 
 # Tests, examples and apps include <cmake_config.h> for the developer fallback paths, and they

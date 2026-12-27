@@ -35,9 +35,13 @@ namespace {
     }
 } // namespace
 
-// Implemented by the engine's core module and exported to consumers; registers
-// the engine's own reflected types before the consumer's registrar runs.
+// Register types in module dependency order.
 extern "C" void RegisterCoreTypes();
+extern "C" void RegisterRhiTypes();
+extern "C" void RegisterAssetCoreTypes();
+extern "C" void RegisterPhysicsTypes();
+extern "C" void RegisterRenderTypes();
+extern "C" void RegisterFrameworkTypes();
 
 int main() {
 #if defined(_MSC_VER) && defined(_DEBUG)
@@ -50,6 +54,11 @@ int main() {
 
     AnnoRefl::Initialize();
     RegisterCoreTypes();
+    RegisterRhiTypes();
+    RegisterAssetCoreTypes();
+    RegisterPhysicsTypes();
+    RegisterRenderTypes();
+    RegisterFrameworkTypes();
     RegisterAllTypes();
 
     // The shipped type lists must have taught the generator about the engine
@@ -79,7 +88,14 @@ int main() {
         loaded.GetPosition().z,
         ok ? "PASSED" : "FAILED"
     );
-    return ok ? 0 : 1;
+
+    const bool script_types =
+        AnnoRefl::GetType("Engine::ScriptComponent") != nullptr && AnnoRefl::GetType("Engine::ScriptAsset") != nullptr;
+    std::printf(
+        "script module      : Engine::ScriptComponent/ScriptAsset %s\n", script_types ? "registered" : "MISSING"
+    );
+
+    return (ok && script_types) ? 0 : 1;
 }
 
 #include "__generated__/external_component.h.inc"

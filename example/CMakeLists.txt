@@ -21,12 +21,7 @@ function(engine_configure_browser_example target)
 
     set_target_properties(${target} PROPERTIES SUFFIX ".html")
     engine_configure_browser_shell(${target})
-    target_compile_options(${target} PRIVATE -fexceptions)
     target_link_options(${target} PRIVATE
-        -fexceptions
-        -sNO_DISABLE_EXCEPTION_CATCHING=1
-        -sASYNCIFY
-        -sASYNCIFY_STACK_SIZE=2097152
         "SHELL:--preload-file ${ASSETS_DIR}@/assets"
         "SHELL:--preload-file ${PROJECTS_DIR}@/projects"
         "SHELL:--preload-file ${ENGINE_DATA_STAGE_DIR}/builtin_assets@/builtin_assets"
@@ -43,4 +38,11 @@ if (ENGINE_BUILD_APPS)
 endif()
 if (ENGINE_RHI_BACKEND_WEBGPU)
     add_subdirectory(webgpu_clear_example)
+endif()
+
+if (EMSCRIPTEN)
+    add_executable(script_pcall_smoke script_pcall_smoke.cpp)
+    target_link_libraries(script_pcall_smoke PRIVATE EngineScript)
+    set_target_properties(script_pcall_smoke PROPERTIES SUFFIX ".html")
+    engine_configure_browser_shell(script_pcall_smoke)
 endif()

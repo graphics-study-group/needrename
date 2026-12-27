@@ -210,7 +210,7 @@ namespace Engine {
             detail::import_shared::SaveAsset(db, *texture, path_in_project, texture->m_name);
         }
 
-        auto &temp_scene = MainClass::GetInstance()->GetWorldSystem()->CreateScene();
+        auto &temp_scene = MainClass::GetInstance()->GetSystem<WorldSystem>().CreateScene();
         auto &go = temp_scene.CreateGameObject();
         go.m_name = mesh_asset->m_name;
         auto &mesh_component = go.AddComponent<StaticMeshComponent>();
