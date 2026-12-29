@@ -56,6 +56,16 @@ supplies these fields when building the graph.
 | `self.skip` | `MainClass::DiagnosticSkip` flags |
 | `self.gui_overlay` | `SetPipelineGuiOverlay(true)` when the host prepares ImGui draw data and its backend |
 
+## Resource order
+
+Declare a transient producer before its first consumer. A later write cannot
+satisfy an earlier read. Each read observes the last stored version at that
+point in declaration order. A replacement waits for all readers of the old
+version. To consume an existing external value, import it with its prior access.
+A clear needs no previous contents. A load requires a stored result and a
+discard invalidates it. For example, declare geometry before sampling its
+color in lighting, then load the lighting result for the GUI.
+
 ## Callback lifetime
 
 Use `rg` within `BuildGraph` and `cmd` within the current `execute` call.

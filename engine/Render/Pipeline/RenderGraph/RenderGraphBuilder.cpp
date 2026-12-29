@@ -1,6 +1,7 @@
 #include "RenderGraphBuilder.h"
 
 #include <SDL3/SDL.h>
+#include <format>
 #include <unordered_set>
 
 #include "Render/Pipeline/RenderGraph/RGAttachmentDesc.h"
@@ -260,64 +261,43 @@ namespace Engine {
         DependencyGraph AnalysisDependency(const UsageCache &usages) const {
             DependencyGraph dg{passes.size()};
 
-            // Discover dependency by texture
-            for (const auto &[r, u] : usages.image_usages) {
-                for (size_t i = 0; i < u.size(); i++) {
-                    for (size_t j = i + 1; j < u.size(); j++) {
-                        auto prev{u[i]}, next{u[j]};
-                        assert(prev.first < next.first);
-
-                        // Skip read-after-read "hazard".
-                        if ((!HasWriteAccess({prev.second})) && (!HasWriteAccess({next.second}))) {
-                            continue;
-                        }
-                        // Transient resource has read before write.
-                        auto rid = static_cast<int32_t>(r);
-                        if (rid > 0) {
-                            if (HasReadAccess({prev.second}) && HasWriteAccess({next.second})) {
-                                SDL_LogInfo(
-                                    SDL_LOG_CATEGORY_RENDER,
-                                    "Transient render target %d has read access before write access. "
-                                    "Dependency chain is reversed for this access.",
-                                    rid
-                                );
-                                std::swap(prev, next);
-                            }
-                        }
-
-                        dg.AddEdge(prev.first, next.first);
+            auto analyze = [&]<class Access>(auto handle, const auto &uses) {
+                const auto id = static_cast<int32_t>(handle);
+                bool valid = id <= 0;
+                uint32_t writer = UINT32_MAX;
+                std::vector<uint32_t> readers;
+                for (const auto &[index, bits] : uses) {
+                    const auto &pass = passes[index];
+                    Access access{bits};
+                    bool write = HasWriteAccess(access);
+                    bool load = HasReadAccess(access);
+                    bool store = true;
+                    const char *kind = "buffer";
+                    if constexpr (std::is_same_v<Access, Rhi::MemoryAccessTypeImage>) {
+                        kind = "image";
+                        if (write && access.Test(Rhi::MemoryAccessTypeImageBits::ShaderSampledRead))
+                            throw std::runtime_error(std::format("Pass '{}' samples writable image {}", pass.name, id));
+                        auto apply = [&](const RGAttachmentDesc2 &a) {
+                            if (a.rt_handle != handle) return;
+                            load = a.load_op == AttachmentUtils::LoadOperation::Load;
+                            store = a.store_op == AttachmentUtils::StoreOperation::Store;
+                        };
+                        apply(pass.depth_attachment);
+                        for (const auto &a : pass.color_attachments) apply(a);
                     }
+                    if (load && !valid)
+                        throw std::runtime_error(std::format("Pass '{}' reads undefined {} {}", pass.name, kind, id));
+                    if (writer != UINT32_MAX) dg.AddEdge(writer, index);
+                    if (write) {
+                        for (auto reader : readers) dg.AddEdge(reader, index);
+                        readers.clear();
+                        writer = index;
+                        valid = store;
+                    } else readers.push_back(index);
                 }
-            }
-
-            // Discover dependency by buffer
-            for (const auto &[r, u] : usages.buffer_usages) {
-                for (size_t i = 0; i < u.size(); i++) {
-                    for (size_t j = i + 1; j < u.size(); j++) {
-                        auto prev{u[i]}, next{u[j]};
-                        assert(prev.first < next.first);
-
-                        // Skip read-after-read "hazard".
-                        if ((!HasWriteAccess({prev.second})) && (!HasWriteAccess({next.second}))) {
-                            continue;
-                        }
-                        // Transient resource has read before write.
-                        auto rid = static_cast<int32_t>(r);
-                        if (rid > 0) {
-                            if (HasReadAccess({prev.second}) && HasWriteAccess({next.second})) {
-                                SDL_LogWarn(
-                                    SDL_LOG_CATEGORY_RENDER,
-                                    "Transient buffer %d has read access before write access. "
-                                    "Dependency chain is reversed for this access.",
-                                    rid
-                                );
-                                std::swap(prev, next);
-                            }
-                        }
-                        dg.AddEdge(prev.first, next.first);
-                    }
-                }
-            }
+            };
+            for (const auto &[r, u] : usages.image_usages) analyze.operator()<Rhi::MemoryAccessTypeImage>(r, u);
+            for (const auto &[r, u] : usages.buffer_usages) analyze.operator()<Rhi::MemoryAccessTypeBuffer>(r, u);
             return dg;
         }
 
@@ -517,8 +497,8 @@ namespace Engine {
                         cross_queue_dep[last_affinity_pass][usage.first] = std::make_pair(src, dst);
 
                         last_affinity = pimpl->passes[pass_order[usage.first]].affinity;
-                        last_affinity_pass = usage.first;
                     }
+                    last_affinity_pass = usage.first;
                 }
             }
         };
@@ -640,6 +620,15 @@ namespace Engine {
                             pimpl->passes[pass_order[itr->first]].actual_type, itr->second
                         );
                         src_layout = GetImageLayout({itr->second});
+                        // Cover intervening readers and the write they observed.
+                        for (auto prior = itr;
+                             prior != u.begin() && !HasWriteAccess(Rhi::MemoryAccessTypeImage{prior->second});) {
+                            --prior;
+                            src_access |= GetAccessFlags({prior->second});
+                            src_stage |= GuessPipelineStageFromAccess(
+                                pimpl->passes[pass_order[prior->first]].actual_type, prior->second
+                            );
+                        }
                     }
                     dst_access = GetAccessFlags({a});
                     dst_stage = GuessPipelineStageFromAccess(old_p.actual_type, a);
@@ -722,6 +711,13 @@ namespace Engine {
                         itr = itr - 1;
                         src_access = GetAccessFlags({itr->second});
                         src_stage = AffinityToPipelineStage(pimpl->passes[pass_order[itr->first]].actual_type);
+                        // Cover intervening readers and the write they observed.
+                        for (auto prior = itr;
+                             prior != u.begin() && !HasWriteAccess(Rhi::MemoryAccessTypeBuffer{prior->second});) {
+                            --prior;
+                            src_access |= GetAccessFlags({prior->second});
+                            src_stage |= AffinityToPipelineStage(pimpl->passes[pass_order[prior->first]].actual_type);
+                        }
                     }
                     dst_access = GetAccessFlags({a});
                     dst_stage = AffinityToPipelineStage(old_p.actual_type);
@@ -796,7 +792,7 @@ namespace Engine {
             assert(!e.buffer_mapping.contains(k));
             e.buffer_mapping[k] = v.get();
         }
-        for (const auto &[r, a] : usage.image_usages) {
+        for (const auto &[r, a] : reordered_usage.image_usages) {
             if (static_cast<int32_t>(r) > 0) continue;
             e.first_persistent_texture_access[r] = a.front().second;
             e.last_persistent_texture_access[r] = a.back().second;

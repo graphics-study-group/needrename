@@ -2,12 +2,12 @@
 
 ## 1. Declaration order and content validity
 
-- [ ] 1.1 Change `new_rendergraph_test` to declare the G-Buffer writer first. Capture actual callback order and retain the old ordering as a failing compilation case with pass and resource diagnostics.
+- [x] 1.1 Change `new_rendergraph_test` to declare the G-Buffer writer first. Capture actual callback order and retain the old ordering as a failing compilation case with pass and resource diagnostics.
 - [ ] 1.2 Normalize compatible image and buffer roles per pass. Test duplicate roles, both declaration orders, supported read-write updates, unsupported feedback and absence of self-edges.
-- [ ] 1.3 Replace pair reversal in `RenderGraphBuilder` with last-writer and outstanding-reader tracking. Verify W1, R1, R2, W2, R3 and consecutive writes for both textures and buffers, including initialized imports.
+- [x] 1.3 Replace pair reversal in `RenderGraphBuilder` with last-writer and outstanding-reader tracking. Verify W1, R1, R2, W2, R3 and consecutive writes for both textures and buffers, including initialized imports.
 - [ ] 1.4 Distinguish prior-content requirements from device accesses. Test clear with depth tests or blending, first-use load rejection, independent discarded aspects and reinitialization after discard.
-- [ ] 1.5 Derive transitions and cross-queue dependencies from compiled order. Extend `rendergraph_transient_buffer_test` with readback of both versions and verify per-handle barriers, global markers and reader stage coverage.
-- [ ] 1.6 Document ordering and migration in `docs/render_pipeline_scripts.md`. Check its examples compile with producers declared before consumers.
+- [x] 1.5 Derive transitions and cross-queue dependencies from compiled order. Extend `rendergraph_transient_buffer_test` with readback of both versions and verify per-handle barriers, global markers and reader stage coverage.
+- [x] 1.6 Document ordering and migration in `docs/render_pipeline_scripts.md`. Check its examples compile with producers declared before consumers.
 
 ## 2. Portable attachments and views
 

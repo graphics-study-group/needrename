@@ -2,13 +2,13 @@
 #include "Render/FullRenderSystem.h"
 #include "Render/RenderSystem.h"
 #include "Rhi/Buffer/DeviceBuffer.h"
+#include "Rhi/Command/CommandBuffer.h"
+#include "Rhi/Command/CommandEncoder.h"
+#include "Rhi/Device/DeviceContext.h"
 #include <iostream>
 using namespace Engine;
 
 void dummy_compute_pass(CommandBuffer &, const RenderGraph &) {
-}
-
-void dummy_graphics_pass(CommandBuffer &, const RenderGraph &) {
 }
 
 int main() {
@@ -28,6 +28,29 @@ int main() {
         .format = RenderTargetTexture::RTTFormat::R8G8B8A8UNorm,
         .multisample = 1,
     };
+    {
+        auto &system = cmc->GetSystem<RenderSystem>();
+        RenderGraphBuilder invalid{system};
+        auto image = invalid.RequestRenderTargetTexture(rttd, {}, "Uninitialized");
+        invalid.AddPass(
+            RenderGraphPassBuilder{system}
+                .SetName("Early reader")
+                .UseImage(image, Rhi::MemoryAccessTypeImageBits::ShaderSampledRead)
+                .Get()
+        );
+        invalid.AddPass(
+            RenderGraphPassBuilder{system}
+                .SetName("Late writer")
+                .UseImage(image, Rhi::MemoryAccessTypeImageBits::ShaderRandomWrite)
+                .Get()
+        );
+        try {
+            auto unexpected = invalid.BuildRenderGraph();
+            return 1;
+        } catch (const std::runtime_error &error) {
+            if (std::string_view(error.what()).find("Early reader") == std::string_view::npos) return 1;
+        }
+    }
     auto gbuffer = rgb.RequestRenderTargetTexture(rttd, {}, "G-Buffer");
     auto fbuffer = rgb.RequestRenderTargetTexture(rttd, {}, "Main buffer");
 
@@ -53,6 +76,7 @@ int main() {
         return 1;
     }
 
+    std::string order;
     rgb.AddPass(
         RenderGraphPassBuilder{cmc->GetSystem<RenderSystem>()}
             .SetName("Compute pass")
@@ -67,24 +91,24 @@ int main() {
 
     rgb.AddPass(
         RenderGraphPassBuilder{cmc->GetSystem<RenderSystem>()}
-            .SetName("Main pass")
-            .UseImage(gbuffer, Rhi::MemoryAccessTypeImageBits::ShaderSampledRead)
+            .SetName("GBuffer pass")
+            .SetGlobalAccess({Rhi::MemoryAccessTypeBufferBits::IndexRead, Rhi::MemoryAccessTypeBufferBits::VertexRead})
             .AppendColorAttachment(
-                {fbuffer, {}, AttachmentUtils::LoadOperation::Clear, AttachmentUtils::StoreOperation::Store}
+                {gbuffer, {}, AttachmentUtils::LoadOperation::Clear, AttachmentUtils::StoreOperation::Store}
             )
-            .SetPassFunction(dummy_graphics_pass)
+            .SetPassFunction([&](CommandBuffer &, const RenderGraph &) { order += 'G'; })
             .WrapRenderPass()
             .Get()
     );
 
     rgb.AddPass(
         RenderGraphPassBuilder{cmc->GetSystem<RenderSystem>()}
-            .SetName("GBuffer pass")
-            .SetGlobalAccess({Rhi::MemoryAccessTypeBufferBits::IndexRead, Rhi::MemoryAccessTypeBufferBits::VertexRead})
+            .SetName("Main pass")
+            .UseImage(gbuffer, Rhi::MemoryAccessTypeImageBits::ShaderSampledRead)
             .AppendColorAttachment(
-                {gbuffer, {}, AttachmentUtils::LoadOperation::Clear, AttachmentUtils::StoreOperation::Store}
+                {fbuffer, {}, AttachmentUtils::LoadOperation::Clear, AttachmentUtils::StoreOperation::Store}
             )
-            .SetPassFunction(dummy_graphics_pass)
+            .SetPassFunction([&](CommandBuffer &, const RenderGraph &) { order += 'M'; })
             .WrapRenderPass()
             .Get()
     );
@@ -101,6 +125,14 @@ int main() {
     );
 
     auto rg = rgb.BuildRenderGraph();
+    auto buffers = Rhi::CommandBuffer::Create(
+        cmc->GetSystem<RenderSystem>().GetDeviceContext(), Rhi::CommandBufferPool::GraphicsOneTime, 1
+    );
+    buffers[0].Begin();
+    Rhi::CommandEncoder encoder{buffers[0].GetHandle()};
+    rg->RecordAllPasses(encoder);
+    buffers[0].End();
+    if (order != "GM") return 1;
 
     for (const auto handle : {transient_a, transient_b}) {
         const auto *buffer = rg->GetInternalBufferResource(handle);

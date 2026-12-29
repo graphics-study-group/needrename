@@ -85,47 +85,60 @@ int main() {
     const auto transient = rgb.RequestBuffer(transient_type, BUFFER_BYTES, "Transient storage buffer");
     const auto imported_readback = rgb.ImportExternalResource(*readback);
 
-    rgb.AddPass(
-        RenderGraphPassBuilder{*rsys}
-            .SetName("Write transient buffer")
-            .UseBuffer(transient, {Rhi::MemoryAccessTypeBufferBits::ShaderRandomWrite})
-            .SetAffinity(RenderGraphPassAffinity::Compute)
-            .SetPassFunction([&kernel, transient](Engine::CommandBuffer &cb, const RenderGraph &rg) -> void {
-                Rhi::CommandEncoder &encoder = cb.GetEncoder();
-                const Rhi::DeviceBuffer *output = rg.GetInternalBufferResource(transient);
-                if (output == nullptr) {
-                    std::cerr << "RenderGraph transient buffer test FAILED: the dispatch could not resolve its "
-                                 "transient buffer."
-                              << std::endl;
-                    return;
-                }
-                kernel.Dispatch(
-                    encoder, {{"Output", Rhi::ComputeKernelResource::Buffer(*output)}}, ELEMENT_COUNT / 16, 1, 1
-                );
-            })
-            .Get()
-    );
-
-    rgb.AddPass(
-        RenderGraphPassBuilder{*rsys}
-            .SetName("Copy transient buffer out")
-            .UseBuffer(transient, {Rhi::MemoryAccessTypeBufferBits::TransferRead})
-            .UseBuffer(imported_readback, {Rhi::MemoryAccessTypeBufferBits::TransferWrite})
-            .SetAffinity(RenderGraphPassAffinity::Transfer)
-            .SetPassFunction([transient, imported_readback](Engine::CommandBuffer &cb, const RenderGraph &rg) -> void {
-                Rhi::CommandEncoder &encoder = cb.GetEncoder();
-                const Rhi::DeviceBuffer *source = rg.GetInternalBufferResource(transient);
-                const Rhi::DeviceBuffer *destination = rg.GetInternalBufferResource(imported_readback);
-                if (source == nullptr || destination == nullptr) {
-                    std::cerr << "RenderGraph transient buffer test FAILED: the copy could not resolve its buffers."
-                              << std::endl;
-                    return;
-                }
-                encoder.CopyBuffer(source->GetBuffer(), destination->GetBuffer(), BUFFER_BYTES);
-            })
-            .Get()
-    );
-
+    auto second_source = std::string(GLSL_CODE);
+    second_source.replace(second_source.find("0.5f"), 4, "1.5f");
+    auto second_code = GetSpirvBinaryFromGLSL(second_source, EShLangCompute);
+    auto &second = dc.RequestComputeKernel("test/second-write", second_code, "Second writer");
+    auto after = DeviceBuffer::CreateUnique(alloc, readback_type, BUFFER_BYTES, "After overwrite");
+    auto after_id = rgb.ImportExternalResource(*after);
+    auto write = [&](Rhi::ComputeKernel &kernel_to_use) {
+        rgb.AddPass(
+            RenderGraphPassBuilder{*rsys}
+                .SetName("Write transient buffer")
+                .UseBuffer(transient, {Rhi::MemoryAccessTypeBufferBits::ShaderRandomWrite})
+                .SetAffinity(RenderGraphPassAffinity::Compute)
+                .SetPassFunction([&kernel_to_use, transient](Engine::CommandBuffer &cb, const RenderGraph &rg) -> void {
+                    Rhi::CommandEncoder &encoder = cb.GetEncoder();
+                    const Rhi::DeviceBuffer *output = rg.GetInternalBufferResource(transient);
+                    if (output == nullptr) {
+                        std::cerr << "RenderGraph transient buffer test FAILED: the dispatch could not resolve its "
+                                     "transient buffer."
+                                  << std::endl;
+                        return;
+                    }
+                    kernel_to_use.Dispatch(
+                        encoder, {{"Output", Rhi::ComputeKernelResource::Buffer(*output)}}, ELEMENT_COUNT / 16, 1, 1
+                    );
+                })
+                .Get()
+        );
+    };
+    auto copy = [&](RGBufferHandle destination_id) {
+        rgb.AddPass(
+            RenderGraphPassBuilder{*rsys}
+                .SetName("Copy transient buffer out")
+                .UseBuffer(transient, {Rhi::MemoryAccessTypeBufferBits::TransferRead})
+                .UseBuffer(destination_id, {Rhi::MemoryAccessTypeBufferBits::TransferWrite})
+                .SetAffinity(RenderGraphPassAffinity::Transfer)
+                .SetPassFunction([transient, destination_id](Engine::CommandBuffer &cb, const RenderGraph &rg) -> void {
+                    Rhi::CommandEncoder &encoder = cb.GetEncoder();
+                    const Rhi::DeviceBuffer *source = rg.GetInternalBufferResource(transient);
+                    const Rhi::DeviceBuffer *destination = rg.GetInternalBufferResource(destination_id);
+                    if (source == nullptr || destination == nullptr) {
+                        std::cerr << "RenderGraph transient buffer test FAILED: the copy could not resolve its buffers."
+                                  << std::endl;
+                        return;
+                    }
+                    encoder.CopyBuffer(source->GetBuffer(), destination->GetBuffer(), BUFFER_BYTES);
+                })
+                .Get()
+        );
+    };
+    write(kernel);
+    copy(imported_readback);
+    copy(after_id);
+    write(second);
+    copy(after_id);
     auto rg = rgb.BuildRenderGraph();
 
     if (rg->GetInternalBufferResource(transient) == nullptr) {
@@ -154,6 +167,7 @@ int main() {
     Rhi::Submission submission{};
     submission.command_buffers.push_back(command_buffer.GetHandle());
     submission.readbacks.push_back(readback->GetAllocation());
+    submission.readbacks.push_back(after->GetAllocation());
     dc.Submit(submission, fence.GetHandle());
     rsys->WaitForIdle();
 
@@ -163,6 +177,11 @@ int main() {
         return 1;
     }
 
+    const auto *updated = reinterpret_cast<const float *>(after->GetReadbackAddress());
+    if (!updated) return 1;
+    for (size_t i = 0; i < ELEMENT_COUNT; ++i) {
+        if (updated[i] != ExpectedValue(i) + 1.0f) return 1;
+    }
     size_t mismatches = 0;
     size_t first_bad = ELEMENT_COUNT;
     for (size_t i = 0; i < ELEMENT_COUNT; i++) {
