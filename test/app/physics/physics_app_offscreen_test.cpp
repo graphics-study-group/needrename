@@ -5,6 +5,7 @@
 #include <vector>
 
 #include <cstring>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 
@@ -45,9 +46,15 @@ int main(int argc, char **argv) {
     auto app = PhysicsApp::Create(info);
 
     // Build a visible scene: body + light over the sky.
-    app->AddBox({.position = {0.0f, 0.0f, -0.5f}, .half_extents = {5.0f, 5.0f, 0.5f}, .mass = 0.0f, .kinematic = true});
+    app->AddBox(
+        {.position = {0.0f, 0.0f, -0.5f},
+         .half_extents = {5.0f, 5.0f, 0.5f},
+         .mass = 0.0f,
+         .kinematic = true,
+         .color = "yellow"}
+    );
     app->SetCameraPose({0, -5, 2}, {0, 0, 1});
-    app->AddSphere({.position = {0.0f, 0.0f, 1.5f}, .radius = 0.5f, .mass = 1.0f});
+    app->AddSphere({.position = {0.0f, 0.0f, 1.5f}, .radius = 0.5f, .mass = 1.0f, .color = "green"});
     app->AddDirectionalLight({.direction = {0.0f, 0.0f, -1.0f}, .intensity = 1.5f});
     auto host = Engine::MainClass::GetInstance();
     if (argc > 1 && std::string_view(argv[1]) == "--deferred") {
@@ -94,6 +101,14 @@ int main(int argc, char **argv) {
     Check(std::memcmp(initial.data(), out2.pixels, initial.size()) != 0, "gravity moves the visible body");
     Check(out2.frame_id > first_id, "frame_id increases across frames");
     Check(out2.width == kWidth && out2.height == kHeight, "dimensions stable");
+
+    // Optional pair of tightly packed frames for comparing separate host starts.
+    if (argc == 4 && std::string_view(argv[2]) == "--capture") {
+        std::ofstream output(argv[3], std::ios::binary);
+        output.write(reinterpret_cast<const char *>(initial.data()), initial.size());
+        output.write(static_cast<const char *>(out2.pixels), initial.size());
+        Check(bool(output), "save initial and moving frames");
+    }
 
     // No window close -> never quit.
     Check(!app->ShouldQuit(), "ShouldQuit false in offscreen mode");

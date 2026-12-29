@@ -631,8 +631,11 @@ int main(int argc, char **argv) {
             red.GetTransformRef().SetPosition({-0.45f, 0.45f, 0});
             grey.GetTransformRef().SetPosition({0.45f, 0, 0});
         }
-        auto forward = render(false);
-        auto lit = render(true);
+        const bool deferred_first = argc > 1 && std::string_view(argv[1]) == "--deferred-first";
+        auto first = render(deferred_first);
+        auto second = render(!deferred_first);
+        const auto &forward = deferred_first ? second : first;
+        const auto &lit = deferred_first ? first : second;
         if (argc == 3 && std::string_view(argv[1]) == "--capture") {
             auto path = std::filesystem::path(argv[2]) / ("forward-" + std::to_string(i) + ".rgba");
             std::ofstream output(path, std::ios::binary);
