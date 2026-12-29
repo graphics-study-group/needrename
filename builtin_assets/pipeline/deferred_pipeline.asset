@@ -1,0 +1,14 @@
+{
+    "%main_data": {
+        "%type": "Engine::ScriptAsset",
+        "Asset::m_guid": "3003d2dd-4000-5461-9606-9a1dbb739966",
+        "ScriptAsset::m_name": "deferred_pipeline",
+        "source_extra_data_id": 0
+    },
+    "%extra_data": [
+        {
+            "%extension": ".luau",
+            "%named": true
+        }
+    ]
+}

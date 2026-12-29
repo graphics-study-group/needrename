@@ -1,0 +1,20 @@
+{
+    "%main_data": {
+        "%type": "Engine::ShaderAsset",
+        "Asset::m_guid": "9b9bbf8c-a129-582c-b8c3-c3f2f2a604f8",
+        "ShaderAsset::m_name": "pbr_lighting.frag",
+        "ShaderAsset::m_entry_point": "main",
+        "ShaderAsset::shaderType": "Fragment",
+        "ShaderAsset::storeType": "GLSL",
+        "glsl_extra_data_id": 0,
+        "binary_extra_data_id": 1
+    },
+    "%extra_data": [
+        {
+            "%extension": ".glsl"
+        },
+        {
+            "%extension": ".spv"
+        }
+    ]
+}

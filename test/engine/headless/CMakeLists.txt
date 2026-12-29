@@ -80,7 +80,8 @@ if (NOT EMSCRIPTEN AND TARGET luau_analyze)
     engine_script_manifest("${CMAKE_SOURCE_DIR}/projects/test_project/assets" "${script_manifest}")
     add_test(NAME luau_analyze_pipeline_scripts
         COMMAND luau_analyze --mode=strict "--manifest=${script_manifest}" --environment=Pipeline
-            "${CMAKE_SOURCE_DIR}/builtin_assets/pipeline/default_pipeline.luau")
+            "${CMAKE_SOURCE_DIR}/builtin_assets/pipeline/default_pipeline.luau"
+            "${CMAKE_SOURCE_DIR}/builtin_assets/pipeline/deferred_pipeline.luau")
     add_test(NAME luau_analyze_game_scripts
         COMMAND luau_analyze --mode=strict "--manifest=${script_manifest}" --environment=Game
             "${ENGINE_SOURCE_DIR}/Framework/Script/Luau/Script.luau"

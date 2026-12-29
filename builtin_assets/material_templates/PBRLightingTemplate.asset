@@ -1,0 +1,78 @@
+{
+    "%main_data": {
+        "%type": "Engine::MaterialTemplateAsset",
+        "Asset::m_guid": "ac99bea6-6eed-525c-b8c8-4bd5e2c95322",
+        "MaterialTemplateAsset::name": "PBRLightingTemplate",
+        "MaterialTemplateAsset::properties": {
+            "%type": "Engine::MaterialTemplateSinglePassProperties",
+            "MaterialTemplateSinglePassProperties::attachments": {
+                "%type": "Engine::PipelineProperties::Attachments",
+                "Attachments::color": [
+                    "R11G11B10UFloat"
+                ],
+                "Attachments::color_blending": [
+                    {
+                        "%type": "Engine::PipelineProperties::ColorBlendingProperties",
+                        "ColorBlendingProperties::alpha_op": "None",
+                        "ColorBlendingProperties::color_op": "None",
+                        "ColorBlendingProperties::color_write_mask": "15",
+                        "ColorBlendingProperties::dst_alpha": "Zero",
+                        "ColorBlendingProperties::dst_color": "Zero",
+                        "ColorBlendingProperties::src_alpha": "One",
+                        "ColorBlendingProperties::src_color": "One"
+                    }
+                ],
+                "Attachments::depth": "UNDEFINED",
+                "Attachments::stencil": "UNDEFINED"
+            },
+            "MaterialTemplateSinglePassProperties::depth_stencil": {
+                "%type": "Engine::PipelineProperties::DSProperties",
+                "DSProperties::depth_bound_test_enable": false,
+                "DSProperties::depth_comparator": "Always",
+                "DSProperties::depth_test_enable": false,
+                "DSProperties::depth_write_enable": false,
+                "DSProperties::max_depth": 1.0,
+                "DSProperties::min_depth": 0.0,
+                "DSProperties::stencil_back": {
+                    "%type": "Engine::PipelineProperties::StencilState",
+                    "StencilState::comparator": "Equal",
+                    "StencilState::compare_mask": 15,
+                    "StencilState::fail_op": "Keep",
+                    "StencilState::pass_op": "Keep",
+                    "StencilState::reference": 1,
+                    "StencilState::write_mask": 0,
+                    "StencilState::zfail_op": "Keep"
+                },
+                "DSProperties::stencil_front": {
+                    "%type": "Engine::PipelineProperties::StencilState",
+                    "StencilState::comparator": "Equal",
+                    "StencilState::compare_mask": 15,
+                    "StencilState::fail_op": "Keep",
+                    "StencilState::pass_op": "Keep",
+                    "StencilState::reference": 1,
+                    "StencilState::write_mask": 0,
+                    "StencilState::zfail_op": "Keep"
+                },
+                "DSProperties::stencil_test_enable": true
+            },
+            "MaterialTemplateSinglePassProperties::rasterizer": {
+                "%type": "Engine::PipelineProperties::RasterizerProperties",
+                "RasterizerProperties::culling": "None",
+                "RasterizerProperties::depth_bias_constant": 0.0,
+                "RasterizerProperties::depth_bias_slope": 0.0,
+                "RasterizerProperties::filling": "Fill",
+                "RasterizerProperties::front": "Counterclockwise",
+                "RasterizerProperties::line_width": 1.0
+            },
+            "MaterialTemplateSinglePassProperties::shaders": {
+                "%type": "Engine::PipelineProperties::Shaders",
+                "Shaders::shaders": [
+                    "2e9fdf1f-48ca-549e-852b-3a6095631525",
+                    "9b9bbf8c-a129-582c-b8c3-c3f2f2a604f8"
+                ],
+                "Shaders::specialization_constants": []
+            }
+        }
+    },
+    "%extra_data": []
+}

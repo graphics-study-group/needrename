@@ -16,7 +16,7 @@
  *     #include <engine/shadow.glsl>
  */
 
-#include <engine/interface.glsl>
+#include <engine/scene.glsl>
 
 /**
  * Edge length of one cascade's shadow map in texels.

@@ -1,10 +1,16 @@
 #include <Framework/World/WorldSystem.h>
 
-#include <SDL3/SDL.h>
 #include <Core/FileSystem/DataRoot.h>
+#include <SDL3/SDL.h>
 
+#include <Asset/AssetDatabase/AssetDatabase.h>
+#include <Asset/AssetDatabase/AssetPath.h>
 #include <Asset/AssetManager/AssetManager.h>
+#include <Framework/Component/RenderComponent/CameraComponent.h>
+#include <Framework/Component/RenderComponent/LightComponent.h>
+#include <Framework/Component/RenderComponent/StaticMeshComponent.h>
 #include <Framework/MainClass.h>
+#include <Framework/Object/GameObject.h>
 #include <Framework/Scene/LevelAsset.h>
 #include <Framework/Script/Asset/ScriptAsset.h>
 #include <Framework/Script/Render/RenderGraphFacade.h>
@@ -16,16 +22,22 @@
 #include <Render/Pipeline/RenderGraph/RenderGraphBuilder.h>
 #include <Render/Pipeline/RenderGraph/RenderGraphPass.h>
 #include <Render/Pipeline/RenderGraph/RenderGraphStruct.hpp>
+#include <Render/Pipeline/Renderer/Camera.h>
 #include <Render/RenderSystem.h>
+#include <Render/RenderSystem/CameraManager.h>
 #include <Render/RenderSystem/FrameManager.h>
 #include <Render/RenderSystem/IPresentProvider.h>
 #include <Render/Resource/RenderTargetTexture.h>
 #include <Rhi/Buffer/DeviceBuffer.h>
 
+#include <Asset/AssetDatabase/FileSystemDatabase.h>
+#include <Render/RenderSystem/ResizableRTTManager.h>
 #include <array>
 #include <cassert>
 #include <cstring>
+#include <fstream>
 #include <iostream>
+#include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
 
@@ -163,6 +175,67 @@ end
 
 return Pipeline
 )LUAU";
+
+    // Clone the packaged PBR codec into a project-owned stencil class. Require the high nibble
+    // during lighting so a writer that accidentally replaces all eight bits produces a black pixel.
+    struct ProjectFixture {
+        std::filesystem::path root = std::filesystem::temp_directory_path() / GUID::Random().string();
+
+        ProjectFixture() {
+            std::filesystem::create_directory(root);
+            auto clone = [&](const char *source, const char *target, auto patch) {
+                auto doc = nlohmann::json::parse(std::ifstream(BuiltinAssetsDir() / source));
+                auto &data = doc.at("%main_data");
+                std::string id = GUID::Random().string();
+                data.at("Asset::m_guid") = id;
+                patch(data);
+                std::ofstream(root / target) << doc.dump(4);
+                return id;
+            };
+            auto stencil = [](nlohmann::json &data, bool reader) {
+                auto &state = data.at("MaterialTemplateAsset::properties")
+                                  .at("MaterialTemplateSinglePassProperties::depth_stencil");
+                for (auto key : {"DSProperties::stencil_front", "DSProperties::stencil_back"}) {
+                    state.at(key).at("StencilState::reference") = reader ? 0xA3 : 3;
+                    if (reader) state.at(key).at("StencilState::compare_mask") = 255;
+                }
+            };
+            auto writer = clone("material_templates/PBRGBufferTemplate.asset", "writer.asset", [&](auto &data) {
+                stencil(data, false);
+            });
+            clone("material_templates/PBRLightingTemplate.asset", "reader.asset", [&](auto &data) {
+                stencil(data, true);
+            });
+            auto library = clone("material_libraries/PBRLibrary.asset", "library.asset", [&](auto &data) {
+                data.at("MaterialLibraryAsset::material_bundle")
+                    .at("GBuffer")
+                    .at("MaterialTemplateReference::material_template") = writer;
+            });
+            clone("materials/solid_color_red.asset", "third.asset", [&](auto &data) {
+                data.at("MaterialAsset::m_library") = library;
+            });
+            clone("pipeline/deferred_pipeline.asset", "project.asset", [](auto &data) {
+                data.at("ScriptAsset::m_name") = "project";
+            });
+            std::ifstream file(BuiltinAssetsDir() / "pipeline/deferred_pipeline.luau");
+            std::string source((std::istreambuf_iterator<char>(file)), {});
+            source.replace(source.find("stencil = 0"), 11, "stencil = 160");
+            auto first = source.find("cmd:DrawFullscreen");
+            auto second = source.find("cmd:DrawFullscreen", first + 1);
+            auto end = source.find('\n', second);
+            source.replace(
+                first,
+                end - first,
+                "cmd:DrawFullscreen(\"res://reader.asset\", inputs)\n" + source.substr(second, end - second) + "\n"
+                    + source.substr(first, second - first)
+            );
+            std::ofstream(root / "project.luau") << source;
+        }
+        ~ProjectFixture() {
+            std::error_code error;
+            std::filesystem::remove_all(root, error);
+        }
+    };
 
     struct Readback {
         std::unique_ptr<Rhi::DeviceBuffer> buffer{};
@@ -423,6 +496,112 @@ int main() {
         );
     }
 
+    // Use exactly the same renderers and camera for the two pipelines.
+    auto &world = main_class->GetSystem<WorldSystem>();
+    auto &scene = world.GetMainSceneRef();
+    auto &database = main_class->GetSystem<AssetDatabase>();
+    auto asset = [&](const char *path) { return database.GetNewAssetRef(AssetPath{path}); };
+    auto deferred = asset("builtin://pipeline/deferred_pipeline.asset");
+    auto render = [&](bool use_deferred) {
+        Readback result;
+        world.UpdateRendererData(*system);
+        bool ok = use_deferred ? main_class->InstallPipelineScript(deferred) : main_class->InstallDefaultPipeline();
+        Check(ok, "scene pipeline installs");
+        if (ok) {
+            Check(
+                RenderAndReadback(
+                    *system, *main_class->GetRenderGraph(), main_class->GetFinalColorAttachmentId(), result, error
+                ),
+                "mixed scene readback"
+            );
+        }
+        return result.pixels;
+    };
+    main_class->SetPipelineBackgroundColor(0.0f, 0.0f, 0.0f);
+    auto background = render(true);
+    Check(!background.empty() && background[0] == 0, "camera-free deferred background");
+    auto &camera_go = scene.CreateGameObject();
+    camera_go.GetTransformRef().SetPosition({0, -5, 0});
+    auto &camera = scene.CreateComponent<CameraComponent>(camera_go);
+    camera.m_camera->m_display_id = 2;
+    camera.m_camera->set_aspect_ratio(1280.0f / 720.0f);
+    auto &light = scene.CreateComponent<LightComponent>(scene.CreateGameObject());
+    light.m_type = LightType::Directional;
+    light.m_intensity = 0.6f;
+    light.m_cast_shadow = false;
+    auto object = [&](const char *path, glm::vec3 position) -> GameObject & {
+        auto &go = scene.CreateGameObject();
+        go.GetTransformRef().SetPosition(position);
+        auto &mesh = scene.CreateComponent<StaticMeshComponent>(go);
+        mesh.m_mesh_asset = asset("builtin://mesh/cube.asset");
+        mesh.m_material_assets.push_back(asset(path));
+        return go;
+    };
+    auto &red = object("builtin://materials/solid_color_red.asset", {-0.45f, 0, 0});
+    auto &grey = object("builtin://materials/solid_color_dark_grey_blinn_phong.asset", {0.45f, 0.45f, 0});
+    scene.FlushCmdQueue();
+    scene.ProcessEvents();
+    world.SetActiveCamera(camera.GetHandle(), &system->GetCameraManager());
+    system->GetCameraManager().SetActiveCameraIndex(2);
+    for (int i = 0; i < 3; ++i) {
+        if (i == 2) light.m_cast_shadow = true;
+        if (i == 1) {
+            red.GetTransformRef().SetPosition({-0.45f, 0.45f, 0});
+            grey.GetTransformRef().SetPosition({0.45f, 0, 0});
+        }
+        auto forward = render(false);
+        auto lit = render(true);
+        Check(forward.size() == lit.size() && !lit.empty(), "both pipelines render a full image");
+        size_t pbr = 0, blinn = 0, outliers = 0;
+        if (forward.size() != lit.size()) continue;
+        for (size_t j = 0; j + 3 < forward.size(); j += 4) {
+            if (forward[j] > forward[j + 1] + 10) ++pbr;
+            else if (forward[j + 1] > 5) ++blinn;
+            for (size_t c = 0; c < 3; ++c) {
+                if (std::abs(int(forward[j + c]) - int(lit[j + c])) > 6) {
+                    ++outliers;
+                    break;
+                }
+            }
+        }
+        std::cout << "Mixed frame PBR=" << pbr << " Blinn=" << blinn << " outliers=" << outliers << std::endl;
+        Check(pbr > 100 && blinn > 100, "both material models are visible");
+        Check(outliers * 100 <= pbr + blinn, "at least 99% of surface pixels agree within 6/255");
+    }
+    light.m_cast_shadow = false;
+    auto baseline = render(true);
+    main_class->SetDiagnosticSkip(MainClass::DiagnosticSkip::ComputePasses);
+    Check(render(true) == baseline, "graphics resolve matches the compute output");
+    main_class->SetDiagnosticSkip(MainClass::DiagnosticSkip::None);
+    ProjectFixture project;
+    dynamic_cast<FileSystemDatabase &>(database).LoadProjectAssets(project.root);
+    deferred = asset("res://project.asset");
+    Check(render(true) == baseline, "reversing the lighting order preserves builtin pixels");
+    object("res://third.asset", {0, -1, 0});
+    scene.FlushCmdQueue();
+    scene.ProcessEvents();
+    auto third = render(true);
+    constexpr size_t center = (360 * 1280 + 640) * 4;
+    Check(third.size() > center + 1 && third[center] > 150 && third != baseline, "project lighting sees stencil 0xA3");
+    auto *graph = main_class->GetRenderGraph();
+    if (graph) {
+        auto &sizes = system->GetResizableRTTManager();
+        for (auto height : {361u, 720u}) {
+            sizes.SetReferenceSize(1280, height);
+            sizes.SetReferenceSize(0, 0);
+            Readback frame;
+            Check(
+                RenderAndReadback(*system, *graph, main_class->GetFinalColorAttachmentId(), frame, error),
+                "resized readback"
+            );
+            Check(
+                frame.pixels.size() == 1280 * height * 4 && frame.pixels[(height / 2 * 1280 + 640) * 4] > 150,
+                "project class remains visible after attachment recreation"
+            );
+        }
+    }
+    Check(main_class->InstallDefaultPipeline(), "restore forward after project pipeline");
+    main_class->SetRenderGraph(nullptr, RGTextureHandle{});
     broken_graph.reset();
     failing_graph.reset();
     script_graph.reset();
