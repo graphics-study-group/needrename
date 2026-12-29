@@ -1,6 +1,7 @@
 #include "spirv_edit.h"
 
 #include <unordered_map>
+#include <unordered_set>
 
 #include <algorithm>
 #include <cctype>
@@ -293,6 +294,47 @@ namespace Engine::ShaderBake {
         (void)removed;
         error.clear();
         return rewritten;
+    }
+
+    void FixDebugGlobalConstants(std::vector<uint32_t> &spirv) {
+        // glslang emits DebugGlobalVariable for specialization and composite constants
+        // (including gl_WorkGroupSize). The Variable operand accepts only OpVariable,
+        // OpConstant or DebugInfoNone. Keep the name, type and location in the debugger.
+        constexpr uint16_t ext_import = 11, ext = 12;
+        constexpr uint32_t debug_none = 0, debug_global = 18;
+        constexpr char debug_name[] = "NonSemantic.Shader.DebugInfo.100";
+        std::vector<Instruction> instructions;
+        std::string error;
+        if (!Parse(spirv, instructions, error)) return;
+
+        uint32_t set = 0, none = 0;
+        size_t insertion = 0;
+        std::vector<uint32_t> synthetic_none;
+        std::unordered_set<uint32_t> eligible;
+        for (const auto &inst : instructions) {
+            auto *w = spirv.data() + inst.word_index;
+            if (inst.opcode == ext_import && inst.word_count * 4 >= 8 + sizeof(debug_name)
+                && std::memcmp(w + 2, debug_name, sizeof(debug_name)) == 0) {
+                set = w[1];
+            }
+            if (!set || inst.word_count < 3) continue;
+            if (inst.opcode == OpVariable || inst.opcode == OpConstant) eligible.insert(w[2]);
+            if (inst.opcode != ext || inst.word_count < 5 || w[3] != set) continue;
+            if (w[4] == debug_none) {
+                none = w[2];
+                eligible.insert(none);
+            }
+            if (w[4] == debug_global && inst.word_count >= 14 && !eligible.contains(w[12])) {
+                if (!none) {
+                    none = spirv[3]++;
+                    insertion = inst.word_index;
+                    synthetic_none = {EncodeInstruction(ext, 5), w[1], none, set, debug_none};
+                }
+                w[12] = none;
+            }
+        }
+        // Defer insertion until all original instruction offsets have been consumed.
+        if (insertion) spirv.insert(spirv.begin() + insertion, synthetic_none.begin(), synthetic_none.end());
     }
 
     std::vector<uint32_t> StripNonSemanticDebugInfo(const std::vector<uint32_t> &spirv, std::string &error) {
