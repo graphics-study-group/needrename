@@ -15,7 +15,7 @@ namespace Engine {
     class Camera;
 
     /**
-     * @brief Scene asset with a default camera, skybox and optional frame pipeline.
+     * @brief Scene asset with a default camera and skybox.
      *
      * Store scene-local references in the scene archive for handle remapping.
      */
@@ -43,8 +43,6 @@ namespace Engine {
 
         REFL_ENABLE ComponentHandle m_default_camera{};
         REFL_SER_ENABLE AssetRef m_skybox_material{};
-        /** @brief Optional pipeline to install on level load. The host chooses the default. */
-        REFL_SER_ENABLE AssetRef m_pipeline_script{};
     };
 } // namespace Engine
 

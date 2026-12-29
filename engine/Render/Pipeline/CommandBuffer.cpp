@@ -110,7 +110,7 @@ namespace Engine {
         // frame-completion blit (or any later pass) still observes it.
         Rhi::ImageBarrier post_barrier = pre_barrier;
         post_barrier.from = {Rhi::MemoryAccessTypeImageBits::TransferRead};
-        post_barrier.to = {};
+        post_barrier.to = {last_access};
         post_barrier.from_scope = Rhi::PipelineScope::Transfer;
         post_barrier.to_scope = Rhi::PipelineScope::Unspecified;
         m_encoder->Barrier(post_barrier);

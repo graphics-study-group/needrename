@@ -159,7 +159,7 @@ int main() {
 
     const AttachmentUtils::ColorClearValue background{0.05f, 0.06f, 0.08f, 1.0f};
 
-    // Level selection takes precedence over the host default.
+    // Loading a level never selects a pipeline.
     {
         main_class->SetRenderGraph(nullptr, RGTextureHandle{});
         Check(!main_class->HasRenderGraph(), "no graph is installed before the level loads");
@@ -167,10 +167,15 @@ int main() {
         level_without_script.LoadToWorld();
         Check(!main_class->HasRenderGraph(), "a level without a pipeline script installs nothing");
 
-        LevelAsset level_with_script{};
-        level_with_script.m_pipeline_script = pipeline_ref;
-        level_with_script.LoadToWorld();
-        Check(main_class->HasRenderGraph(), "a level naming a pipeline script installs its graph");
+        Check(main_class->InstallPipelineScript(pipeline_ref), "host selects a builtin asset");
+        auto *original = main_class->GetRenderGraph();
+        auto output = main_class->GetFinalColorAttachmentId();
+        LevelAsset next{};
+        next.LoadToWorld();
+        Check(
+            original == main_class->GetRenderGraph() && output == main_class->GetFinalColorAttachmentId(),
+            "level transition preserves graph and output"
+        );
         main_class->SetRenderGraph(nullptr, RGTextureHandle{});
     }
 

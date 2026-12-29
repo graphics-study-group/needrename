@@ -61,6 +61,7 @@ declare extern type RenderCommandTable with
     function Skybox(self)
     function GUIDraw(self)
     function BlitColor(self, source: number, destination: number)
+    function DrawFullscreen(self, template_asset: string, resources: { [string]: { image: number?, buffer: number? } })
     function Dispatch(self, shader_asset: string, resources: { [string]: any }, group_x: number, group_y: number?, group_z: number?)
     function TextureExtent(self, handle: number): (number, number)
 end

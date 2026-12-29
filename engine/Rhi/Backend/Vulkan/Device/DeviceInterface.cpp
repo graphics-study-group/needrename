@@ -353,7 +353,7 @@ namespace Engine::Rhi {
             // Check if all extensions are available
             std::unordered_set<std::string> required_extensions{};
             for (const auto &extension_name : DEVICE_EXTENSION_NAMES) {
-                required_extensions.insert(extension_name);
+                if (!m_headless) required_extensions.insert(extension_name);
             }
 
             auto extensions = pd.enumerateDeviceExtensionProperties();
@@ -481,7 +481,7 @@ namespace Engine::Rhi {
             dci.pNext = &pdf;
 
             // Fill up extensions
-            dci.enabledExtensionCount = static_cast<uint32_t>(DEVICE_EXTENSION_NAMES.size());
+            dci.enabledExtensionCount = m_headless ? 0u : static_cast<uint32_t>(DEVICE_EXTENSION_NAMES.size());
             std::vector<const char *> extensions;
             for (const auto &extension : DEVICE_EXTENSION_NAMES) {
                 extensions.push_back(extension);

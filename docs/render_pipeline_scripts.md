@@ -1,25 +1,30 @@
 # Render pipeline scripts
 
 A pipeline is a `ScriptAsset` that describes one frame. Framework runs its
-`BuildGraph` method in the host VM. The render graph compiler orders passes,
+`BuildGraph` method in the Pipeline VM. The render graph compiler orders passes,
 manages transient resources and derives synchronization and final texture access.
 
 ## Host setup
 
-1. Call `MainClass::Initialize` and `LoadBuiltinAssets`.
-2. Set the background colour, diagnostic flags and GUI option before `LoadProject`.
-   Loading a level with a valid `LevelAsset::m_pipeline_script` requests installation
-   of that script.
-3. Check `HasRenderGraph()`. If the host needs a graph, call
-   `InstallDefaultPipeline()` for `builtin://pipeline/default_pipeline.asset`
-   or pass a compiled graph and its present texture to `SetRenderGraph`.
+1. Choose a ScriptAsset path or GUID in the host. With no selection, use
+   `builtin://pipeline/default_pipeline.asset`. A project can mount its own
+   script, for example `res://pipeline/studio.asset`.
+2. Initialize Framework and load the required asset mounts. Set the background
+   colour, diagnostic flags and GUI option before installation.
+3. Pass the resolved asset reference to `MainClass::InstallPipelineScript`.
+   For the builtin forward fallback call `InstallDefaultPipeline()` if
+   `HasRenderGraph()` is false. Report explicit selection failures.
+
+Level loads leave the graph and output handle alone. Before resaving older
+levels, move their `LevelAsset::m_pipeline_script` choice into host setup.
+The legacy field is ignored on load and omitted on save.
 
 `MainClass` installs the graph and its present handle together after compilation.
 A failed install logs a critical error and preserves the active graph and handle.
 
 ## Writing a pipeline
 
-Import a `.luau` module and assign its asset to the level. This example clears
+Import a `.luau` module and select its asset in the host. This example clears
 a window-sized colour target and presents it.
 
 ```lua
@@ -76,6 +81,25 @@ stencil intent. For a read-only pass set both `depth_read_only` and
 read-only modes are unsupported. A sampled depth use must also appear in
 `images` with `shader_sampled`. Read it through a samplerless 2D texture
 using an exact texel fetch. Ordinary D32 shadow maps retain their comparison sampler.
+
+## Fullscreen graphics
+
+Declare a graphics pass with `render_pass = true`, a color attachment and
+a sampled input in `images`. Inside the callback, a copy to an equally
+sized RGBA8 target can use the builtin template.
+
+```lua
+cmd:DrawFullscreen("builtin://material_templates/FullscreenCopyTemplate.asset", {
+    inputImage = { image = intermediate },
+})
+```
+
+Like `Dispatch`, the table maps shader names to graph handles. Use
+`{ buffer = handle }` for a reflected read-only buffer declared in `buffers`.
+The current attachments receive fragment outputs. Each draw can select a
+different template without clearing the previous draw. The active attachments
+determine the viewport and scissor. An absent or mismatched binding fails
+the callback. The template uses no mesh inputs and generates three vertices.
 
 ## Callback lifetime
 

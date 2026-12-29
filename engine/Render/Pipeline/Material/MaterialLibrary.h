@@ -34,6 +34,11 @@ namespace Engine {
         MaterialLibrary(RenderSystem &system);
         ~MaterialLibrary();
 
+        /// Resolve an explicit template against a rendering signature with no mesh inputs.
+        MaterialTemplate &ResolveFullscreen(
+            const std::string &path, AssetRef asset, const PipelineRuntimeInfoPerRendering &rendering
+        );
+
         /**
          * @brief Dispatch a material template by tag and mesh type.
          *

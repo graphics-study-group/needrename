@@ -1,6 +1,7 @@
 #include <Framework/World/WorldSystem.h>
 
 #include <SDL3/SDL.h>
+#include <Core/FileSystem/DataRoot.h>
 
 #include <Asset/AssetManager/AssetManager.h>
 #include <Framework/MainClass.h>
@@ -90,15 +91,18 @@ function Pipeline:BuildGraph(rg)
     }
 
     rg:AddPass{
-        name = "Script Blit",
-        affinity = "transfer",
-        images = {
-            { intermediate, "transfer_read" },
-            { present, "transfer_write" },
-        },
+        name = "Fullscreen copy",
+        affinity = "graphics",
+        render_pass = true,
+        images = { { intermediate, "shader_sampled" } },
+        color_attachments = { { handle = present, load = "clear", store = "store" } },
         execute = function(cmd)
             assert(lastCommand and not pcall(function() lastCommand:SetViewport() end))
-            cmd:BlitColor(intermediate, present)
+            local copy = "builtin://material_templates/FullscreenCopyTemplate.asset"
+            assert(not pcall(function() cmd:DrawFullscreen(copy, {}) end))
+            assert(not pcall(function() cmd:DrawFullscreen(copy, { inputImage = { image = present } }) end))
+            assert(not pcall(function() cmd:DrawFullscreen(copy, { inputImage = { buffer = scratch } }) end))
+            cmd:DrawFullscreen(copy, { inputImage = { image = intermediate } })
         end,
     }
 
@@ -214,6 +218,7 @@ int main() {
     auto main_class = MainClass::GetInstance();
     main_class->Initialize(&options, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_INFO);
 
+    main_class->LoadBuiltinAssets(BuiltinAssetsDir());
     auto system = &main_class->GetSystem<RenderSystem>();
     AssetManager &asset_manager = main_class->GetSystem<AssetManager>();
 
@@ -364,11 +369,12 @@ int main() {
     level.SaveFromScene(main_class->GetSystem<WorldSystem>().GetMainSceneRef());
     level.LoadToWorld();
     Check(!main_class->HasRenderGraph(), "a level without a pipeline leaves a fresh host unconfigured");
-    level.m_pipeline_script = AssetRef(pipeline_asset);
+    Check(main_class->InstallPipelineScript(AssetRef(pipeline_asset)), "host installs its pipeline");
+    auto *selected = main_class->GetRenderGraph();
     level.LoadToWorld();
     auto *installed = main_class->GetRenderGraph();
     const auto installed_present = main_class->GetFinalColorAttachmentId();
-    Check(installed != nullptr, "level override installs its script");
+    Check(installed != nullptr && installed == selected, "level preserves the host graph");
     Check(!main_class->InstallPipelineScript(AssetRef(broken_asset)), "throwing replacement is rejected");
     Check(
         main_class->GetRenderGraph() == installed && main_class->GetFinalColorAttachmentId() == installed_present,

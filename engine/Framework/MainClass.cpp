@@ -274,7 +274,7 @@ namespace Engine {
         }
         if (graph == nullptr) {
             SDL_LogCritical(
-                SDL_LOG_CATEGORY_RENDER, "The level's pipeline script failed to build; keeping the current graph."
+                SDL_LOG_CATEGORY_RENDER, "The selected pipeline script failed to build; keeping the current graph."
             );
             return false;
         }
