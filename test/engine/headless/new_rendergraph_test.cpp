@@ -1,5 +1,6 @@
 #include "Framework/MainClass.h"
 #include "Render/FullRenderSystem.h"
+#include "Render/Pipeline/RenderGraph/RenderGraphStruct.hpp"
 #include "Render/RenderSystem.h"
 #include "Rhi/Buffer/DeviceBuffer.h"
 #include "Rhi/Command/CommandBuffer.h"
@@ -76,6 +77,26 @@ int main() {
         return 1;
     }
 
+    using Image = Rhi::MemoryAccessTypeImageBits;
+    using Buffer = Rhi::MemoryAccessTypeBufferBits;
+    for (bool reverse : {false, true}) {
+        RenderGraphBuilder invalid{cmc->GetSystem<RenderSystem>()};
+        auto image = invalid.RequestRenderTargetTexture(rttd, {}, "Feedback");
+        invalid.AddPass(
+            RenderGraphPassBuilder{cmc->GetSystem<RenderSystem>()}
+                .SetName("Feedback")
+                .UseImage(image, reverse ? Image::ShaderSampledRead : Image::ShaderRandomWrite)
+                .UseImage(image, reverse ? Image::ShaderRandomWrite : Image::ShaderSampledRead)
+                .Get()
+        );
+        try {
+            auto unexpected = invalid.BuildRenderGraph();
+            return 1;
+        } catch (const std::runtime_error &error) {
+            if (std::string_view(error.what()).find("samples writable") == std::string_view::npos) return 1;
+        }
+    }
+
     std::string order;
     rgb.AddPass(
         RenderGraphPassBuilder{cmc->GetSystem<RenderSystem>()}
@@ -104,7 +125,8 @@ int main() {
     rgb.AddPass(
         RenderGraphPassBuilder{cmc->GetSystem<RenderSystem>()}
             .SetName("Main pass")
-            .UseImage(gbuffer, Rhi::MemoryAccessTypeImageBits::ShaderSampledRead)
+            .UseImage(gbuffer, Image::ShaderSampledRead)
+            .UseImage(gbuffer, Image::ShaderSampledRead)
             .AppendColorAttachment(
                 {fbuffer, {}, AttachmentUtils::LoadOperation::Clear, AttachmentUtils::StoreOperation::Store}
             )
@@ -117,14 +139,24 @@ int main() {
         RenderGraphPassBuilder{cmc->GetSystem<RenderSystem>()}
             .SetName("Post processing compute")
             .UseImage(fbuffer, Rhi::MemoryAccessTypeImageBits::ShaderRandomRead)
-            .UseBuffer(transient_a, {Rhi::MemoryAccessTypeBufferBits::ShaderRandomRead})
-            .UseBuffer(transient_b, {Rhi::MemoryAccessTypeBufferBits::ShaderRandomRead})
+            .UseBuffer(transient_a, {Buffer::ShaderRandomRead})
+            .UseBuffer(transient_a, {Buffer::ShaderRandomWrite})
+            .UseBuffer(transient_b, {Buffer::ShaderRandomWrite})
+            .UseBuffer(transient_b, {Buffer::ShaderRandomRead})
+            .UseBuffer(transient_b, {Buffer::ShaderRandomRead})
             .SetAffinity(RenderGraphPassAffinity::Compute)
             .SetPassFunction(dummy_compute_pass)
             .Get()
     );
 
     auto rg = rgb.BuildRenderGraph();
+    for (const auto &pass : rg->GetPassSummaries()) {
+        if (pass.name != "Post processing compute") continue;
+        if (pass.buffer_accesses.size() != 2) return 1;
+        for (const auto &[handle, flags] : pass.buffer_accesses) {
+            if (!flags.Test(Buffer::ShaderRandomRead) || !flags.Test(Buffer::ShaderRandomWrite)) return 1;
+        }
+    }
     auto buffers = Rhi::CommandBuffer::Create(
         cmc->GetSystem<RenderSystem>().GetDeviceContext(), Rhi::CommandBufferPool::GraphicsOneTime, 1
     );

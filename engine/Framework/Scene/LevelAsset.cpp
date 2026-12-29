@@ -16,6 +16,8 @@ namespace Engine {
     void LevelAsset::save_asset_to_archive(AnnoRefl::Archive &archive) const {
         SceneAsset::save_asset_to_archive(archive);
         auto &json = *archive.m_cursor;
+        // SceneAsset preserves the original archive, including keys that no longer have a reflected field.
+        json.erase("LevelAsset::m_pipeline_script");
         json["LevelAsset::m_default_camera"] = m_default_camera.GetID();
     }
     void LevelAsset::load_asset_from_archive(AnnoRefl::Archive &archive) {

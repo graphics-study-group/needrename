@@ -139,6 +139,28 @@ namespace Engine {
             return value;
         }
 
+        using TargetFormat = RenderTargetTexture::RTTFormat;
+        constexpr std::optional<TargetFormat> SelectDepthStencil(auto supports) {
+            for (auto candidate : {TargetFormat::D24UNormS8UInt, TargetFormat::D32SFloatS8UInt}) {
+                auto format = static_cast<Rhi::ImageFormat>(candidate);
+                if (supports(format, Rhi::FormatFeature::SampledImage)
+                    && supports(format, Rhi::FormatFeature::DepthStencilAttachment))
+                    return candidate;
+            }
+            return std::nullopt;
+        }
+
+        static_assert(!SelectDepthStencil([](auto, auto feature) {
+            return feature == Rhi::FormatFeature::SampledImage;
+        }));
+        static_assert(
+            SelectDepthStencil([](auto format, auto) {
+                return format == static_cast<Rhi::ImageFormat>(TargetFormat::D32SFloatS8UInt);
+            })
+            == TargetFormat::D32SFloatS8UInt
+        );
+        static_assert(SelectDepthStencil([](auto, auto) { return true; }) == TargetFormat::D24UNormS8UInt);
+
         /** @brief Map a script format name to a render target format. */
         RenderTargetTexture::RenderTargetTextureDesc::RTTFormat RttFormatByName(
             ScriptCallContext *L, RenderSystem &system, const std::string &name
@@ -155,12 +177,10 @@ namespace Engine {
             if (it != FORMATS.end()) return it->second;
             if (name == "Depth24PlusStencil8") {
                 const auto &allocator = system.GetAllocatorState();
-                for (auto candidate : {RTTFormat::D24UNormS8UInt, RTTFormat::D32SFloatS8UInt}) {
-                    auto format = static_cast<Rhi::ImageFormat>(candidate);
-                    if (allocator.QueryFormatFeatures(format, Rhi::FormatFeature::SampledImage)
-                        && allocator.QueryFormatFeatures(format, Rhi::FormatFeature::DepthStencilAttachment))
-                        return candidate;
-                }
+                auto selected = SelectDepthStencil([&](auto format, auto feature) {
+                    return allocator.QueryFormatFeatures(format, feature);
+                });
+                if (selected) return *selected;
             }
             L->Fail("Unsupported render target format '%s'", name.c_str());
             return {};
@@ -793,7 +813,14 @@ namespace Engine {
                         ))
                         throw std::invalid_argument("Expected declared sampled image " + slot->name);
                     Rhi::TextureSubresourceRange range{};
-                    auto format = input.texture->GetTextureDescription().format;
+                    const auto &texture = input.texture->GetTextureDescription();
+                    using Flag = Rhi::SPInterfaceOpaqueImage::ImageFlagBits;
+                    if (image->flags.Test(Flag::Arrayed) != (texture.array_layers > 1 && !texture.is_cube_map)
+                        || image->flags.Test(Flag::CubeMap) != texture.is_cube_map
+                        || image->flags.Test(Flag::d3D) != (texture.dimensions == 3)
+                        || image->flags.Test(Flag::d1D) != (texture.dimensions == 1))
+                        throw std::invalid_argument("Texture shape mismatch for " + slot->name);
+                    auto format = texture.format;
                     range.depth_only = Rhi::HasStencilAspect(format);
                     if (Rhi::HasDepthAspect(format)
                         && image->flags.Test(Rhi::SPInterfaceOpaqueImage::ImageFlagBits::HasSampler))
@@ -804,6 +831,9 @@ namespace Engine {
                     const bool uniform = buffer->type == Rhi::SPInterfaceBuffer::Type::UniformBuffer;
                     if (!input.buffer || use == pass.buffer_access.end()
                         || !use->second.Test(Rhi::MemoryAccessTypeBufferBits::ShaderRandomRead)
+                        || !input.buffer->GetType().Test(
+                            uniform ? Rhi::BufferTypeBits::ShaderReadOnly : Rhi::BufferTypeBits::ShaderWrite
+                        )
                         || (!uniform && !buffer->read_only))
                         throw std::invalid_argument("Expected declared read-only buffer " + slot->name);
                     if (uniform) offsets.push_back(0);
@@ -847,9 +877,8 @@ namespace Engine {
             const char *path = L->RequireString(2);
             if (!context->runtime->graphics_scope || !L->IsTable(3))
                 L->Fail("DrawFullscreen needs a graphics scope and resource table");
-            auto inputs = ReadInputs(L, *context, 3);
             try {
-                DrawFullscreen(*context, path, std::move(inputs));
+                DrawFullscreen(*context, path, ReadInputs(L, *context, 3));
             } catch (const std::exception &e) {
                 L->Fail("DrawFullscreen '%s' in '%s': %s", path, context->runtime->name.c_str(), e.what());
             }

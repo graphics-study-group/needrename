@@ -91,15 +91,15 @@ int main() {
             std::filesystem::path{NEEDRENAME_SOURCE_DIR} / "builtin_assets" / "shaders" / "include" / "engine";
 #endif
     }
-    const std::filesystem::path interface_header = include_directory / "interface.glsl";
+    const std::filesystem::path scene_header = include_directory / "scene.glsl";
     const std::filesystem::path shadow_header = include_directory / "shadow.glsl";
 
     // Light and camera counts size the uniform block, so they have to match the
     // host's allocation exactly.
-    CheckDefineEquals(interface_header, "MAX_SHADOW_CASTING_LIGHTS", SceneDataManager::MAX_SHADOW_CASTING_LIGHTS);
-    CheckDefineEquals(interface_header, "MAX_SHADOW_CASCADES", SceneDataManager::MAX_SHADOW_CASCADES);
+    CheckDefineEquals(scene_header, "MAX_SHADOW_CASTING_LIGHTS", SceneDataManager::MAX_SHADOW_CASTING_LIGHTS);
+    CheckDefineEquals(scene_header, "MAX_SHADOW_CASCADES", SceneDataManager::MAX_SHADOW_CASCADES);
     CheckDefineEquals(
-        interface_header, "MAX_NON_SHADOW_CASTING_LIGHTS", SceneDataManager::MAX_NON_SHADOW_CASTING_LIGHTS
+        scene_header, "MAX_NON_SHADOW_CASTING_LIGHTS", SceneDataManager::MAX_NON_SHADOW_CASTING_LIGHTS
     );
 
     // The shadow sampling turns texel counts into world and uv offsets with this one.
