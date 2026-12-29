@@ -831,7 +831,13 @@ namespace Engine {
                 glm::mat4 model;
                 int32_t camera;
                 int32_t index;
-            } constants{glm::mat4{1.0f}, static_cast<int32_t>(system.GetCameraManager().GetActiveCameraIndex()), -1};
+            } constants{
+                glm::mat4{1.0f},
+                context.world->GetActiveCamera()
+                    ? static_cast<int32_t>(system.GetCameraManager().GetActiveCameraIndex())
+                    : 0,
+                -1
+            };
             encoder.PushConstants(std::as_bytes(std::span{&constants, 1}));
             encoder.Draw(3, 1, 0, 0);
         }
