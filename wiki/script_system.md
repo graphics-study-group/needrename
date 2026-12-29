@@ -342,7 +342,7 @@ The manifest tells the offline checker how to resolve imports. Runtime imports u
 
 ## 9. Pipeline
 
-See [Materials and render pipelines](materials_and_render_pipelines.md) for the current material lookup path and the proposed fullscreen and deferred rendering architecture.
+See [Materials and render pipelines](materials_and_render_pipelines.md) for the current material lookup path and the fullscreen and deferred rendering architecture.
 
 [RenderGraphFacade](../engine/Framework/Script/Render/RenderGraphFacade.cpp) adapts the Pipeline VM to the renderer. A pipeline exports a table with `BuildGraph(self, rg)`. The [default pipeline](../builtin_assets/pipeline/default_pipeline.luau) describes resources and passes and finishes with `rg:Build(present)`. See the [render script reference](../docs/render_pipeline_scripts.md) for pass descriptors.
 

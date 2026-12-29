@@ -101,6 +101,17 @@ different template without clearing the previous draw. The active attachments
 determine the viewport and scissor. An absent or mismatched binding fails
 the callback. The template uses no mesh inputs and generates three vertices.
 
+## Opaque deferred pipeline
+
+Select `builtin://pipeline/deferred_pipeline.asset` with the same host API.
+In PhysicsApp, install it after `Create` and before `CommitScene`.
+The [Luau source](../builtin_assets/pipeline/deferred_pipeline.luau) requests
+the `GBuffer` material tag, then uses two fullscreen templates in one pass.
+The templates test stencil references 1 and 2 under mask 15. Missing writers
+are skipped. Keep `Lit` for forward selection and `Shadowmap` for shadows.
+Skipping compute selects a graphics resolve. GUI uses a load of the final
+colour. See the [pixel layout and project example](../wiki/materials_and_render_pipelines.md#5-shader-contracts).
+
 ## Callback lifetime
 
 Use `rg` within `BuildGraph` and `cmd` within the current `execute` call.

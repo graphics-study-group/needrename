@@ -59,3 +59,7 @@ An engine-owned forward/deferred enum would exclude project assets. A startup co
 ## Migration Plan
 
 Inventory level references before resaving assets. Move each desired choice into its host, remove the reflected field, update examples, tests and the script reference together. Preserve original archives for rollback because a rewritten level no longer stores the selection. Validate this stage with a project script using two offscreen draws and two successive levels. No deferred pipeline is needed.
+
+## Integration note
+
+When syncing the changes, remove “per-level pipeline selection” from the purpose of `render-graph-scripting`. The host selects the script before the first frame. No checked-in level contained a serialized pipeline choice at migration time. PhysicsApp retains its existing default fallback after checking the installed graph.
