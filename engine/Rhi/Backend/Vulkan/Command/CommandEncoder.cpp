@@ -366,15 +366,15 @@ namespace Engine::Rhi {
 
         pimpl->command_buffer.fillBuffer(buffer, offset, size, value);
 
-        // The cleared range is what the next shader pass reads, so the fill is made
-        // visible to shader work here rather than left to a caller's Barrier(): a
-        // compute-to-compute mark would not cover a transfer write.
+        // Consumers include shader passes and immediate staging copies of cleared
+        // physics fields. Both need visibility of the transfer write.
         const vk::MemoryBarrier2 after_fill{
             vk::PipelineStageFlagBits2::eTransfer,
             vk::AccessFlagBits2::eTransferWrite,
-            vk::PipelineStageFlagBits2::eComputeShader | vk::PipelineStageFlagBits2::eAllGraphics,
+            vk::PipelineStageFlagBits2::eComputeShader | vk::PipelineStageFlagBits2::eAllGraphics
+                | vk::PipelineStageFlagBits2::eCopy,
             vk::AccessFlagBits2::eShaderStorageRead | vk::AccessFlagBits2::eShaderStorageWrite
-                | vk::AccessFlagBits2::eShaderSampledRead
+                | vk::AccessFlagBits2::eShaderSampledRead | vk::AccessFlagBits2::eTransferRead
         };
         pimpl->command_buffer.pipelineBarrier2(vk::DependencyInfo{{}, {after_fill}, {}, {}});
     }
