@@ -274,7 +274,11 @@ namespace Engine::ShaderBake {
                 if (const auto *image = dynamic_cast<const Engine::Rhi::SPInterfaceOpaqueImage *>(interface.get());
                     image != nullptr) {
                     using Flags = Engine::Rhi::SPInterfaceOpaqueImage::ImageFlagBits;
-                    entries.back().sample_type = image->flags.Test(Flags::Depth) ? 1u : 0u;
+                    entries.back().sample_type = static_cast<uint32_t>(
+                        image->flags.Test(Flags::Depth)        ? Engine::Rhi::TextureSampleType::Depth
+                        : image->flags.Test(Flags::HasSampler) ? Engine::Rhi::TextureSampleType::Float
+                                                               : Engine::Rhi::TextureSampleType::UnfilterableFloat
+                    );
                     if (image->flags.Test(Flags::d1D)) {
                         entries.back().view_dimension = 0u;
                     } else if (image->flags.Test(Flags::d3D)) {

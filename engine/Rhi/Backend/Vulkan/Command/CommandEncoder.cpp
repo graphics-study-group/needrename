@@ -84,6 +84,7 @@ namespace Engine::Rhi {
      * every existing call site.
      */
     struct CommandEncoder::impl {
+        DepthAttachmentDescription attachment{};
         vk::CommandBuffer command_buffer{};
         /// @brief Layout the last bound compute pipeline reads its constants from.
         vk::PipelineLayout pipeline_layout{};
@@ -200,13 +201,18 @@ namespace Engine::Rhi {
         }
 
         vk::RenderingAttachmentInfo depth_attachment{};
+        pimpl->attachment = description.depth_attachment;
         const bool has_depth = description.depth_attachment.view.IsValid();
         if (has_depth) {
             depth_attachment.imageView = ToVulkanImageView(description.depth_attachment.view);
-            depth_attachment.imageLayout = vk::ImageLayout::eDepthStencilAttachmentOptimal;
+            depth_attachment.imageLayout = description.depth_attachment.depth_read_only
+                                               ? vk::ImageLayout::eReadOnlyOptimal
+                                               : vk::ImageLayout::eDepthStencilAttachmentOptimal;
             depth_attachment.loadOp = ToVkLoadOperation(description.depth_attachment.load);
             depth_attachment.storeOp = ToVkStoreOperation(description.depth_attachment.store);
-            depth_attachment.clearValue = vk::ClearDepthStencilValue{description.depth_attachment.clear_depth, 0};
+            depth_attachment.clearValue = vk::ClearDepthStencilValue{
+                description.depth_attachment.clear_depth, description.depth_attachment.clear_stencil
+            };
         }
 
         const vk::Rect2D area{
@@ -223,6 +229,12 @@ namespace Engine::Rhi {
         rendering_info.pColorAttachments = color_attachments.data();
         rendering_info.pDepthAttachment = has_depth ? &depth_attachment : nullptr;
 
+        auto stencil = depth_attachment;
+        if (description.depth_attachment.has_stencil) {
+            stencil.loadOp = ToVkLoadOperation(description.depth_attachment.stencil_load);
+            stencil.storeOp = ToVkStoreOperation(description.depth_attachment.stencil_store);
+            rendering_info.pStencilAttachment = &stencil;
+        }
         pimpl->command_buffer.beginRendering(rendering_info);
         pimpl->in_render_pass = true;
     }
@@ -242,7 +254,10 @@ namespace Engine::Rhi {
         pimpl->command_buffer.bindPipeline(vk::PipelineBindPoint::eCompute, ToVulkanPipeline(pipeline));
     }
 
-    void CommandEncoder::BindGraphicsPipeline(PipelineHandle pipeline, PipelineLayoutHandle layout) {
+    void CommandEncoder::BindGraphicsPipeline(
+        PipelineHandle pipeline, PipelineLayoutHandle layout, const DepthStencilState &depth_stencil
+    ) {
+        pimpl->attachment.Validate(depth_stencil);
         pimpl->pipeline_layout = ToVulkanPipelineLayout(layout);
         pimpl->command_buffer.bindPipeline(vk::PipelineBindPoint::eGraphics, ToVulkanPipeline(pipeline));
     }

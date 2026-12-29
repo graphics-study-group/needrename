@@ -150,7 +150,13 @@ namespace Engine {
             attachment.range.swizzle_and_srgb.b = Rhi::TextureSubresourceRange::SwizzleAndSrgb::ColorSwizzle::Identity;
             attachment.range.swizzle_and_srgb.a = Rhi::TextureSubresourceRange::SwizzleAndSrgb::ColorSwizzle::Identity;
             pass.depth_attachment = attachment;
-            UseImage(attachment.rt_handle, Rhi::MemoryAccessTypeImageBits::DepthStencilAttachmentDefault);
+            const auto &ops = attachment.aspects;
+            UseImage(
+                attachment.rt_handle,
+                ops.depth_read_only && (!ops.stencil || ops.stencil_read_only)
+                    ? Rhi::MemoryAccessTypeImageBits::DepthStencilAttachmentRead
+                    : Rhi::MemoryAccessTypeImageBits::DepthStencilAttachmentDefault
+            );
             return *this;
         }
 

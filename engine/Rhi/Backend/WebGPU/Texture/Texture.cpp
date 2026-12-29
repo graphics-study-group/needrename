@@ -168,7 +168,7 @@ namespace Engine::Rhi {
     }
 
     ImageViewHandle Texture::GetImageView(const TextureSubresourceRange &tsr) const {
-        if (tsr.array_layer_base == 0 && tsr.array_layer_size == ALL && tsr.mip_level_base == 0
+        if (!tsr.depth_only && tsr.array_layer_base == 0 && tsr.array_layer_size == ALL && tsr.mip_level_base == 0
             && tsr.mip_level_size == ALL) {
             // The common case: the range is the whole texture, so it is the default view.
             return FromWgpuTextureView(pimpl->default_view);
@@ -179,6 +179,7 @@ namespace Engine::Rhi {
         h.u32(tsr.array_layer_size);
         h.u32(tsr.mip_level_base);
         h.u32(tsr.mip_level_size);
+        h.u32(tsr.depth_only);
         const uint64_t key = h.get();
 
         if (auto itr = pimpl->views.find(key); itr != pimpl->views.end()) {
@@ -195,6 +196,10 @@ namespace Engine::Rhi {
         view_desc.arrayLayerCount =
             tsr.array_layer_size == ALL ? pimpl->tdesc.array_layers - tsr.array_layer_base : tsr.array_layer_size;
         view_desc.aspect = WGPUTextureAspect_All;
+        if (tsr.depth_only && HasStencilAspect(pimpl->tdesc.format)) {
+            view_desc.aspect = WGPUTextureAspect_DepthOnly;
+            view_desc.format = WGPUTextureFormat_Depth24Plus;
+        }
         // A one-layer view is a plain 2D view even on a layered texture. The dimension was
         // chosen from the texture, so it has to be corrected to what the range actually
         // covers - which is what an attachment of a single layer needs.
@@ -212,7 +217,7 @@ namespace Engine::Rhi {
     }
 
     ViewRef Texture::GetViewRef(const TextureSubresourceRange &tsr) const {
-        if (tsr.array_layer_base == 0 && tsr.array_layer_size == ALL && tsr.mip_level_base == 0
+        if (!tsr.depth_only && tsr.array_layer_base == 0 && tsr.array_layer_size == ALL && tsr.mip_level_base == 0
             && tsr.mip_level_size == ALL) {
             // The whole texture is the default view, which has its own identity: the common
             // binding path asks for exactly this range, so it must not fall through to the
@@ -225,6 +230,7 @@ namespace Engine::Rhi {
         h.u32(tsr.array_layer_size);
         h.u32(tsr.mip_level_base);
         h.u32(tsr.mip_level_size);
+        h.u32(tsr.depth_only);
         const uint64_t key = h.get();
 
         // Minting on demand keeps the identity stable for a range: the entry is created

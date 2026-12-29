@@ -37,6 +37,8 @@ namespace Engine {
                 COPY_ENUM_VALUE(R32G32B32A32SFloat),
                 /// @copydoc Engine::Rhi::ImageFormat::D32SFLOAT
                 COPY_ENUM_VALUE(D32SFLOAT),
+                COPY_ENUM_VALUE(D24UNormS8UInt),
+                COPY_ENUM_VALUE(D32SFloatS8UInt),
             };
 #undef COPY_ENUM_VALUE
 

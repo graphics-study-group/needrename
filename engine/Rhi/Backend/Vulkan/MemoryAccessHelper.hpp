@@ -99,7 +99,9 @@ namespace Engine {
         }
         if (a.Test(Rhi::MemoryAccessTypeImageBits::DepthStencilAttachmentRead)
             || a.Test(Rhi::MemoryAccessTypeImageBits::DepthStencilAttachmentWrite)) {
-            return vk::ImageLayout::eDepthStencilAttachmentOptimal;
+            return a.Test(Rhi::MemoryAccessTypeImageBits::DepthStencilAttachmentWrite)
+                       ? vk::ImageLayout::eDepthStencilAttachmentOptimal
+                       : vk::ImageLayout::eReadOnlyOptimal;
         }
         if (a.Test(Rhi::MemoryAccessTypeImageBits::TransferRead)) {
             return vk::ImageLayout::eTransferSrcOptimal;

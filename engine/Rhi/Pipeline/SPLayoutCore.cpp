@@ -43,6 +43,8 @@ namespace Engine::Rhi {
         binding.count = static_cast<uint32_t>(std::max(image.array_size, 1u));
         if (image.flags.Test(Depth)) {
             binding.sample_type = TextureSampleType::Depth;
+        } else if (!image.flags.Test(HasSampler)) {
+            binding.sample_type = TextureSampleType::UnfilterableFloat;
         }
         if (image.flags.Test(CubeMap)) {
             // A cube map is arrayed in Vulkan terms - six faces - so the array flag alone does
@@ -126,7 +128,13 @@ namespace Engine::Rhi {
                     SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Ignoring buffer with unknown type.");
                 }
             } else if (auto image = dynamic_cast<const SPInterfaceOpaqueImage *>(interface.get())) {
-                bindings.push_back(MakeImageBinding(*image, DescriptorType::CombinedImageSampler));
+                if (image->layout_set != set) continue;
+                bindings.push_back(MakeImageBinding(
+                    *image,
+                    image->flags.Test(SPInterfaceOpaqueImage::ImageFlagBits::HasSampler)
+                        ? DescriptorType::CombinedImageSampler
+                        : DescriptorType::SampledImage
+                ));
             } else if (auto storage_image = dynamic_cast<const SPInterfaceOpaqueStorageImage *>(interface.get())) {
                 bindings.push_back(MakeStorageImageBinding(*storage_image));
             } else {

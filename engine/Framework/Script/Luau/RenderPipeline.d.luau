@@ -20,6 +20,10 @@ export type RenderAttachment = {
     handle: number,
     load: string?,
     store: string?,
+    stencil_load: string?,
+    stencil_store: string?,
+    depth_read_only: boolean?,
+    stencil_read_only: boolean?,
     clear: { [string]: number }?,
 }
 
@@ -30,6 +34,7 @@ export type RenderPassSpec = {
     affinity: string?,
     images: { RenderAccessPair }?,
     buffers: { RenderAccessPair }?,
+    color_attachments: { RenderAttachment }?,
     depth_attachment: RenderAttachment?,
     render_pass: boolean?,
     execute: ((RenderCommandTable) -> ())?,

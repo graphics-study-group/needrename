@@ -568,7 +568,9 @@ namespace Engine::Rhi {
         /// The format can be a shader storage image.
         StorageImage,
         /// The format can be a shader storage image with atomic operations.
-        StorageImageAtomic
+        StorageImageAtomic,
+        SampledImage,
+        DepthStencilAttachment
     };
 } // namespace Engine::Rhi
 

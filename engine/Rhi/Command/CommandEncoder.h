@@ -140,7 +140,9 @@ namespace Engine::Rhi {
          * @param pipeline The graphics pipeline to record with.
          * @param layout The pipeline layout its bindings and constants belong to.
          */
-        void BindGraphicsPipeline(PipelineHandle pipeline, PipelineLayoutHandle layout);
+        void BindGraphicsPipeline(
+            PipelineHandle pipeline, PipelineLayoutHandle layout, const DepthStencilState &depth_stencil = {}
+        );
 
         /**
          * @brief Record the constant block of the currently bound graphics pipeline.

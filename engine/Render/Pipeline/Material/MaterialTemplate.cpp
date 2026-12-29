@@ -18,6 +18,7 @@
 namespace Engine {
 
     struct MaterialTemplate::impl {
+        Rhi::DepthStencilState depth_stencil{};
 
         Rhi::PipelineLayoutHandle pipeline_layout{};
         /// @brief Layout of the per-material set, the object the arena resolved.
@@ -124,6 +125,7 @@ namespace Engine {
                 if (f == Rhi::ImageFormat::UNDEFINED) break;
                 pipeline_description.color_formats.push_back(f);
             }
+            depth_stencil = pipeline_description.depth_stencil;
             pipeline_description.depth_format = pri.depth_stencil_attachment_format;
 
             if (pipeline_description.color_formats.size() < pipeline_description.color_blends.size()) {
@@ -192,6 +194,9 @@ namespace Engine {
 
     MaterialTemplate::~MaterialTemplate() = default;
 
+    const Rhi::DepthStencilState &MaterialTemplate::GetDepthStencilState() const noexcept {
+        return pimpl->depth_stencil;
+    }
     Rhi::PipelineHandle MaterialTemplate::GetPipeline() const noexcept {
         return pimpl->pipeline ? pimpl->pipeline->GetHandle() : Rhi::PipelineHandle{};
     }

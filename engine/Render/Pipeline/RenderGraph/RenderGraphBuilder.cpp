@@ -264,6 +264,7 @@ namespace Engine {
             auto analyze = [&]<class Access>(auto handle, const auto &uses) {
                 const auto id = static_cast<int32_t>(handle);
                 bool valid = id <= 0;
+                bool stencil_valid = valid;
                 uint32_t writer = UINT32_MAX;
                 std::vector<uint32_t> readers;
                 for (const auto &[index, bits] : uses) {
@@ -275,6 +276,13 @@ namespace Engine {
                     const char *kind = "buffer";
                     if constexpr (std::is_same_v<Access, Rhi::MemoryAccessTypeImage>) {
                         kind = "image";
+                        using I = Rhi::MemoryAccessTypeImageBits;
+                        if ((access.Test(I::ColorAttachmentDefault) || access.Test(I::DepthStencilAttachmentDefault))
+                            && (access.Test(I::ShaderRandomDefault) || access.Test(I::TransferRead)
+                                || access.Test(I::TransferWrite)))
+                            throw std::runtime_error(
+                                std::format("Pass '{}' has conflicting roles for image {}", pass.name, id)
+                            );
                         if (write && access.Test(Rhi::MemoryAccessTypeImageBits::ShaderSampledRead))
                             throw std::runtime_error(std::format("Pass '{}' samples writable image {}", pass.name, id));
                         auto apply = [&](const RGAttachmentDesc2 &a) {
@@ -282,6 +290,30 @@ namespace Engine {
                             load = a.load_op == AttachmentUtils::LoadOperation::Load;
                             store = a.store_op == AttachmentUtils::StoreOperation::Store;
                         };
+                        const auto &depth = pass.depth_attachment;
+                        if (depth.rt_handle == handle) {
+                            auto combined =
+                                Rhi::HasStencilAspect(GetPerRenderingInfo(pass).depth_stencil_attachment_format);
+                            auto &ops = depth.aspects;
+                            auto preserve = [](auto load_op, auto store_op) {
+                                return load_op == AttachmentUtils::LoadOperation::Load
+                                       && store_op == AttachmentUtils::StoreOperation::Store;
+                            };
+                            if (combined != ops.stencil || (combined && ops.depth_read_only != ops.stencil_read_only)
+                                || (ops.depth_read_only && !preserve(depth.load_op, depth.store_op))
+                                || (ops.stencil_read_only && !preserve(ops.stencil_load, ops.stencil_store)))
+                                throw std::runtime_error(
+                                    std::format("Pass '{}' invalid depth/stencil actions on {}", pass.name, id)
+                                );
+                            if (combined) {
+                                if (ops.stencil_load == AttachmentUtils::LoadOperation::Load && !stencil_valid)
+                                    throw std::runtime_error(
+                                        std::format("Pass '{}' reads undefined stencil {}", pass.name, id)
+                                    );
+                                stencil_valid = ops.stencil_store == AttachmentUtils::StoreOperation::Store;
+                            }
+                        }
+                        if (depth.rt_handle == handle) kind = "depth";
                         apply(pass.depth_attachment);
                         for (const auto &a : pass.color_attachments) apply(a);
                     }

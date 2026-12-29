@@ -130,8 +130,7 @@ namespace Engine::Rhi {
      * - **`line_width` and the depth-bias terms** are Vulkan's; the standard interface
      *   has no line width and expresses depth bias through `WGPUDepthStencilState`. The
      *   bias terms are passed through.
-     * - **Stencil state** is not carried in the description's `depth_stencil` today beyond
-     *   enabling it, so the pass keeps the standard interface's defaults.
+     * - Stencil masks apply to both faces. The encoder sets the reference when binding the pipeline.
      *
      * Vertex buffers are grouped by binding: the seam lists bindings and attributes
      * separately, and the standard interface wants the attributes nested under their
@@ -288,7 +287,9 @@ namespace Engine::Rhi {
             depth_state.format = ToWgpuTextureFormat(description.pipeline.depth_format);
             depth_state.depthWriteEnabled =
                 description.pipeline.depth_stencil.depth_write_enabled ? WGPUOptionalBool_True : WGPUOptionalBool_False;
-            depth_state.depthCompare = ToWgpuCompare(description.pipeline.depth_stencil.depth_compare);
+            depth_state.depthCompare = description.pipeline.depth_stencil.depth_test_enabled
+                                           ? ToWgpuCompare(description.pipeline.depth_stencil.depth_compare)
+                                           : WGPUCompareFunction_Always;
             depth_state.depthBias = static_cast<int32_t>(raster.depth_bias_constant);
             depth_state.depthBiasSlopeScale = raster.depth_bias_slope;
             depth_state.depthBiasClamp = 0.0f;
@@ -299,7 +300,47 @@ namespace Engine::Rhi {
             depth_state.stencilBack = depth_state.stencilFront;
             // Reading only needs the depth aspect when the stencil is not declared.
             depth_state.stencilReadMask = 0xFF;
-            depth_state.stencilWriteMask = 0xFF;
+            depth_state.stencilWriteMask = 0;
+            const auto &ds = description.pipeline.depth_stencil;
+            if (ds.stencil_test_enabled) {
+                const auto &front = ds.stencil_front;
+                const auto &back = ds.stencil_back;
+                if (front.reference != back.reference || front.compare_mask != back.compare_mask
+                    || front.write_mask != back.write_mask)
+                    throw std::invalid_argument("WebGPU needs shared stencil masks and reference");
+                auto operation = [](StencilOperation op) {
+                    switch (op) {
+                    case StencilOperation::Zero:
+                        return WGPUStencilOperation_Zero;
+                    case StencilOperation::Replace:
+                        return WGPUStencilOperation_Replace;
+                    case StencilOperation::IncrClamp:
+                        return WGPUStencilOperation_IncrementClamp;
+                    case StencilOperation::DecrClamp:
+                        return WGPUStencilOperation_DecrementClamp;
+                    case StencilOperation::Invert:
+                        return WGPUStencilOperation_Invert;
+                    case StencilOperation::IncrWrap:
+                        return WGPUStencilOperation_IncrementWrap;
+                    case StencilOperation::DecrWrap:
+                        return WGPUStencilOperation_DecrementWrap;
+                    default:
+                        return WGPUStencilOperation_Keep;
+                    }
+                };
+                auto face = [&](const StencilState &src) {
+                    WGPUStencilFaceState dst{};
+                    dst.compare = ToWgpuCompare(src.compare);
+                    dst.failOp = operation(src.fail_operation);
+                    dst.depthFailOp = operation(src.depth_fail_operation);
+                    dst.passOp = operation(src.pass_operation);
+                    return dst;
+                };
+                depth_state.stencilReadMask = front.compare_mask;
+                depth_state.stencilWriteMask = front.write_mask;
+                depth_state.stencilFront = face(front);
+                depth_state.stencilBack = face(back);
+            }
         }
 
         WGPURenderPipelineDescriptor descriptor{};

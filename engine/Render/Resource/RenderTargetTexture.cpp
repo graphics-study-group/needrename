@@ -24,7 +24,7 @@ namespace Engine {
                 .depth = texture.depth,
                 .format = static_cast<Rhi::ImageFormat>(static_cast<int>(texture.format)),
                 .memory_type =
-                    {(texture.format == RenderTargetTextureDesc::RTTFormat::D32SFLOAT)
+                    {Rhi::HasDepthAspect(static_cast<Rhi::ImageFormat>(texture.format))
                          ? Rhi::ImageMemoryTypeBits::DefaultDepthAttachment
                          : Rhi::ImageMemoryTypeBits::DefaultColorAttachment},
                 .mipmap_levels = texture.mipmap_levels,
@@ -60,7 +60,7 @@ namespace Engine {
                 .depth = texture.depth,
                 .format = static_cast<Rhi::ImageFormat>(static_cast<int>(texture.format)),
                 .memory_type =
-                    {(texture.format == RenderTargetTextureDesc::RTTFormat::D32SFLOAT)
+                    {Rhi::HasDepthAspect(static_cast<Rhi::ImageFormat>(texture.format))
                          ? Rhi::ImageMemoryTypeBits::DefaultDepthAttachment
                          : Rhi::ImageMemoryTypeBits::DefaultColorAttachment},
                 .mipmap_levels = texture.mipmap_levels,

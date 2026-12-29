@@ -296,6 +296,9 @@ namespace Engine::Rhi {
         // a caller acts on here are whether the format can be sampled and whether it can be
         // written, and both follow from the format list this backend maps.
         switch (feature) {
+        case FormatFeature::DepthStencilAttachment:
+            return HasDepthAspect(format) && ToWgpuTextureFormat(format) != WGPUTextureFormat_Undefined;
+        case FormatFeature::SampledImage:
         case FormatFeature::VertexBuffer:
             // Any mapped format can feed vertex attributes; the pipeline describes how.
             return ToWgpuTextureFormat(format) != WGPUTextureFormat_Undefined;

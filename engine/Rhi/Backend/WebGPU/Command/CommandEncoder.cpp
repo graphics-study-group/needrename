@@ -128,6 +128,7 @@ namespace Engine::Rhi {
      *   `BeginComputePass` because a caller does not say when compute starts.
      */
     struct CommandEncoder::impl {
+        DepthAttachmentDescription attachment{};
         /// @brief The recording this encoder records into; owned by its command buffer.
         RecordingState *state{nullptr};
         /// @brief The encoder handle, kept so the destructor can tell a live state from a freed one.
@@ -204,8 +205,32 @@ namespace Engine::Rhi {
         Barrier();
     }
 
-    void CommandEncoder::BlitImage(const ImageBlitDescription &, bool) {
-        Unsupported("BlitImage", "A blit is a draw with a shader here; the seam's blit is a fixed-function copy.");
+    void CommandEncoder::BlitImage(const ImageBlitDescription &d, bool) {
+        const auto width = d.source_max.x - d.source_min.x;
+        const auto height = d.source_max.y - d.source_min.y;
+        auto source = ToWgpuTexture(d.source);
+        auto destination = ToWgpuTexture(d.destination);
+        if (!source || !destination || d.aspect != ImageAspect::Color
+            || d.source_layer_count != d.destination_layer_count || width != d.destination_max.x - d.destination_min.x
+            || height != d.destination_max.y - d.destination_min.y || d.source_min.z != 0 || d.destination_min.z != 0
+            || d.source_max.z != 1 || d.destination_max.z != 1
+            || wgpuTextureGetFormat(source) != wgpuTextureGetFormat(destination)) {
+            Unsupported("BlitImage", "Only same-format, unscaled 2D copies are supported.");
+            return;
+        }
+        CloseComputePass(*pimpl->state);
+        WGPUTexelCopyTextureInfo src{}, dst{};
+        src.texture = source;
+        src.aspect = dst.aspect = WGPUTextureAspect_All;
+        src.mipLevel = d.source_mip;
+        src.origin = {static_cast<uint32_t>(d.source_min.x), static_cast<uint32_t>(d.source_min.y), d.source_layer};
+        dst.texture = destination;
+        dst.mipLevel = d.destination_mip;
+        dst.origin = {
+            static_cast<uint32_t>(d.destination_min.x), static_cast<uint32_t>(d.destination_min.y), d.destination_layer
+        };
+        WGPUExtent3D extent{static_cast<uint32_t>(width), static_cast<uint32_t>(height), d.source_layer_count};
+        wgpuCommandEncoderCopyTextureToTexture(pimpl->state->encoder, &src, &dst, &extent);
     }
 
     void CommandEncoder::BeginRenderPass(const RenderPassDescription &description) {
@@ -232,13 +257,26 @@ namespace Engine::Rhi {
         }
 
         WGPURenderPassDepthStencilAttachment depth = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
+        pimpl->attachment = description.depth_attachment;
         const bool has_depth = description.depth_attachment.view.IsValid();
         if (has_depth) {
             depth.view = ToWgpuTextureView(description.depth_attachment.view);
-            depth.depthLoadOp =
-                description.depth_attachment.load == LoadOperation::Clear ? WGPULoadOp_Clear : WGPULoadOp_Load;
-            depth.depthStoreOp = WGPUStoreOp_Store;
-            depth.depthClearValue = description.depth_attachment.clear_depth;
+            const auto &a = description.depth_attachment;
+            depth.depthReadOnly = a.depth_read_only;
+            if (!a.depth_read_only) {
+                depth.depthLoadOp = a.load == LoadOperation::Load ? WGPULoadOp_Load : WGPULoadOp_Clear;
+                depth.depthStoreOp = a.store == StoreOperation::Store ? WGPUStoreOp_Store : WGPUStoreOp_Discard;
+                depth.depthClearValue = a.clear_depth;
+            }
+            if (a.has_stencil) {
+                depth.stencilReadOnly = a.stencil_read_only;
+                if (!a.stencil_read_only) {
+                    depth.stencilLoadOp = a.stencil_load == LoadOperation::Load ? WGPULoadOp_Load : WGPULoadOp_Clear;
+                    depth.stencilStoreOp =
+                        a.stencil_store == StoreOperation::Store ? WGPUStoreOp_Store : WGPUStoreOp_Discard;
+                    depth.stencilClearValue = a.clear_stencil;
+                }
+            }
         }
 
         WGPURenderPassDescriptor pass_desc{};
@@ -291,13 +329,18 @@ namespace Engine::Rhi {
         CloseComputePass(*pimpl->state);
     }
 
-    void CommandEncoder::BindGraphicsPipeline(PipelineHandle pipeline, PipelineLayoutHandle layout) {
+    void CommandEncoder::BindGraphicsPipeline(
+        PipelineHandle pipeline, PipelineLayoutHandle layout, const DepthStencilState &depth_stencil
+    ) {
+        pimpl->attachment.Validate(depth_stencil);
         static_cast<void>(layout);
         if (!pimpl->state->in_render_pass || pimpl->state->render_pass == nullptr) {
             throw std::logic_error("BindGraphicsPipeline outside a render pass.");
         }
         pimpl->state->pass_pipeline_set = true;
         wgpuRenderPassEncoderSetPipeline(pimpl->state->render_pass, ToWgpuRenderPipeline(pipeline));
+        if (depth_stencil.stencil_test_enabled)
+            wgpuRenderPassEncoderSetStencilReference(pimpl->state->render_pass, depth_stencil.stencil_front.reference);
     }
 
     void CommandEncoder::PushConstants(std::span<const std::byte> data) {

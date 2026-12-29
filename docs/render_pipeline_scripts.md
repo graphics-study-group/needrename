@@ -66,6 +66,17 @@ A clear needs no previous contents. A load requires a stored result and a
 discard invalidates it. For example, declare geometry before sampling its
 color in lighting, then load the lighting result for the GUI.
 
+## Depth and stencil
+
+Request `Depth24PlusStencil8` for a combined attachment. Use `load` and
+`store` for depth and `stencil_load` and `stencil_store` for stencil. The
+`clear` table accepts `depth` and `stencil`. A combined target needs explicit
+stencil intent. For a read-only pass set both `depth_read_only` and
+`stencil_read_only` to true and leave both actions at load/store. Mixed
+read-only modes are unsupported. A sampled depth use must also appear in
+`images` with `shader_sampled`. Read it through a samplerless 2D texture
+using an exact texel fetch. Ordinary D32 shadow maps retain their comparison sampler.
+
 ## Callback lifetime
 
 Use `rg` within `BuildGraph` and `cmd` within the current `execute` call.

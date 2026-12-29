@@ -26,6 +26,7 @@
 #include <Render/Resource/RenderTargetTexture.h>
 #include <Render/UserInterface/GUISystem.h>
 #include <Rhi/Buffer/ComputeBuffer.h>
+#include <Rhi/Device/AllocatorState.h>
 #include <Rhi/Pipeline/ComputeKernel.h>
 
 #include <SDL3/SDL.h>
@@ -129,7 +130,9 @@ namespace Engine {
         }
 
         /** @brief Map a script format name to a render target format. */
-        RenderTargetTexture::RenderTargetTextureDesc::RTTFormat RttFormatByName(const std::string &name) {
+        RenderTargetTexture::RenderTargetTextureDesc::RTTFormat RttFormatByName(
+            ScriptCallContext *L, RenderSystem &system, const std::string &name
+        ) {
             using RTTFormat = RenderTargetTexture::RenderTargetTextureDesc::RTTFormat;
             static const std::unordered_map<std::string, RTTFormat> FORMATS{
                 {"R8G8B8A8UNorm", RTTFormat::R8G8B8A8UNorm},
@@ -139,7 +142,18 @@ namespace Engine {
                 {"D32SFLOAT", RTTFormat::D32SFLOAT},
             };
             const auto it = FORMATS.find(name);
-            return it != FORMATS.end() ? it->second : RTTFormat::R8G8B8A8UNorm;
+            if (it != FORMATS.end()) return it->second;
+            if (name == "Depth24PlusStencil8") {
+                const auto &allocator = system.GetAllocatorState();
+                for (auto candidate : {RTTFormat::D24UNormS8UInt, RTTFormat::D32SFloatS8UInt}) {
+                    auto format = static_cast<Rhi::ImageFormat>(candidate);
+                    if (allocator.QueryFormatFeatures(format, Rhi::FormatFeature::SampledImage)
+                        && allocator.QueryFormatFeatures(format, Rhi::FormatFeature::DepthStencilAttachment))
+                        return candidate;
+                }
+            }
+            L->Fail("Unsupported render target format '%s'", name.c_str());
+            return {};
         }
 
         /** @brief Decode the image access requested by a pass. */
@@ -286,7 +300,7 @@ namespace Engine {
             desc.array_layers = static_cast<uint32_t>(FieldInt(L, desc_index, "layers", 1));
             desc.multisample = static_cast<uint32_t>(FieldInt(L, desc_index, "multisample", 1));
             desc.is_cube_map = FieldBool(L, desc_index, "cube", false);
-            desc.format = RttFormatByName(FieldString(L, desc_index, "format", "R8G8B8A8UNorm"));
+            desc.format = RttFormatByName(L, state->system, FieldString(L, desc_index, "format", "R8G8B8A8UNorm"));
             const std::string name = FieldString(L, desc_index, "name", "Script Texture");
 
             const bool resizable = FieldBool(L, desc_index, "resizable", false);
@@ -485,6 +499,13 @@ namespace Engine {
                 desc.load_op = LoadOpByName(FieldString(L, depth, "load", "load"));
                 desc.store_op = StoreOpByName(FieldString(L, depth, "store", "store"));
 
+                auto &ops = desc.aspects;
+                ops.depth_read_only = FieldBool(L, depth, "depth_read_only", false);
+                ops.stencil_read_only = FieldBool(L, depth, "stencil_read_only", false);
+                auto stencil_load = FieldString(L, depth, "stencil_load", "");
+                ops.stencil = ops.stencil_read_only || !stencil_load.empty();
+                if (!stencil_load.empty()) ops.stencil_load = LoadOpByName(stencil_load);
+                ops.stencil_store = StoreOpByName(FieldString(L, depth, "stencil_store", "store"));
                 L->ReadField(depth, "clear");
                 if (L->IsTable(-1)) {
                     AttachmentUtils::DepthClearValue clear{};

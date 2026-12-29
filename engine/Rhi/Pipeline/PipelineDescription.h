@@ -6,6 +6,7 @@
 #include "Rhi/Texture/ImageUtils.h"
 
 #include <cstdint>
+#include <stdexcept>
 #include <vector>
 
 namespace Engine::Rhi {
@@ -229,6 +230,18 @@ namespace Engine::Rhi {
         StoreOperation store{StoreOperation::Store};
         /// @brief Value the attachment is cleared to when loading clears.
         float clear_depth{1.0f};
+        uint32_t clear_stencil{};
+        bool has_stencil{}, depth_read_only{}, stencil_read_only{};
+        LoadOperation stencil_load{};
+        StoreOperation stencil_store{};
+
+        void Validate(const DepthStencilState &state) const {
+            if ((depth_read_only && state.depth_write_enabled)
+                || (state.stencil_test_enabled
+                    && (!has_stencil
+                        || (stencil_read_only && (state.stencil_front.write_mask || state.stencil_back.write_mask)))))
+                throw std::invalid_argument("Graphics state conflicts with depth/stencil attachment");
+        }
     };
 
     /**

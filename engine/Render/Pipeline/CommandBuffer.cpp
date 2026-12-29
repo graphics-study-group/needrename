@@ -142,9 +142,11 @@ namespace Engine {
 
         if (depth.texture) {
             description.depth_attachment.view = depth.texture->GetImageView(depth.range);
-            description.depth_attachment.load = AttachmentUtils::ToRhiLoadOperation(depth.load_op);
-            description.depth_attachment.store = AttachmentUtils::ToRhiStoreOperation(depth.store_op);
-            description.depth_attachment.clear_depth = AttachmentUtils::ToRhiClearDepth(depth.clear_value);
+            AttachmentUtils::SetDepthActions(
+                description.depth_attachment,
+                depth,
+                Rhi::HasStencilAspect(depth.texture->GetTextureDescription().format)
+            );
             m_pripr.depth_stencil_attachment_format = depth.texture->GetTextureDescription().format;
         } else {
             m_pripr.depth_stencil_attachment_format = Rhi::ImageFormat::UNDEFINED;
@@ -182,9 +184,11 @@ namespace Engine {
 
         if (depth.texture) {
             description.depth_attachment.view = depth.texture->GetImageView(depth.range);
-            description.depth_attachment.load = AttachmentUtils::ToRhiLoadOperation(depth.load_op);
-            description.depth_attachment.store = AttachmentUtils::ToRhiStoreOperation(depth.store_op);
-            description.depth_attachment.clear_depth = AttachmentUtils::ToRhiClearDepth(depth.clear_value);
+            AttachmentUtils::SetDepthActions(
+                description.depth_attachment,
+                depth,
+                Rhi::HasStencilAspect(depth.texture->GetTextureDescription().format)
+            );
             m_pripr.depth_stencil_attachment_format = depth.texture->GetTextureDescription().format;
         } else {
             m_pripr.depth_stencil_attachment_format = Rhi::ImageFormat::UNDEFINED;
@@ -231,7 +235,7 @@ namespace Engine {
         // pass may begin anywhere - the render graph wraps some of them, a shadow pass begins
         // several of its own - so a cache here remembers something that expires without notice.
         // Binding again costs one call per draw.
-        m_encoder->BindGraphicsPipeline(pipeline, pipeline_layout);
+        m_encoder->BindGraphicsPipeline(pipeline, pipeline_layout, tpl.GetDepthStencilState());
         m_bound_material_pipeline = std::make_pair(pipeline, pipeline_layout);
 
         if (!tpl.HasMaterialData()) return;
