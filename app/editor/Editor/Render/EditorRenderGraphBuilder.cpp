@@ -153,7 +153,7 @@ namespace Editor {
         rgb.AddPass(
             RenderGraphPassBuilder{m_system}
                 .SetName("Scene Bloom FX pass")
-                .UseImage(scene_hdr_color_id, IAT::ShaderRandomRead)
+                .UseImage(scene_hdr_color_id, IAT::ShaderSampledRead)
                 .UseImage(scene_widget_color_id, IAT::ShaderRandomWrite)
                 .SetAffinity(RenderGraphPassAffinity::Compute)
                 .SetPassFunction([&bloom_kernel,
@@ -234,7 +234,7 @@ namespace Editor {
         rgb.AddPass(
             RenderGraphPassBuilder{m_system}
                 .SetName("Game Bloom FX pass")
-                .UseImage(game_hdr_color_id, IAT::ShaderRandomRead)
+                .UseImage(game_hdr_color_id, IAT::ShaderSampledRead)
                 .UseImage(game_widget_color_id, IAT::ShaderRandomWrite)
                 .SetAffinity(RenderGraphPassAffinity::Compute)
                 .SetPassFunction([&bloom_kernel,
@@ -268,7 +268,7 @@ namespace Editor {
                 .AppendColorAttachment(
                     {final_color_target_id,
                      {},
-                     AttachmentUtils::LoadOperation::Load,
+                     AttachmentUtils::LoadOperation::Clear,
                      AttachmentUtils::StoreOperation::Store}
                 )
                 .SetPassFunction([gui_system](CommandBuffer &cb, const RenderGraph &) {
