@@ -589,8 +589,8 @@ int main(int argc, char **argv) {
         Readback result;
         world.UpdateRendererData(*system);
         const bool ok = use_deferred && !deferred_override
-            ? main_class->InstallDefaultPipeline()
-            : main_class->InstallPipelineScript(use_deferred ? *deferred_override : forward_pipeline);
+                            ? main_class->InstallDefaultPipeline()
+                            : main_class->InstallPipelineScript(use_deferred ? *deferred_override : forward_pipeline);
         Check(ok, "scene pipeline installs");
         if (ok) {
             Check(

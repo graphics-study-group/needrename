@@ -1,7 +1,7 @@
 #include <Render/Asset/Shader/ShaderCompiler.h>
 
-#include "wgsl_bake.h"
 #include "spirv_edit.h"
+#include "wgsl_bake.h"
 
 #include <SDL3/SDL.h>
 

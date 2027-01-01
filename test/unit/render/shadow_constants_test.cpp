@@ -98,9 +98,7 @@ int main() {
     // host's allocation exactly.
     CheckDefineEquals(scene_header, "MAX_SHADOW_CASTING_LIGHTS", SceneDataManager::MAX_SHADOW_CASTING_LIGHTS);
     CheckDefineEquals(scene_header, "MAX_SHADOW_CASCADES", SceneDataManager::MAX_SHADOW_CASCADES);
-    CheckDefineEquals(
-        scene_header, "MAX_NON_SHADOW_CASTING_LIGHTS", SceneDataManager::MAX_NON_SHADOW_CASTING_LIGHTS
-    );
+    CheckDefineEquals(scene_header, "MAX_NON_SHADOW_CASTING_LIGHTS", SceneDataManager::MAX_NON_SHADOW_CASTING_LIGHTS);
 
     // The shadow sampling turns texel counts into world and uv offsets with this one.
     CheckFloatDefineEquals(shadow_header, "SHADOWMAP_SIZE", static_cast<float>(SceneDataManager::SHADOWMAP_SIZE));
