@@ -1,4 +1,4 @@
--- Default frame graph with shadow cascades, lighting, bloom and an optional GUI overlay.
+-- Forward frame graph with shadow cascades, lighting, bloom and an optional GUI overlay.
 
 --!strict
 

@@ -14,6 +14,10 @@ set_tests_properties(physics_app_background_configured_test PROPERTIES
     ENVIRONMENT "NEEDRENAME_DATA_ROOT="
 )
 anro_add_test(physics_app_windowed_test WINDOWED FRAMES 120 TIMEOUT 300 LINK "Engine;PhysicsApp" FOLDER tests/app/physics)
+add_test(NAME physics_app_deferred_offscreen COMMAND physics_app_offscreen_test --deferred)
+add_test(NAME physics_app_deferred_windowed COMMAND physics_app_windowed_test 12 --deferred)
+set_tests_properties(physics_app_deferred_offscreen PROPERTIES LABELS headless ENVIRONMENT "NEEDRENAME_DATA_ROOT=")
+set_tests_properties(physics_app_deferred_windowed PROPERTIES LABELS windowed TIMEOUT 300 ENVIRONMENT "NEEDRENAME_DATA_ROOT=")
 anro_add_test(physics_app_actuator_unit_test LINK "Engine;PhysicsApp" FOLDER tests/app/physics)
 anro_add_test(physics_app_joint_torque_test LINK "Engine;PhysicsApp" FOLDER tests/app/physics)
 anro_add_test(physics_app_reset_test LINK "Engine;PhysicsApp" FOLDER tests/app/physics)
@@ -40,6 +44,8 @@ if (ENGINE_RHI_BACKEND_WEBGPU)
     set_tests_properties(
         physics_app_physics_only_test
         physics_app_offscreen_test
+        physics_app_deferred_offscreen
+        physics_app_deferred_windowed
         physics_app_background_test
         physics_app_background_configured_test
         physics_app_windowed_test

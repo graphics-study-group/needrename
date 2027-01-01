@@ -56,6 +56,8 @@ namespace Engine::Rhi {
         R8G8B8UNorm,
         /// R8-G8-B8 image in sRGB space.
         R8G8B8SRGB,
+        D24UNormS8UInt,
+        D32SFloatS8UInt,
     };
 
     /// @brief Description of a texture
@@ -175,6 +177,10 @@ namespace Engine::Rhi {
             return 103; // VK_FORMAT_R32G32_SFLOAT
         case ImageFormat::R32G32B32A32SFloat:
             return 109; // VK_FORMAT_R32G32B32A32_SFLOAT
+        case ImageFormat::D24UNormS8UInt:
+            return 129;
+        case ImageFormat::D32SFloatS8UInt:
+            return 130;
         case ImageFormat::D32SFLOAT:
             return 126; // VK_FORMAT_D32_SFLOAT
         default:
@@ -207,6 +213,9 @@ namespace Engine::Rhi {
         case ImageFormat::R11G11B10UFloat:
         case ImageFormat::R32SFloat:
         case ImageFormat::R32UInt:
+        case ImageFormat::D32SFloatS8UInt:
+            return 8;
+        case ImageFormat::D24UNormS8UInt:
         case ImageFormat::D32SFLOAT:
             return 4;
         case ImageFormat::R16G16UInt:
@@ -222,13 +231,17 @@ namespace Engine::Rhi {
         }
     }
 
-    /// @brief Whether a format carries a depth aspect.
+    /// @brief Whether a format carries a stencil aspect.
     ///
     /// It lived in the Vulkan image utilities while Vulkan was the only backend that had to
     /// pick an aspect for a transition. It is a property of the format, and the render graph
     /// asks it on both backends.
+    constexpr bool HasStencilAspect(ImageFormat format) noexcept {
+        return format == ImageFormat::D24UNormS8UInt || format == ImageFormat::D32SFloatS8UInt;
+    }
+
     constexpr bool HasDepthAspect(ImageFormat format) {
-        return format == ImageFormat::D32SFLOAT;
+        return format == ImageFormat::D32SFLOAT || HasStencilAspect(format);
     }
 } // namespace Engine::Rhi
 #endif // ENGINE_RHI_IMAGEUTILS_INCLUDED

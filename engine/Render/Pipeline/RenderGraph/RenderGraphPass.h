@@ -93,7 +93,8 @@ namespace Engine {
          * @return This pass builder.
          */
         RenderGraphPassBuilder &UseImage(RGTextureHandle handle, Rhi::MemoryAccessTypeImageBits access) noexcept {
-            pass.image_access[handle] = access;
+            auto &roles = pass.image_access[handle];
+            roles = static_cast<Rhi::MemoryAccessTypeImageBits>(static_cast<int>(roles) | static_cast<int>(access));
             return *this;
         }
 
@@ -106,7 +107,7 @@ namespace Engine {
          * @return This pass builder.
          */
         RenderGraphPassBuilder &UseBuffer(RGBufferHandle handle, Rhi::MemoryAccessTypeBuffer access) noexcept {
-            pass.buffer_access[handle] = access;
+            pass.buffer_access[handle] |= access;
             return *this;
         }
 
@@ -133,7 +134,7 @@ namespace Engine {
             attachment.range.swizzle_and_srgb.b = Rhi::TextureSubresourceRange::SwizzleAndSrgb::ColorSwizzle::Identity;
             attachment.range.swizzle_and_srgb.a = Rhi::TextureSubresourceRange::SwizzleAndSrgb::ColorSwizzle::Identity;
             pass.color_attachments.push_back(attachment);
-            pass.image_access[attachment.rt_handle] = Rhi::MemoryAccessTypeImageBits::ColorAttachmentDefault;
+            UseImage(attachment.rt_handle, Rhi::MemoryAccessTypeImageBits::ColorAttachmentDefault);
             return *this;
         }
 
@@ -149,7 +150,13 @@ namespace Engine {
             attachment.range.swizzle_and_srgb.b = Rhi::TextureSubresourceRange::SwizzleAndSrgb::ColorSwizzle::Identity;
             attachment.range.swizzle_and_srgb.a = Rhi::TextureSubresourceRange::SwizzleAndSrgb::ColorSwizzle::Identity;
             pass.depth_attachment = attachment;
-            pass.image_access[attachment.rt_handle] = Rhi::MemoryAccessTypeImageBits::DepthStencilAttachmentDefault;
+            const auto &ops = attachment.aspects;
+            UseImage(
+                attachment.rt_handle,
+                ops.depth_read_only && (!ops.stencil || ops.stencil_read_only)
+                    ? Rhi::MemoryAccessTypeImageBits::DepthStencilAttachmentRead
+                    : Rhi::MemoryAccessTypeImageBits::DepthStencilAttachmentDefault
+            );
             return *this;
         }
 

@@ -24,6 +24,7 @@ void main()
 {
     ivec2 uv = ivec2(gl_GlobalInvocationID.xy);
 
+    if (any(greaterThanEqual(uv, textureSize(inputImage, 0)))) return;
     vec3 color = texelFetch(inputImage, uv, 0).rgb;
     // for (int i = 0; i < 5; i++) {
     //     for (int j = 0; j < 5; j++) {

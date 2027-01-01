@@ -111,6 +111,8 @@ namespace Engine::Rhi {
             return WGPUTextureFormat_R32Uint;
         case ImageFormat::R16G16UInt:
             return WGPUTextureFormat_RG16Uint;
+        case ImageFormat::D24UNormS8UInt:
+            return WGPUTextureFormat_Depth24PlusStencil8;
         case ImageFormat::D32SFLOAT:
             return WGPUTextureFormat_Depth32Float;
         case ImageFormat::UNDEFINED:

@@ -685,7 +685,7 @@ namespace AppPhysics {
         cmc->Initialize(&opt, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_INFO);
 
         cmc->LoadBuiltinAssets(BuiltinAssetsDir());
-        // A level can build its graph during LoadProject, using these host options.
+        // Configure pipeline options before the host installs a graph.
         cmc->SetPipelineBackgroundColor(impl.background_color.r, impl.background_color.g, impl.background_color.b);
         const bool gui_overlay = impl.mode == AppMode::Windowed && cmc->TryGetSystem<GUISystem>() != nullptr;
         cmc->SetPipelineGuiOverlay(gui_overlay);

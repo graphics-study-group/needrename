@@ -1,5 +1,11 @@
+#include <Asset/AssetDatabase/AssetDatabase.h>
 #include <Core/FileSystem/DataRoot.h>
+#include <Core/Functional/SDLWindow.h>
+#include <Framework/MainClass.h>
 #include <PhysicsApp.h>
+#include <Render/RenderSystem.h>
+#include <Render/RenderSystem/IPresentProvider.h>
+#include <string_view>
 
 #include <cassert>
 #include <glm.hpp>
@@ -338,7 +344,16 @@ int main(int argc, char **argv) {
 
     app->SetCameraPose(glm::vec3(15.0f, 27.0f, 11.0f), glm::vec3(0.0f, 27.0f, 3.0f));
 
+    auto host = Engine::MainClass::GetInstance();
+    if (argc > 2 && std::string_view(argv[2]) == "--deferred") {
+        auto script = host->GetSystem<Engine::AssetDatabase>().GetNewAssetRef(
+            Engine::AssetPath{"builtin://pipeline/deferred_pipeline.asset"}
+        );
+        if (!host->InstallPipelineScript(script)) return 1;
+    }
+    auto *selected = host->GetRenderGraph();
     app->CommitScene();
+    if (selected && selected != host->GetRenderGraph()) return 1;
 
     if (finite) {
         app->Resume();
@@ -346,6 +361,26 @@ int main(int argc, char **argv) {
 
     uint32_t frames = 0;
     while (!app->ShouldQuit()) {
+        if (selected && frames == 3) {
+            auto *window = host->GetSystem<Engine::SDLWindow>().GetWindow();
+            auto &renderer = host->GetSystem<Engine::RenderSystem>();
+            if (!SDL_SetWindowSize(window, 961, 541) || !SDL_SyncWindow(window)) return 1;
+            renderer.UpdateSwapchain();
+            auto extent = renderer.GetPresentProvider().GetExtent();
+            std::cout << "Deferred resized extent " << extent.width << "x" << extent.height << std::endl;
+            if (!extent.width || !extent.height) return 1;
+        }
+        if (selected && frames == 6) {
+            auto *window = host->GetSystem<Engine::SDLWindow>().GetWindow();
+            if (SDL_MinimizeWindow(window) && SDL_SyncWindow(window)
+                && (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED)) {
+                std::cout << "Restoring minimized deferred window" << std::endl;
+            }
+            SDL_RestoreWindow(window);
+            SDL_SyncWindow(window);
+            host->GetSystem<Engine::RenderSystem>().UpdateSwapchain();
+            if (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) return 1;
+        }
         if (!app->IsPaused()) {
             app->Step();
         }

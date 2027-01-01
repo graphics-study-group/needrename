@@ -1,0 +1,20 @@
+{
+    "%main_data": {
+        "%type": "Engine::ShaderAsset",
+        "Asset::m_guid": "e059c0be-81f7-5aaa-9a0e-a59ee4698431",
+        "ShaderAsset::m_name": "blinn_gbuffer.frag",
+        "ShaderAsset::m_entry_point": "main",
+        "ShaderAsset::shaderType": "Fragment",
+        "ShaderAsset::storeType": "GLSL",
+        "glsl_extra_data_id": 0,
+        "binary_extra_data_id": 1
+    },
+    "%extra_data": [
+        {
+            "%extension": ".glsl"
+        },
+        {
+            "%extension": ".spv"
+        }
+    ]
+}

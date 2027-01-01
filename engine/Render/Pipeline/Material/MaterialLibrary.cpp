@@ -142,7 +142,7 @@ namespace Engine {
                         ubo_count++;
                     }
                 }
-                if (ubo_count != 1) {
+                if (ubo_count > 1) {
                     SDL_LogWarn(
                         SDL_LOG_CATEGORY_RENDER, "Found %u uniform buffer binding points instead of one.", ubo_count
                     );
@@ -250,6 +250,33 @@ namespace Engine {
         const std::string &tag, const PipelineRuntimeInfo &pri
     ) noexcept {
         return const_cast<MaterialTemplate *>(std::as_const(*this).FindMaterialTemplate(tag, pri));
+    }
+
+    MaterialTemplate &MaterialLibrary::ResolveFullscreen(
+        const std::string &path, AssetRef asset, const PipelineRuntimeInfoPerRendering &rendering
+    ) {
+        auto [it, inserted] = pimpl->pipeline_asset_table.try_emplace(path, impl::PipelineAssetItem{std::move(asset)});
+        auto *source = it->second.material_template_asset.as<MaterialTemplateAsset>();
+        if (!source) throw std::invalid_argument("Template could not be loaded");
+        const auto &colors = source->properties.attachments.color;
+        auto count = std::find(
+                         std::begin(rendering.color_attachment_format),
+                         std::end(rendering.color_attachment_format),
+                         Rhi::ImageFormat::UNDEFINED
+                     )
+                     - std::begin(rendering.color_attachment_format);
+        if (colors.size() != count) throw std::invalid_argument("Color attachment count mismatch");
+        for (size_t i = 0; i < colors.size(); ++i) {
+            if (colors[i] != Rhi::ImageFormat::UNDEFINED && colors[i] != rendering.color_attachment_format[i])
+                throw std::invalid_argument("Color attachment format mismatch");
+        }
+        auto &ds = source->properties.depth_stencil;
+        if ((ds.depth_test_enable || ds.depth_write_enable)
+            && !Rhi::HasDepthAspect(rendering.depth_stencil_attachment_format))
+            throw std::invalid_argument("Expected depth attachment");
+        if (ds.stencil_test_enable && !Rhi::HasStencilAspect(rendering.depth_stencil_attachment_format))
+            throw std::invalid_argument("Expected stencil attachment");
+        return pimpl->GetPipelineOrCreate(m_system, path, {{0}, rendering});
     }
 
     void MaterialLibrary::Instantiate(MaterialLibraryAsset &asset) {

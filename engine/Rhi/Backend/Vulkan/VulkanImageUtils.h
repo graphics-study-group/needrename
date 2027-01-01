@@ -23,13 +23,6 @@ namespace Engine::Rhi {
 
     // HasDepthAspect moved to Rhi/Texture/ImageUtils.h: the render graph asks it on both backends.
 
-    constexpr bool HasStencilAspect(ImageFormat format) {
-        switch (format) {
-        default:
-            return false;
-        }
-    }
-
     // CanCompressToBasis moved to Rhi/Texture/ImageUtils.h: it is a property of the format.
 
     /// @brief Convert a portable image aspect to the Vulkan flag it names.
@@ -78,6 +71,10 @@ namespace Engine::Rhi {
             return vk::Format::eB10G11R11UfloatPack32;
         case ImageFormat::R32G32B32A32SFloat:
             return vk::Format::eR32G32B32A32Sfloat;
+        case ImageFormat::D24UNormS8UInt:
+            return vk::Format::eD24UnormS8Uint;
+        case ImageFormat::D32SFloatS8UInt:
+            return vk::Format::eD32SfloatS8Uint;
         case ImageFormat::D32SFLOAT:
             return vk::Format::eD32Sfloat;
         case ImageFormat::R32SFloat:
@@ -139,6 +136,10 @@ namespace Engine::Rhi {
             return ImageFormat::R11G11B10UFloat;
         case vk::Format::eR32G32B32A32Sfloat:
             return ImageFormat::R32G32B32A32SFloat;
+        case vk::Format::eD24UnormS8Uint:
+            return ImageFormat::D24UNormS8UInt;
+        case vk::Format::eD32SfloatS8Uint:
+            return ImageFormat::D32SFloatS8UInt;
         case vk::Format::eD32Sfloat:
             return ImageFormat::D32SFLOAT;
         case vk::Format::eR32Sfloat:
@@ -192,6 +193,10 @@ namespace Engine::Rhi {
     /// @brief Convert a capability query to the Vulkan feature bit it means.
     constexpr vk::FormatFeatureFlagBits GetVkFormatFeature(FormatFeature feature) {
         switch (feature) {
+        case FormatFeature::SampledImage:
+            return vk::FormatFeatureFlagBits::eSampledImage;
+        case FormatFeature::DepthStencilAttachment:
+            return vk::FormatFeatureFlagBits::eDepthStencilAttachment;
         case FormatFeature::VertexBuffer:
             return vk::FormatFeatureFlagBits::eVertexBuffer;
         case FormatFeature::StorageImageAtomic:

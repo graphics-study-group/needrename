@@ -13,6 +13,8 @@
 #include <Render/Asset/Shader/ShaderAsset.h>
 #include <Render/Asset/Shader/ShaderKernel.h>
 #include <Render/Pipeline/CommandBuffer.h>
+#include <Render/Pipeline/Material/MaterialLibrary.h>
+#include <Render/Pipeline/Material/MaterialTemplate.h>
 #include <Render/Pipeline/RenderGraph/RenderGraph.h>
 #include <Render/Pipeline/RenderGraph/RenderGraphBuilder.h>
 #include <Render/Pipeline/RenderGraph/RenderGraphPass.h>
@@ -26,7 +28,12 @@
 #include <Render/Resource/RenderTargetTexture.h>
 #include <Render/UserInterface/GUISystem.h>
 #include <Rhi/Buffer/ComputeBuffer.h>
+#include <Rhi/Device/AllocatorState.h>
+#include <Rhi/Device/DeviceContext.h>
 #include <Rhi/Pipeline/ComputeKernel.h>
+#include <Rhi/Pipeline/ShaderInterface.h>
+#include <Rhi/Pipeline/ShaderParameterLayout.h>
+#include <Rhi/Pipeline/ShaderResourceBinding.h>
 
 #include <SDL3/SDL.h>
 
@@ -53,6 +60,9 @@ namespace Engine {
 
         /** @brief Track a pass's failure state across frames. */
         struct PassRuntime {
+            RenderGraphPass declaration{};
+            bool graphics_scope{};
+            std::unique_ptr<MaterialLibrary> templates{};
             bool disabled{false};
             std::string name{};
         };
@@ -60,6 +70,7 @@ namespace Engine {
         /** @brief Borrow rendering services for one pass callback. */
         struct RecordContext {
             std::shared_ptr<void> lifetime = std::make_shared<int>(0);
+            PassRuntime *runtime;
             WorldSystem *world;
             CommandBuffer *command_buffer{nullptr};
             const RenderGraph *graph{nullptr};
@@ -128,8 +139,32 @@ namespace Engine {
             return value;
         }
 
+        using TargetFormat = RenderTargetTexture::RTTFormat;
+        constexpr std::optional<TargetFormat> SelectDepthStencil(auto supports) {
+            for (auto candidate : {TargetFormat::D24UNormS8UInt, TargetFormat::D32SFloatS8UInt}) {
+                auto format = static_cast<Rhi::ImageFormat>(candidate);
+                if (supports(format, Rhi::FormatFeature::SampledImage)
+                    && supports(format, Rhi::FormatFeature::DepthStencilAttachment))
+                    return candidate;
+            }
+            return std::nullopt;
+        }
+
+        static_assert(!SelectDepthStencil([](auto, auto feature) {
+            return feature == Rhi::FormatFeature::SampledImage;
+        }));
+        static_assert(
+            SelectDepthStencil([](auto format, auto) {
+                return format == static_cast<Rhi::ImageFormat>(TargetFormat::D32SFloatS8UInt);
+            })
+            == TargetFormat::D32SFloatS8UInt
+        );
+        static_assert(SelectDepthStencil([](auto, auto) { return true; }) == TargetFormat::D24UNormS8UInt);
+
         /** @brief Map a script format name to a render target format. */
-        RenderTargetTexture::RenderTargetTextureDesc::RTTFormat RttFormatByName(const std::string &name) {
+        RenderTargetTexture::RenderTargetTextureDesc::RTTFormat RttFormatByName(
+            ScriptCallContext *L, RenderSystem &system, const std::string &name
+        ) {
             using RTTFormat = RenderTargetTexture::RenderTargetTextureDesc::RTTFormat;
             static const std::unordered_map<std::string, RTTFormat> FORMATS{
                 {"R8G8B8A8UNorm", RTTFormat::R8G8B8A8UNorm},
@@ -139,7 +174,16 @@ namespace Engine {
                 {"D32SFLOAT", RTTFormat::D32SFLOAT},
             };
             const auto it = FORMATS.find(name);
-            return it != FORMATS.end() ? it->second : RTTFormat::R8G8B8A8UNorm;
+            if (it != FORMATS.end()) return it->second;
+            if (name == "Depth24PlusStencil8") {
+                const auto &allocator = system.GetAllocatorState();
+                auto selected = SelectDepthStencil([&](auto format, auto feature) {
+                    return allocator.QueryFormatFeatures(format, feature);
+                });
+                if (selected) return *selected;
+            }
+            L->Fail("Unsupported render target format '%s'", name.c_str());
+            return {};
         }
 
         /** @brief Decode the image access requested by a pass. */
@@ -286,7 +330,7 @@ namespace Engine {
             desc.array_layers = static_cast<uint32_t>(FieldInt(L, desc_index, "layers", 1));
             desc.multisample = static_cast<uint32_t>(FieldInt(L, desc_index, "multisample", 1));
             desc.is_cube_map = FieldBool(L, desc_index, "cube", false);
-            desc.format = RttFormatByName(FieldString(L, desc_index, "format", "R8G8B8A8UNorm"));
+            desc.format = RttFormatByName(L, state->system, FieldString(L, desc_index, "format", "R8G8B8A8UNorm"));
             const std::string name = FieldString(L, desc_index, "name", "Script Texture");
 
             const bool resizable = FieldBool(L, desc_index, "resizable", false);
@@ -485,6 +529,13 @@ namespace Engine {
                 desc.load_op = LoadOpByName(FieldString(L, depth, "load", "load"));
                 desc.store_op = StoreOpByName(FieldString(L, depth, "store", "store"));
 
+                auto &ops = desc.aspects;
+                ops.depth_read_only = FieldBool(L, depth, "depth_read_only", false);
+                ops.stencil_read_only = FieldBool(L, depth, "stencil_read_only", false);
+                auto stencil_load = FieldString(L, depth, "stencil_load", "");
+                ops.stencil = ops.stencil_read_only || !stencil_load.empty();
+                if (!stencil_load.empty()) ops.stencil_load = LoadOpByName(stencil_load);
+                ops.stencil_store = StoreOpByName(FieldString(L, depth, "stencil_store", "store"));
                 L->ReadField(depth, "clear");
                 if (L->IsTable(-1)) {
                     AttachmentUtils::DepthClearValue clear{};
@@ -511,6 +562,9 @@ namespace Engine {
                 GUISystem *gui = state->gui;
                 auto runtime = std::make_shared<PassRuntime>();
                 runtime->name = name;
+                runtime->declaration = pass_builder.Get();
+                runtime->graphics_scope = FieldBool(L, spec, "render_pass", false)
+                                          && runtime->declaration.affinity == RenderGraphPassAffinity::Graphics;
                 const auto lifetime = state->vm_lifetime;
 
                 pass_builder.SetPassFunction(
@@ -527,7 +581,7 @@ namespace Engine {
                             return;
                         }
 
-                        RecordContext context{std::make_shared<int>(0), world, &cb, &rg, system, gui};
+                        RecordContext context{std::make_shared<int>(0), runtime.get(), world, &cb, &rg, system, gui};
                         PushCommandTable(vm, &context);
 
                         const int status = vm->ProtectedCall(1, 0, base + 1);
@@ -575,15 +629,26 @@ namespace Engine {
             return ResolveScope<RecordContext>(L);
         }
 
-        /** @brief Return the presentation dimensions. */
-        Rhi::Extent2D PresentExtent(const RecordContext &context) {
-            return context.system->GetPresentProvider().GetExtent();
+        /** @brief Resolve the current render area, including resized offscreen targets. */
+        Rhi::Extent2D RenderExtent(const RecordContext &context) {
+            const auto &pass = context.runtime->declaration;
+            Rhi::Extent2D result{UINT32_MAX, UINT32_MAX};
+            auto include = [&](RGTextureHandle h) {
+                if (auto *target = context.graph->GetInternalTextureResource(h)) {
+                    const auto &desc = target->GetTextureDescription();
+                    result.width = std::min(result.width, desc.width);
+                    result.height = std::min(result.height, desc.height);
+                }
+            };
+            for (auto &color : pass.color_attachments) include(color.rt_handle);
+            include(pass.depth_attachment.rt_handle);
+            return result.width == UINT32_MAX ? context.system->GetPresentProvider().GetExtent() : result;
         }
 
         /** @brief Set the viewport for subsequent draw commands. */
         int CommandSetViewport(ScriptCallContext *L) {
             auto *context = GetRecordContext(L);
-            const Rhi::Extent2D extent = PresentExtent(*context);
+            const Rhi::Extent2D extent = RenderExtent(*context);
             context->command_buffer->SetupViewport(
                 static_cast<float>(extent.width),
                 static_cast<float>(extent.height),
@@ -609,7 +674,7 @@ namespace Engine {
         int CommandDrawRenderers(ScriptCallContext *L) {
             auto *context = GetRecordContext(L);
             const char *tag = L->RequireString(2);
-            const Rhi::Extent2D extent = PresentExtent(*context);
+            const Rhi::Extent2D extent = RenderExtent(*context);
             const RendererManager::RendererList renderers =
                 context->system->GetRendererManager().FilterAndSortRenderers({});
             context->command_buffer->DrawRenderers(
@@ -623,7 +688,7 @@ namespace Engine {
             auto *context = GetRecordContext(L);
             const char *tag = L->RequireString(2);
             const int index = static_cast<int>(L->RequireNumber(3));
-            const Rhi::Extent2D extent = PresentExtent(*context);
+            const Rhi::Extent2D extent = RenderExtent(*context);
             RendererManager::RendererList renderers = context->system->GetRendererManager().FilterAndSortRenderers({});
             if (index < 0 || static_cast<size_t>(index) >= renderers.size()) {
                 return 0;
@@ -638,7 +703,7 @@ namespace Engine {
         /** @brief Record the skybox draw. */
         int CommandSkybox(ScriptCallContext *L) {
             auto *context = GetRecordContext(L);
-            const Rhi::Extent2D extent = PresentExtent(*context);
+            const Rhi::Extent2D extent = RenderExtent(*context);
             context->system->GetSceneDataManager().DrawSkybox(
                 *context->command_buffer,
                 context->system->GetFrameManager().GetFrameInFlight(),
@@ -688,6 +753,138 @@ namespace Engine {
             return 2;
         }
 
+        struct Input {
+            RenderTargetTexture *texture{};
+            const Rhi::DeviceBuffer *buffer{};
+            int32_t handle{};
+        };
+
+        std::unordered_map<std::string, Input> ReadInputs(
+            ScriptCallContext *L, const RecordContext &context, int table
+        ) {
+            std::unordered_map<std::string, Input> result;
+            L->PushNil();
+            while (L->Next(table) != 0) {
+                if (L->Type(-2) != ScriptCallContext::Kind::String || !L->IsTable(-1))
+                    L->Fail("Expected named resources");
+                std::string name{L->String(-2)};
+                auto &input = result[name];
+                auto image = FieldInt(L, L->Top(), "image", 0);
+                auto buffer = FieldInt(L, L->Top(), "buffer", 0);
+                if ((image != 0) == (buffer != 0)) L->Fail("Expected one image or buffer for '%s'", name.c_str());
+                input.handle = static_cast<int32_t>(image ? image : buffer);
+                if (image)
+                    input.texture = context.graph->GetInternalTextureResource(static_cast<RGTextureHandle>(image));
+                else input.buffer = context.graph->GetInternalBufferResource(static_cast<RGBufferHandle>(buffer));
+                if (!input.texture && !input.buffer) L->Fail("Invalid graph handle for '%s'", name.c_str());
+                L->Pop(1);
+            }
+            return result;
+        }
+
+        void DrawFullscreen(
+            RecordContext &context, const std::string &path, std::unordered_map<std::string, Input> inputs
+        ) {
+            auto &system = *context.system;
+            auto &runtime = *context.runtime;
+            auto &cmd = *context.command_buffer;
+            auto &encoder = cmd.GetEncoder();
+            auto *database = GetAssetRuntime().asset_database;
+            if (!database || !database->GetGUID(AssetPath{path}).has_value())
+                throw std::invalid_argument("Unknown template");
+            if (!runtime.templates) runtime.templates = std::make_unique<MaterialLibrary>(system);
+            auto &tpl = runtime.templates->ResolveFullscreen(
+                path, database->GetNewAssetRef(AssetPath{path}), cmd.GetRenderingInfo()
+            );
+            auto &layout = tpl.GetReflectedShaderInfo();
+            Rhi::ShaderResourceBinding resources(system.GetDeviceContext().GetDescriptorArena());
+            const auto &pass = runtime.declaration;
+            std::vector<uint32_t> offsets;
+            for (auto &slot : layout.interfaces) {
+                if (slot->layout_set != 2) continue;
+                auto it = inputs.find(slot->name);
+                if (it == inputs.end()) throw std::invalid_argument("Missing input " + slot->name);
+                auto &input = it->second;
+                if (auto *image = dynamic_cast<const Rhi::SPInterfaceOpaqueImage *>(slot.get())) {
+                    auto use = pass.image_access.find(static_cast<RGTextureHandle>(input.handle));
+                    if (!input.texture || use == pass.image_access.end()
+                        || !Rhi::MemoryAccessTypeImage{use->second}.Test(
+                            Rhi::MemoryAccessTypeImageBits::ShaderSampledRead
+                        ))
+                        throw std::invalid_argument("Expected declared sampled image " + slot->name);
+                    Rhi::TextureSubresourceRange range{};
+                    const auto &texture = input.texture->GetTextureDescription();
+                    using Flag = Rhi::SPInterfaceOpaqueImage::ImageFlagBits;
+                    if (image->flags.Test(Flag::Arrayed) != (texture.array_layers > 1 && !texture.is_cube_map)
+                        || image->flags.Test(Flag::CubeMap) != texture.is_cube_map
+                        || image->flags.Test(Flag::d3D) != (texture.dimensions == 3)
+                        || image->flags.Test(Flag::d1D) != (texture.dimensions == 1))
+                        throw std::invalid_argument("Texture shape mismatch for " + slot->name);
+                    auto format = texture.format;
+                    range.depth_only = Rhi::HasStencilAspect(format);
+                    if (Rhi::HasDepthAspect(format)
+                        && image->flags.Test(Rhi::SPInterfaceOpaqueImage::ImageFlagBits::HasSampler))
+                        throw std::invalid_argument("Use samplerless raw depth for " + slot->name);
+                    resources.BindTexture(slot->name, *input.texture, range);
+                } else if (auto *buffer = dynamic_cast<const Rhi::SPInterfaceBuffer *>(slot.get())) {
+                    auto use = pass.buffer_access.find(static_cast<RGBufferHandle>(input.handle));
+                    const bool uniform = buffer->type == Rhi::SPInterfaceBuffer::Type::UniformBuffer;
+                    if (!input.buffer || use == pass.buffer_access.end()
+                        || !use->second.Test(Rhi::MemoryAccessTypeBufferBits::ShaderRandomRead)
+                        || !input.buffer->GetType().Test(
+                            uniform ? Rhi::BufferTypeBits::ShaderReadOnly : Rhi::BufferTypeBits::ShaderWrite
+                        )
+                        || (!uniform && !buffer->read_only))
+                        throw std::invalid_argument("Expected declared read-only buffer " + slot->name);
+                    if (uniform) offsets.push_back(0);
+                    resources.BindBuffer(slot->name, *input.buffer, 0, input.buffer->GetSize());
+                } else throw std::invalid_argument("Unsupported fullscreen input " + slot->name);
+                inputs.erase(it);
+            }
+            if (!inputs.empty()) throw std::invalid_argument("Unknown input " + inputs.begin()->first);
+            auto pipeline_layout = tpl.GetPipelineLayout();
+            auto frame = system.GetFrameManager().GetFrameInFlight();
+            encoder.BindGraphicsPipeline(tpl.GetPipeline(), pipeline_layout, tpl.GetDepthStencilState());
+            encoder.BindGraphicsDescriptorSet(
+                0, system.GetSceneDataManager().GetLightDescriptorSet(frame), pipeline_layout
+            );
+            encoder.BindGraphicsDescriptorSet(1, system.GetCameraManager().GetDescriptorSet(frame), pipeline_layout);
+            if (tpl.HasMaterialData()) {
+                auto set = resources.GetDescriptorSet(2, tpl.GetDescriptorSetLayoutRef(), layout, true, false);
+                encoder.BindGraphicsDescriptorSet(2, set, pipeline_layout, offsets);
+            }
+            auto extent = RenderExtent(context);
+            cmd.SetupViewport(
+                static_cast<float>(extent.width), static_cast<float>(extent.height), Rhi::Rect2D{{0, 0}, extent}
+            );
+            struct {
+                glm::mat4 model;
+                int32_t camera;
+                int32_t index;
+            } constants{
+                glm::mat4{1.0f},
+                context.world->GetActiveCamera()
+                    ? static_cast<int32_t>(system.GetCameraManager().GetActiveCameraIndex())
+                    : 0,
+                -1
+            };
+            encoder.PushConstants(std::as_bytes(std::span{&constants, 1}));
+            encoder.Draw(3, 1, 0, 0);
+        }
+
+        int CommandDrawFullscreen(ScriptCallContext *L) {
+            auto *context = GetRecordContext(L);
+            const char *path = L->RequireString(2);
+            if (!context->runtime->graphics_scope || !L->IsTable(3))
+                L->Fail("DrawFullscreen needs a graphics scope and resource table");
+            try {
+                DrawFullscreen(*context, path, ReadInputs(L, *context, 3));
+            } catch (const std::exception &e) {
+                L->Fail("DrawFullscreen '%s' in '%s': %s", path, context->runtime->name.c_str(), e.what());
+            }
+            return 0;
+        }
+
         /** @brief Dispatch a compute shader with script-defined resource bindings. */
         int CommandDispatch(ScriptCallContext *L) {
             auto *context = GetRecordContext(L);
@@ -719,36 +916,9 @@ namespace Engine {
             Rhi::ComputeKernel &kernel = RequestComputeKernel(context->system->GetDeviceContext(), *shader);
 
             std::vector<std::pair<std::string, Rhi::ComputeKernelResource>> bindings{};
-            L->PushNil();
-            while (L->Next(resources_index) != 0) {
-                if (L->Type(-2) == ScriptCallContext::Kind::String) {
-                    std::string name{L->String(-2)};
-                    if (L->IsTable(-1)) {
-                        L->ReadField(-1, "image");
-                        if (L->IsNumber(-1)) {
-                            const int32_t handle = static_cast<int32_t>(L->Number(-1));
-                            L->Pop(1);
-                            RenderTargetTexture *texture =
-                                context->graph->GetInternalTextureResource(static_cast<RGTextureHandle>(handle));
-                            if (texture == nullptr) {
-                                L->Fail("Dispatch: image handle %d is not in this graph", handle);
-                            }
-                            bindings.emplace_back(std::move(name), Rhi::ComputeKernelResource::Image(*texture));
-                        } else {
-                            L->Pop(1);
-                            L->ReadField(-1, "buffer");
-                            const int32_t handle = static_cast<int32_t>(L->Number(-1));
-                            L->Pop(1);
-                            const Rhi::DeviceBuffer *buffer =
-                                context->graph->GetInternalBufferResource(static_cast<RGBufferHandle>(handle));
-                            if (buffer == nullptr) {
-                                L->Fail("Dispatch: buffer handle %d is not in this graph", handle);
-                            }
-                            bindings.emplace_back(std::move(name), Rhi::ComputeKernelResource{*buffer});
-                        }
-                    }
-                }
-                L->Pop(1);
+            for (const auto &[name, input] : ReadInputs(L, *context, resources_index)) {
+                if (input.texture) bindings.emplace_back(name, Rhi::ComputeKernelResource::Image(*input.texture));
+                else bindings.emplace_back(name, Rhi::ComputeKernelResource{*input.buffer});
             }
 
             // Binding names must outlive the string views passed to Dispatch.
@@ -778,6 +948,7 @@ namespace Engine {
             add("Skybox", CommandSkybox);
             add("GUIDraw", CommandGUIDraw);
             add("BlitColor", CommandBlitColor);
+            add("DrawFullscreen", CommandDrawFullscreen);
             add("Dispatch", CommandDispatch);
             add("TextureExtent", CommandTextureExtent);
         }

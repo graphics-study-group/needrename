@@ -47,4 +47,4 @@ Framework SHALL organize its sources into PascalCase directories and keep host i
 
 - **WHEN** the source tree is inspected
 - **THEN** `engine/Framework/Tools/` contains no frame-pipeline builder
-- **AND** the default frame pipeline exists only as the builtin script asset `builtin://pipeline/default_pipeline.asset`
+- **AND** the default frame pipeline exists only as the builtin script asset `builtin://pipeline/deferred_pipeline.asset`

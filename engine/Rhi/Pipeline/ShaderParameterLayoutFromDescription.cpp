@@ -82,7 +82,8 @@ namespace Engine::Rhi {
             case DescriptorType::CombinedImageSampler:
             case DescriptorType::SampledImage: {
                 auto image = std::unique_ptr<SPInterfaceOpaqueImage>(new SPInterfaceOpaqueImage{});
-                image->flags.Set(SPInterfaceOpaqueImage::ImageFlagBits::HasSampler);
+                if (type == DescriptorType::CombinedImageSampler)
+                    image->flags.Set(SPInterfaceOpaqueImage::ImageFlagBits::HasSampler);
                 // How the binding is declared is what the layout has to restate: a skybox is a
                 // cube and a shadow map an array, and a descriptor that says plain 2D is one the
                 // device refuses at the draw.

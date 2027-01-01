@@ -8,9 +8,11 @@ namespace Engine::Rhi {
     std::optional<InterfaceBinding> ResolveInterfaceBinding(
         const SPInterface &interface, bool enforce_dynamic_uniform, bool enforce_dynamic_storage
     ) {
-        if (dynamic_cast<const SPInterfaceOpaqueImage *>(&interface)) {
+        if (auto *image = dynamic_cast<const SPInterfaceOpaqueImage *>(&interface)) {
             return InterfaceBinding{
-                .type = DescriptorType::CombinedImageSampler,
+                .type = image->flags.Test(SPInterfaceOpaqueImage::ImageFlagBits::HasSampler)
+                            ? DescriptorType::CombinedImageSampler
+                            : DescriptorType::SampledImage,
                 .image_layout = ResourceState::ShaderReadOnly,
                 .is_image = true
             };

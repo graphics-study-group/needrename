@@ -235,7 +235,7 @@ namespace Engine {
     }
 
     namespace {
-        constexpr const char *DEFAULT_PIPELINE_ASSET_PATH = "pipeline/default_pipeline.asset";
+        constexpr const char *DEFERRED_PIPELINE_ASSET_PATH = "pipeline/deferred_pipeline.asset";
     } // namespace
 
     bool MainClass::InstallPipelineScript(AssetRef pipeline_script) {
@@ -274,7 +274,7 @@ namespace Engine {
         }
         if (graph == nullptr) {
             SDL_LogCritical(
-                SDL_LOG_CATEGORY_RENDER, "The level's pipeline script failed to build; keeping the current graph."
+                SDL_LOG_CATEGORY_RENDER, "The selected pipeline script failed to build; keeping the current graph."
             );
             return false;
         }
@@ -289,12 +289,12 @@ namespace Engine {
             return false;
         }
 
-        const AssetPath path{AssetPath::k_scheme_builtin, DEFAULT_PIPELINE_ASSET_PATH};
+        const AssetPath path{AssetPath::k_scheme_builtin, DEFERRED_PIPELINE_ASSET_PATH};
         if (!database->GetGUID(path).has_value()) {
             SDL_LogCritical(
                 SDL_LOG_CATEGORY_RENDER,
                 "The default pipeline asset is not registered: builtin://%s",
-                DEFAULT_PIPELINE_ASSET_PATH
+                DEFERRED_PIPELINE_ASSET_PATH
             );
             return false;
         }

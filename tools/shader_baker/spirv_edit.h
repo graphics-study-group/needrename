@@ -6,6 +6,9 @@
 #include <vector>
 
 namespace Engine::ShaderBake {
+    /// Preserve non-semantic debug records for constants without an eligible variable operand.
+    void FixDebugGlobalConstants(std::vector<uint32_t> &spirv);
+
     /**
      * @brief What a rewritten module carries about its constant block.
      *

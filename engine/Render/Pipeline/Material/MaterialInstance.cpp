@@ -184,9 +184,13 @@ namespace Engine {
 
         // First prepare descriptor writes
         for (const auto &[k, v] : pass_info.ubos) {
+#if defined(ENGINE_RHI_BACKEND_WEBGPU)
+            // WebGPU material layouts use static offsets, so include the frame slice in the bind group.
+            pimpl->p_srb->BindBuffer(pass_info.ubo_name_lut[k], *v, v->GetSliceOffset(backbuffer), v->GetSliceSize());
+#else
             pimpl->p_srb->BindBuffer(pass_info.ubo_name_lut[k], *v, 0, v->GetSliceSize());
-            // FIXME: Dynamic offset order might not be correct.
             binding.dynamic_offsets.push_back(v->GetSliceOffset(backbuffer));
+#endif
         }
 
         // Re-acquired on every bind: a handle is never held across epochs.

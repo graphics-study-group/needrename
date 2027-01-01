@@ -8,6 +8,7 @@
 
 #include "Render/Pipeline/Renderer/VertexAttribute.h"
 #include "Rhi/Device/BindingRef.h"
+#include "Rhi/Pipeline/PipelineDescription.h"
 
 namespace vk {
     class Pipeline;
@@ -134,6 +135,7 @@ namespace Engine {
          * @return The pipeline the pass records with.
          */
         Rhi::PipelineHandle GetPipeline() const noexcept;
+        const Rhi::DepthStencilState &GetDepthStencilState() const noexcept;
 
         /**
          * @brief Get the pipeline layout for a specific pass index.

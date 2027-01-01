@@ -88,10 +88,14 @@ namespace Engine {
 
             if (static_cast<int32_t>(da.rt_handle) != 0) {
                 auto t = rg.GetInternalTextureResource(da.rt_handle);
+                description.area.extent.width =
+                    std::min(description.area.extent.width, t->GetTextureDescription().width);
+                description.area.extent.height =
+                    std::min(description.area.extent.height, t->GetTextureDescription().height);
                 description.depth_attachment.view = t->GetImageView(da.range);
-                description.depth_attachment.load = ToRhiLoadOperation(da.load_op);
-                description.depth_attachment.store = ToRhiStoreOperation(da.store_op);
-                description.depth_attachment.clear_depth = ToRhiClearDepth(da.clear_value);
+                AttachmentUtils::SetDepthActions(
+                    description.depth_attachment, da, Rhi::HasStencilAspect(t->GetTextureDescription().format)
+                );
             }
 
 #if defined(ENGINE_RHI_BACKEND_VULKAN)

@@ -133,6 +133,7 @@ namespace Engine::Rhi {
                 h.u32(r.mip_level_base);
                 h.u32(r.mip_level_size);
                 h.any(r.swizzle_and_srgb);
+                h.u32(r.depth_only);
                 return h.get();
             };
         };
@@ -232,7 +233,8 @@ namespace Engine::Rhi {
                 ConvertSrgbFormat(Rhi::GetVkFormat(pimpl->m_tdesc.format), tsv.swizzle_and_srgb),
                 ToVkComponentMapping(tsv.swizzle_and_srgb),
                 vk::ImageSubresourceRange{
-                    Rhi::GetVkAspect(pimpl->m_tdesc.format),
+                    tsv.depth_only ? vk::ImageAspectFlags{vk::ImageAspectFlagBits::eDepth}
+                                   : Rhi::GetVkAspect(pimpl->m_tdesc.format),
                     tsv.mip_level_base,
                     tsv.mip_level_size,
                     tsv.array_layer_base,

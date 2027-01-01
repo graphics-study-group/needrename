@@ -232,6 +232,7 @@ namespace Engine::Rhi {
         m_rendering.colorAttachmentCount = static_cast<uint32_t>(m_color_formats.size());
         m_rendering.pColorAttachmentFormats = m_color_formats.data();
         m_rendering.depthAttachmentFormat = GetVkFormat(description.depth_format);
-        m_rendering.stencilAttachmentFormat = vk::Format::eUndefined;
+        m_rendering.stencilAttachmentFormat =
+            HasStencilAspect(description.depth_format) ? m_rendering.depthAttachmentFormat : vk::Format::eUndefined;
     }
 } // namespace Engine::Rhi

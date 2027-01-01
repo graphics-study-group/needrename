@@ -351,11 +351,13 @@ namespace Engine::RenderSystemState {
         // Kickstart of this frame
         // Prevent validation layer from complaining
         if (pimpl->timeline_semaphores[fif].GetTotalElapsedTimepoints() > 0) {
+#if defined(ENGINE_RHI_BACKEND_VULKAN)
             pimpl->m_system.GetDeviceContext().SignalSemaphore(
                 Rhi::TimelineSignal{
                     pimpl->timeline_semaphores[fif].GetSemaphore(), pimpl->timeline_semaphores[fif].GetTimepointValue(1)
                 }
             );
+#endif
         }
 
         // The frame is committed: acquisition succeeded and the command buffer
@@ -441,11 +443,13 @@ namespace Engine::RenderSystemState {
         // Special consideration for deadlock on the first frame.
         if (GetTotalFrame() == 0) {
             prev_timeline_semaphore.SetExpectedTimepoints(1);
+#if defined(ENGINE_RHI_BACKEND_VULKAN)
             this->pimpl->m_system.GetDeviceContext().SignalSemaphore(
                 Rhi::TimelineSignal{
                     prev_timeline_semaphore.GetSemaphore(), prev_timeline_semaphore.GetTimepointValue(1)
                 }
             );
+#endif
         }
         // We must step frame after wait info is recorded to avoid deadlock.
         prev_timeline_semaphore.EndFrame();

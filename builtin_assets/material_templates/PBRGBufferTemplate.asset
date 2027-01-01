@@ -1,0 +1,111 @@
+{
+    "%main_data": {
+        "%type": "Engine::MaterialTemplateAsset",
+        "Asset::m_guid": "ce1e2476-a915-54ed-8b6a-a57d78c3e519",
+        "MaterialTemplateAsset::name": "PBRGBufferTemplate",
+        "MaterialTemplateAsset::properties": {
+            "%type": "Engine::MaterialTemplateSinglePassProperties",
+            "MaterialTemplateSinglePassProperties::attachments": {
+                "%type": "Engine::PipelineProperties::Attachments",
+                "Attachments::color": [
+                    "R8G8B8A8UNorm",
+                    "R8G8B8A8UNorm",
+                    "R8G8B8A8UNorm",
+                    "R11G11B10UFloat"
+                ],
+                "Attachments::color_blending": [
+                    {
+                        "%type": "Engine::PipelineProperties::ColorBlendingProperties",
+                        "ColorBlendingProperties::alpha_op": "None",
+                        "ColorBlendingProperties::color_op": "None",
+                        "ColorBlendingProperties::color_write_mask": "15",
+                        "ColorBlendingProperties::dst_alpha": "Zero",
+                        "ColorBlendingProperties::dst_color": "Zero",
+                        "ColorBlendingProperties::src_alpha": "One",
+                        "ColorBlendingProperties::src_color": "One"
+                    },
+                    {
+                        "%type": "Engine::PipelineProperties::ColorBlendingProperties",
+                        "ColorBlendingProperties::alpha_op": "None",
+                        "ColorBlendingProperties::color_op": "None",
+                        "ColorBlendingProperties::color_write_mask": "15",
+                        "ColorBlendingProperties::dst_alpha": "Zero",
+                        "ColorBlendingProperties::dst_color": "Zero",
+                        "ColorBlendingProperties::src_alpha": "One",
+                        "ColorBlendingProperties::src_color": "One"
+                    },
+                    {
+                        "%type": "Engine::PipelineProperties::ColorBlendingProperties",
+                        "ColorBlendingProperties::alpha_op": "None",
+                        "ColorBlendingProperties::color_op": "None",
+                        "ColorBlendingProperties::color_write_mask": "15",
+                        "ColorBlendingProperties::dst_alpha": "Zero",
+                        "ColorBlendingProperties::dst_color": "Zero",
+                        "ColorBlendingProperties::src_alpha": "One",
+                        "ColorBlendingProperties::src_color": "One"
+                    },
+                    {
+                        "%type": "Engine::PipelineProperties::ColorBlendingProperties",
+                        "ColorBlendingProperties::alpha_op": "None",
+                        "ColorBlendingProperties::color_op": "None",
+                        "ColorBlendingProperties::color_write_mask": "15",
+                        "ColorBlendingProperties::dst_alpha": "Zero",
+                        "ColorBlendingProperties::dst_color": "Zero",
+                        "ColorBlendingProperties::src_alpha": "One",
+                        "ColorBlendingProperties::src_color": "One"
+                    }
+                ],
+                "Attachments::depth": "UNDEFINED",
+                "Attachments::stencil": "UNDEFINED"
+            },
+            "MaterialTemplateSinglePassProperties::depth_stencil": {
+                "%type": "Engine::PipelineProperties::DSProperties",
+                "DSProperties::depth_bound_test_enable": false,
+                "DSProperties::depth_comparator": "Less",
+                "DSProperties::depth_test_enable": true,
+                "DSProperties::depth_write_enable": true,
+                "DSProperties::max_depth": 1.0,
+                "DSProperties::min_depth": 0.0,
+                "DSProperties::stencil_back": {
+                    "%type": "Engine::PipelineProperties::StencilState",
+                    "StencilState::comparator": "Always",
+                    "StencilState::compare_mask": 15,
+                    "StencilState::fail_op": "Keep",
+                    "StencilState::pass_op": "Replace",
+                    "StencilState::reference": 1,
+                    "StencilState::write_mask": 15,
+                    "StencilState::zfail_op": "Keep"
+                },
+                "DSProperties::stencil_front": {
+                    "%type": "Engine::PipelineProperties::StencilState",
+                    "StencilState::comparator": "Always",
+                    "StencilState::compare_mask": 15,
+                    "StencilState::fail_op": "Keep",
+                    "StencilState::pass_op": "Replace",
+                    "StencilState::reference": 1,
+                    "StencilState::write_mask": 15,
+                    "StencilState::zfail_op": "Keep"
+                },
+                "DSProperties::stencil_test_enable": true
+            },
+            "MaterialTemplateSinglePassProperties::rasterizer": {
+                "%type": "Engine::PipelineProperties::RasterizerProperties",
+                "RasterizerProperties::culling": "None",
+                "RasterizerProperties::depth_bias_constant": 0.0,
+                "RasterizerProperties::depth_bias_slope": 0.0,
+                "RasterizerProperties::filling": "Fill",
+                "RasterizerProperties::front": "Counterclockwise",
+                "RasterizerProperties::line_width": 1.0
+            },
+            "MaterialTemplateSinglePassProperties::shaders": {
+                "%type": "Engine::PipelineProperties::Shaders",
+                "Shaders::shaders": [
+                    "a49ed556-9c1c-4785-9da5-aa85c4cc6d15",
+                    "cda590a3-245d-563c-a837-62f5a0793083"
+                ],
+                "Shaders::specialization_constants": []
+            }
+        }
+    },
+    "%extra_data": []
+}

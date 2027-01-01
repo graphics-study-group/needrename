@@ -39,6 +39,7 @@ namespace Engine {
         /// @brief Clear value of the attachment.
         /// Only used if load operation is clear.
         ClearValue clear_value{};
+        AttachmentUtils::AspectActions aspects{};
     };
 
     using RGAttachmentDesc = RGAttachmentDescTemplate<int32_t>;

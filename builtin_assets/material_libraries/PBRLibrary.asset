@@ -13,6 +13,11 @@
                 "%type": "Engine::MaterialLibraryAsset::MaterialTemplateReference",
                 "MaterialTemplateReference::expected_mesh_type": 0,
                 "MaterialTemplateReference::material_template": "0a31c596-a3b9-db54-881f-a9550a82311c"
+            },
+            "GBuffer": {
+                "%type": "Engine::MaterialLibraryAsset::MaterialTemplateReference",
+                "MaterialTemplateReference::expected_mesh_type": 0,
+                "MaterialTemplateReference::material_template": "ce1e2476-a915-54ed-8b6a-a57d78c3e519"
             }
         }
     },

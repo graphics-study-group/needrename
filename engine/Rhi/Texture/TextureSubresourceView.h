@@ -105,6 +105,7 @@ namespace Engine::Rhi {
          * incomplete supports are expected.
          */
         SwizzleAndSrgb swizzle_and_srgb{};
+        bool depth_only{};
 
         /// @brief Default equality operator provided by C++20.
         bool operator==(const TextureSubresourceRange &rhs) const = default;

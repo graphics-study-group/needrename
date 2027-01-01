@@ -218,16 +218,15 @@ namespace Engine::Rhi {
         // Get all interfaces (a.k.a. resources)
         auto shader_resources = compiler.get_shader_resources();
 
-        // Combined image samplers
-        for (auto image : shader_resources.sampled_images) {
+        auto reflect_image = [&](const auto &image, bool combined) {
             auto desc_set = compiler.get_decoration(image.id, spv::DecorationDescriptorSet);
-            if (filter_out_low_descriptors && desc_set < 2) continue;
+            if (filter_out_low_descriptors && desc_set < 2) return;
 
             auto ptr = std::unique_ptr<SPInterfaceOpaqueImage>(new SPInterfaceOpaqueImage());
             ptr->name = image.name;
             ptr->layout_set = desc_set;
             ptr->layout_binding = compiler.get_decoration(image.id, spv::DecorationBinding);
-            ptr->flags.Set(SPInterfaceOpaqueImage::ImageFlagBits::HasSampler);
+            if (combined) ptr->flags.Set(SPInterfaceOpaqueImage::ImageFlagBits::HasSampler);
 
             const auto &type = compiler.get_type(image.type_id);
             FillImageInfo(*ptr, type);
@@ -237,7 +236,9 @@ namespace Engine::Rhi {
             }
             layout.interface_name_mapping[image.name] = ptr.get();
             layout.interfaces.push_back(std::move(ptr));
-        }
+        };
+        for (const auto &image : shader_resources.sampled_images) reflect_image(image, true);
+        for (const auto &image : shader_resources.separate_images) reflect_image(image, false);
 
         // Storage images
         for (auto image : shader_resources.storage_images) {
@@ -266,9 +267,6 @@ namespace Engine::Rhi {
         }
 
         // Other opaque types are currently unsupported
-        if (!shader_resources.separate_images.empty()) {
-            SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Separate images are unsupported.");
-        }
         if (!shader_resources.separate_samplers.empty()) {
             SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Separate samplers are unsupported.");
         }

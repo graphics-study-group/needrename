@@ -49,8 +49,14 @@ namespace Engine {
         typedef std::variant<ColorClearValue, DepthClearValue> ClearValue;
 
         /**
-         * @brief Description of an attachment during rendering.
+         * @brief Independent actions for the aspects of a depth-stencil attachment.
          */
+        struct AspectActions {
+            bool depth_read_only{}, stencil_read_only{};
+            LoadOperation stencil_load{LoadOperation::Load};
+            StoreOperation stencil_store{StoreOperation::Store};
+            bool stencil{};
+        };
         struct RENDER_API AttachmentDescription {
             /// @brief Which RTT to be written to.
             RenderTargetTexture *texture{nullptr};
@@ -63,6 +69,7 @@ namespace Engine {
             /// @brief Clear value of the attachment.
             /// Only used if load operation is clear.
             ClearValue clear_value{};
+            AspectActions aspects{};
         };
 
         // ── The same vocabulary in the Rhi seam's terms ──────────────────────
@@ -104,6 +111,18 @@ namespace Engine {
                 return depth->depth;
             }
             return 1.0f;
+        }
+        template <class Attachment>
+        inline void SetDepthActions(Rhi::DepthAttachmentDescription &out, const Attachment &in, bool combined) {
+            out.load = ToRhiLoadOperation(in.load_op);
+            out.store = ToRhiStoreOperation(in.store_op);
+            out.clear_depth = ToRhiClearDepth(in.clear_value);
+            if (auto *value = std::get_if<DepthClearValue>(&in.clear_value)) out.clear_stencil = value->stencil;
+            out.has_stencil = combined;
+            out.depth_read_only = in.aspects.depth_read_only;
+            out.stencil_read_only = in.aspects.stencil_read_only;
+            out.stencil_load = ToRhiLoadOperation(in.aspects.stencil_load);
+            out.stencil_store = ToRhiStoreOperation(in.aspects.stencil_store);
         }
     } // namespace AttachmentUtils
 } // namespace Engine

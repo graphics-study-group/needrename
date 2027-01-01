@@ -1,5 +1,6 @@
 #include <Render/Asset/Shader/ShaderCompiler.h>
 
+#include "spirv_edit.h"
 #include "wgsl_bake.h"
 
 #include <SDL3/SDL.h>
@@ -263,6 +264,8 @@ namespace {
             throw std::runtime_error("Shader compiled to an empty SPIR-V binary: " + glsl_path.string());
         }
 
+        if (emit_debug_info) Engine::ShaderBake::FixDebugGlobalConstants(spirv);
+
         // The archive keeps its identity: GUID, name, entry point, shader type and
         // extra-data index layout are untouched. Only the stored form changes.
         const std::string guid_before = main_data.value(k_guid_key, std::string{});
@@ -375,6 +378,7 @@ int main(int argc, char **argv) {
                 throw std::runtime_error("Shader compiled to an empty SPIR-V binary: " + source_absolute.string());
             }
 
+            if (options.emit_debug_info) Engine::ShaderBake::FixDebugGlobalConstants(spirv);
             const std::filesystem::path spirv_path = options.output_base.string() + ".spv";
             std::error_code directory_error;
             std::filesystem::create_directories(options.output_base.parent_path(), directory_error);
