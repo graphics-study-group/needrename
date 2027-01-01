@@ -163,7 +163,7 @@ namespace Engine {
         bool InstallPipelineScript(AssetRef pipeline_script);
 
         /**
-         * @brief Install the builtin pipeline after loading builtin assets.
+         * @brief Install the builtin deferred pipeline after loading builtin assets.
          *
          * @return True if the graph was installed.
          */

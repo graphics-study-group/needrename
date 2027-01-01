@@ -17,7 +17,7 @@
 
 ## 3. Scripted frame and distribution
 
-- [x] 3.1 Register the deferred ScriptAsset and sidecar. Extend the pipeline analyzer inputs and verify both builtin scripts load from their mounted paths with forward still the default.
+- [x] 3.1 Register the deferred ScriptAsset and sidecar. Extend the pipeline analyzer inputs and verify both builtin scripts load from their mounted paths with deferred as the default.
 - [x] 3.2 Declare model and shadow imports, G-Buffer, lighting, skybox and output composition. Assert compiled dependencies, one lighting scope, two explicit model draws and a valid final writer.
 - [x] 3.3 Honor background, camera absence, shadow skips, compute skip and GUI opt-in. Verify clear-only areas, skybox coverage, a defined no-compute output and GUI load/store behavior.
 - [x] 3.4 Verify staged assets, GUID references, shader reflection, SPIR-V and WGSL baking plus the supported GLSL developer path. Confirm the packaged pipeline runs without source-only dependencies.
@@ -27,4 +27,4 @@
 
 - [x] 4.1 Run the same mixed scene through separate forward and deferred starts on both backends. Record per-model differences against the chosen tolerances, including shadowed surfaces and moving GPU physics objects.
 - [x] 4.2 Capture validation and output evidence across odd extents, resize, minimized-window recovery, headless rendering and GUI presentation. Verify no stale views, missing pixels or validation errors.
-- [x] 4.3 Select the forward default again without editing the level or materials. Verify the original graph structure and existing forward regression suite still pass.
+- [x] 4.3 Select the forward script explicitly without editing the level or materials. Verify the original graph structure and existing forward regression suite still pass.

@@ -6,7 +6,7 @@ The builtin forward script is the only complete scene pipeline shipped today. A 
 
 ## What Changes
 
-- Ship `builtin://pipeline/deferred_pipeline.asset` and its Luau sidecar as an opt-in alternative. Keep `builtin://pipeline/default_pipeline.asset` as the forward default.
+- Ship `builtin://pipeline/deferred_pipeline.asset` and its Luau sidecar as the default. Keep `builtin://pipeline/forward_pipeline.asset` as an explicit forward option.
 - Extend the existing material libraries with `GBuffer` templates. Keep `Lit`, `Shadowmap` and material instance data compatible.
 - Use the agreed C1 approach. The script records one lighting pass with an explicit fullscreen draw per shading model. Stencil identifies the visible model, and each template supplies its own lighting shader.
 - Split the shared shader includes while preserving `interface.glsl` as a compatibility entry point. Share surface evaluation, light evaluation and cascade behavior between the two paths.
@@ -16,7 +16,7 @@ The builtin forward script is the only complete scene pipeline shipped today. A 
 
 ### New Capabilities
 
-- `deferred-render-pipeline` defines the opt-in frame, geometry-to-lighting contract, stencil routing, shader compatibility and extension path.
+- `deferred-render-pipeline` defines the default frame, geometry-to-lighting contract, stencil routing, shader compatibility and extension path.
 
 ### Modified Capabilities
 

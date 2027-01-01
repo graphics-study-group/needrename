@@ -21,7 +21,7 @@
 - [x] 3.1 Inventory references to `m_pipeline_script` and record their host-side replacements. Remove the reflected field and load-time installation. Verify camera and skybox restoration, missing legacy GUID handling and a clean save/load round trip.
 - [x] 3.2 Exercise builtin and mounted project choices through `MainClass` after Framework setup. Verify an unselected host uses the forward default and an explicit failure preserves the previous graph and final handle.
 - [x] 3.3 Update PhysicsApp commit, examples and windowed host setup where they rely on level selection. Verify both a preinstalled graph and the default path, model buffer readiness, paused startup and failure reporting.
-- [x] 3.4 Replace level precedence assertions in `script_pipeline_test` and `default_pipeline_test`. Verify transitions between levels with and without an installed graph and that shutdown releases callbacks once.
+- [x] 3.4 Replace level precedence assertions in `script_pipeline_test` and `forward_pipeline_test`. Verify transitions between levels with and without an installed graph and that shutdown releases callbacks once.
 - [x] 3.5 Update the host setup guide and Wiki with the old-level migration before resave. Check all documented paths resolve and flag the obsolete per-level wording in the scripting spec purpose for cleanup when the change is integrated.
 
 ## 4. Integration

@@ -1,6 +1,6 @@
 # Materials and render pipelines
 
-**Status** · Forward is the default. The [opaque deferred pipeline](../builtin_assets/pipeline/deferred_pipeline.luau) is an explicit host choice. Both use the [same script API](../docs/render_pipeline_scripts.md) and builtin material instances.
+**Status** · The [opaque deferred pipeline](../builtin_assets/pipeline/deferred_pipeline.luau) is the default. Hosts can select forward rendering explicitly. Both use the [same script API](../docs/render_pipeline_scripts.md) and builtin material instances.
 
 A **frame pipeline** decides which passes run and what each pass reads and writes. A **material template** describes shaders and graphics state for a draw. A pass can issue many draws, and several draws can share a template. This distinction explains how the same material assets can serve both forward and deferred rendering.
 
@@ -18,7 +18,7 @@ Open [Solid Color Red](../builtin_assets/materials/solid_color_red.asset) and [S
 | Material template | Which shader stages, rasterization, depth, stencil and blend settings describe a draw? | [PBRTemplate](../builtin_assets/material_templates/PBRTemplate.asset) |
 | Runtime graphics pipeline | Which compiled variant fits this mesh and the current attachments? | [MaterialLibrary](../engine/Render/Pipeline/Material/MaterialLibrary.cpp) and [MaterialTemplate](../engine/Render/Pipeline/Material/MaterialTemplate.cpp) |
 
-The [default pipeline](../builtin_assets/pipeline/default_pipeline.luau) calls `DrawRenderers("Lit")` inside its main graphics pass. [CommandBuffer](../engine/Render/Pipeline/CommandBuffer.cpp) walks the renderer list. For each renderer it resolves the material instance, asks its library for the tag with the current mesh and attachment formats, binds the instance and draws. If a library lacks the tag, lookup reports it and that draw is skipped.
+The [forward pipeline](../builtin_assets/pipeline/forward_pipeline.luau) calls `DrawRenderers("Lit")` inside its main graphics pass. [CommandBuffer](../engine/Render/Pipeline/CommandBuffer.cpp) walks the renderer list. For each renderer it resolves the material instance, asks its library for the tag with the current mesh and attachment formats, binds the instance and draws. If a library lacks the tag, lookup reports it and that draw is skipped.
 
 | Object | `Lit` today | `Shadowmap` today | `GBuffer` |
 | --- | --- | --- | --- |
@@ -37,7 +37,7 @@ A tag is a lookup key. The Luau pass name is a graph label. The script decides w
 ### Selecting a pipeline
 
 1. The host chooses a path or GUID before initialization. Builtin scripts live under `builtin://pipeline/`. A project can keep its own ScriptAsset and Luau sidecar under its [mounted asset directory](asset_database.md#assetpath), for example `res://pipeline/studio.asset`.
-2. Once Framework, the script service and asset mounts are ready, the host supplies background, diagnostic flags and GUI options. It installs the selected script explicitly. An unconfigured host with no graph installs the forward default.
+2. Once Framework, the script service and asset mounts are ready, the host supplies background, diagnostic flags and GUI options. It installs the selected script explicitly. An unconfigured host with no graph installs the deferred default.
 3. A level restores its scene, camera and skybox. It leaves the graph and present handle alone. Before resaving a legacy level, move any intended pipeline choice into the host. The loader ignores the old field and future saves omit it.
 4. MainClass owns the installed graph. PhysicsApp borrows the graph and final handle after installation. Shutdown retires callbacks while their VM is alive.
 
@@ -45,7 +45,7 @@ In PhysicsApp, install the selected script after `Create` and before `CommitScen
 
 ## 3. Declaring a use and binding an input
 
-The existing Bloom pass illustrates both operations. Look at its [Luau declaration and callback](../builtin_assets/pipeline/default_pipeline.luau) alongside the [compute shader](../builtin_assets/shaders/bloom.comp.0.glsl).
+The existing Bloom pass illustrates both operations. Look at its [Luau declaration and callback](../builtin_assets/pipeline/forward_pipeline.luau) alongside the [compute shader](../builtin_assets/shaders/bloom.comp.0.glsl).
 
 | Question | Bloom today | Fullscreen lighting |
 | --- | --- | --- |
@@ -74,7 +74,7 @@ The [graph compiler](../engine/Render/Pipeline/RenderGraph/RenderGraphBuilder.cp
 
 ## 4. One scene, two lighting draws
 
-The forward default remains `builtin://pipeline/default_pipeline.asset`. The optional deferred entry is `builtin://pipeline/deferred_pipeline.asset`. The diagram compares two separate starts with the same three objects. Each start follows one route.
+The optional forward entry is `builtin://pipeline/forward_pipeline.asset`. The default is `builtin://pipeline/deferred_pipeline.asset`. The diagram compares two separate starts with the same three objects. Each start follows one route.
 
 ```mermaid
 flowchart TD

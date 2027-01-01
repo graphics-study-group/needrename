@@ -72,7 +72,7 @@ anro_add_test(script_benchmark_test LINK "Engine" FOLDER tests/engine/headless)
 anro_add_test(script_pcall_test LINK "Engine" FOLDER tests/engine/headless)
 anro_add_test(script_pipeline_test LINK "Engine" FOLDER tests/engine/headless)
 if (ENGINE_RHI_BACKEND_VULKAN)
-    anro_add_test(default_pipeline_test LINK "Engine" FOLDER tests/engine/headless)
+    anro_add_test(forward_pipeline_test LINK "Engine" FOLDER tests/engine/headless)
 endif()
 if (NOT EMSCRIPTEN AND TARGET luau_analyze)
     include("${CMAKE_SOURCE_DIR}/cmake/EngineScript.cmake")
@@ -80,7 +80,7 @@ if (NOT EMSCRIPTEN AND TARGET luau_analyze)
     engine_script_manifest("${CMAKE_SOURCE_DIR}/projects/test_project/assets" "${script_manifest}")
     add_test(NAME luau_analyze_pipeline_scripts
         COMMAND luau_analyze --mode=strict "--manifest=${script_manifest}" --environment=Pipeline
-            "${CMAKE_SOURCE_DIR}/builtin_assets/pipeline/default_pipeline.luau"
+            "${CMAKE_SOURCE_DIR}/builtin_assets/pipeline/forward_pipeline.luau"
             "${CMAKE_SOURCE_DIR}/builtin_assets/pipeline/deferred_pipeline.luau")
     add_test(NAME luau_analyze_game_scripts
         COMMAND luau_analyze --mode=strict "--manifest=${script_manifest}" --environment=Game

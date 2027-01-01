@@ -40,6 +40,7 @@
 #include <fstream>
 #include <iostream>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -582,11 +583,14 @@ int main(int argc, char **argv) {
     auto &scene = world.GetMainSceneRef();
     auto &database = main_class->GetSystem<AssetDatabase>();
     auto asset = [&](const char *path) { return database.GetNewAssetRef(AssetPath{path}); };
-    auto deferred = asset("builtin://pipeline/deferred_pipeline.asset");
+    auto forward_pipeline = asset("builtin://pipeline/forward_pipeline.asset");
+    std::optional<AssetRef> deferred_override;
     auto render = [&](bool use_deferred) {
         Readback result;
         world.UpdateRendererData(*system);
-        bool ok = use_deferred ? main_class->InstallPipelineScript(deferred) : main_class->InstallDefaultPipeline();
+        const bool ok = use_deferred && !deferred_override
+            ? main_class->InstallDefaultPipeline()
+            : main_class->InstallPipelineScript(use_deferred ? *deferred_override : forward_pipeline);
         Check(ok, "scene pipeline installs");
         if (ok) {
             Check(
@@ -686,7 +690,7 @@ int main(int argc, char **argv) {
     ProjectFixture project;
     dynamic_cast<FileSystemDatabase &>(database).LoadProjectAssets(project.root);
     auto *probe = MakeScript(asset_manager, "probe_depth", DEPTH_PROBE);
-    deferred = AssetRef(probe);
+    deferred_override = AssetRef(probe);
     camera.m_camera->set_clipping(1.0f, 100.0f);
     auto pixels = render(true);
     bool depth_valid = pixels.size() == 128 * 63 * 4;
@@ -712,7 +716,7 @@ int main(int argc, char **argv) {
         }
     }
     camera.m_camera->set_clipping(1e-3f, 1e3f);
-    deferred = asset("res://project.asset");
+    deferred_override = asset("res://project.asset");
     Check(render(true) == baseline, "reversed geometry and lighting draws preserve nearer Blinn-Phong pixels");
     red.GetTransformRef().SetPosition({-0.45f, 0, 0});
     grey.GetTransformRef().SetPosition({0.45f, 0.45f, 0});
@@ -773,12 +777,12 @@ int main(int argc, char **argv) {
     reloaded.LoadToWorld();
     Check(world.GetActiveCamera() && main_class->GetRenderGraph() == graph, "migrated level reloads");
     if (with_sky) {
-        deferred = asset("builtin://pipeline/deferred_pipeline.asset");
+        deferred_override.reset();
         auto sky = render(true);
         Check(sky.size() > 3 && (sky[0] || sky[1] || sky[2]), "skybox fills uncovered pixels");
         Check(render(false) == sky, "forward and deferred sky match");
     }
-    Check(main_class->InstallDefaultPipeline(), "restore forward after project pipeline");
+    Check(main_class->InstallDefaultPipeline(), "restore deferred default after project pipeline");
     main_class->SetRenderGraph(nullptr, RGTextureHandle{});
     broken_graph.reset();
     failing_graph.reset();

@@ -7,12 +7,12 @@ manages transient resources and derives synchronization and final texture access
 ## Host setup
 
 1. Choose a ScriptAsset path or GUID in the host. With no selection, use
-   `builtin://pipeline/default_pipeline.asset`. A project can mount its own
+   `builtin://pipeline/deferred_pipeline.asset`. A project can mount its own
    script, for example `res://pipeline/studio.asset`.
 2. Initialize Framework and load the required asset mounts. Set the background
    colour, diagnostic flags and GUI option before installation.
 3. Pass the resolved asset reference to `MainClass::InstallPipelineScript`.
-   For the builtin forward fallback call `InstallDefaultPipeline()` if
+   For the builtin deferred fallback call `InstallDefaultPipeline()` if
    `HasRenderGraph()` is false. Report explicit selection failures.
 
 Level loads leave the graph and output handle alone. Before resaving older
@@ -51,7 +51,7 @@ end
 return Pipeline
 ```
 
-The [builtin pipeline](../builtin_assets/pipeline/default_pipeline.luau)
+The [builtin forward pipeline](../builtin_assets/pipeline/forward_pipeline.luau)
 uses shadow cascades, lighting, bloom and an optional GUI overlay. Framework
 supplies these fields when building the graph.
 

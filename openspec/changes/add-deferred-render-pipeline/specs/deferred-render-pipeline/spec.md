@@ -8,12 +8,12 @@ Provide an optional opaque deferred frame that uses existing scene materials and
 
 ### Requirement: The host can choose either builtin pipeline
 
-The engine SHALL ship `builtin://pipeline/deferred_pipeline.asset` with a Luau sidecar. The forward script SHALL remain the default. The same level, camera, lights, material instances and render-owned model matrices SHALL work with either choice without a scene conversion.
+The engine SHALL ship `builtin://pipeline/deferred_pipeline.asset` with a Luau sidecar. The deferred script SHALL be the default. The same level, camera, lights, material instances and render-owned model matrices SHALL work with either choice without a scene conversion.
 
 #### Scenario: The same scene starts twice
 
-- **WHEN** a host starts once with the default and once with the deferred script
-- **THEN** the default uses its existing forward lit pass and the deferred frame uses a G-Buffer and fullscreen lighting
+- **WHEN** a host starts once with the forward script and once with the default
+- **THEN** the forward script uses its existing lit pass and the deferred frame uses a G-Buffer and fullscreen lighting
 - **AND** loading the scene requires no edits to its material references
 
 ### Requirement: Geometry records the nearest visible surface

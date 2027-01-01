@@ -2,7 +2,7 @@
 
 ## Context
 
-The default Luau script imports model matrices, schedules cascades, draws `Lit` and the skybox, dispatches the Bloom stage and optionally loads the final target for GUI. Both builtin opaque libraries already map `Lit` and `Shadowmap` to templates. The existing shadow helper needs a geometric normal even when the lighting normal is perturbed. The skybox template currently enables depth writes.
+The forward Luau script imports model matrices, schedules cascades, draws `Lit` and the skybox, dispatches the Bloom stage and optionally loads the final target for GUI. Both builtin opaque libraries already map `Lit` and `Shadowmap` to templates. The existing shadow helper needs a geometric normal even when the lighting normal is perturbed. The skybox template currently enables depth writes.
 
 This design assumes the declaration and attachment rules of `support-render-graph-depth-stencil` and the generic draws and host selection of `add-scripted-fullscreen-passes`. See [the proposal](proposal.md) for scope.
 
@@ -69,4 +69,4 @@ Keep surface sampling separate from per-model lighting functions. Forward compos
 
 ## Migration Plan
 
-Keep the host default unchanged. Bake and stage the new shaders and sidecar before opting in. Run the same mixed scene in separate forward and deferred starts. Verify a project extension using an unused reference. Roll back by selecting the forward script at startup, preserving the scene and material instances.
+Bake and stage the new shaders and sidecar before switching the host default to deferred. Run the same mixed scene in separate forward and deferred starts. Verify a project extension using an unused reference. Roll back by selecting the forward script at startup, preserving the scene and material instances.

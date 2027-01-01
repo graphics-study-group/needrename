@@ -344,7 +344,7 @@ The manifest tells the offline checker how to resolve imports. Runtime imports u
 
 See [Materials and render pipelines](materials_and_render_pipelines.md) for the current material lookup path and the fullscreen and deferred rendering architecture.
 
-[RenderGraphFacade](../engine/Framework/Script/Render/RenderGraphFacade.cpp) adapts the Pipeline VM to the renderer. A pipeline exports a table with `BuildGraph(self, rg)`. The [default pipeline](../builtin_assets/pipeline/default_pipeline.luau) describes resources and passes and finishes with `rg:Build(present)`. See the [render script reference](../docs/render_pipeline_scripts.md) for pass descriptors.
+[RenderGraphFacade](../engine/Framework/Script/Render/RenderGraphFacade.cpp) adapts the Pipeline VM to the renderer. A pipeline exports a table with `BuildGraph(self, rg)`. The [forward pipeline](../builtin_assets/pipeline/forward_pipeline.luau) describes resources and passes and finishes with `rg:Build(present)`. See the [render script reference](../docs/render_pipeline_scripts.md) for pass descriptors.
 
 ```mermaid
 sequenceDiagram
@@ -376,7 +376,7 @@ The graph retains functions from the VM that built it. Builder and command proxi
 | An Inspector edit disappears | Play state and [override storage](../engine/Framework/Script/Component/ScriptPropertyBag.cpp) | `script_asset_test` |
 | A reflected member is missing | Type opt-in, member annotation, generated fragment and registry | `script_runtime_test` |
 | A callback fails or a handle expires | Protected call traceback and owner lifetime | `script_pcall_test`, `script_runtime_test` |
-| A render pass stops executing | Expired `rg` or `cmd`, callback diagnostic and graph retirement | `script_pipeline_test`, `default_pipeline_test` |
+| A render pass stops executing | Expired `rg` or `cmd`, callback diagnostic and graph retirement | `script_pipeline_test`, `forward_pipeline_test` |
 | Runtime and completion disagree | Environment, generated declarations and handwritten service signatures | `luau_analyze_game_scripts`, `luau_analyze_pipeline_scripts`, `luau_analyze_invalid_api` |
 
 After following the [Windows setup](../docs/build_instructions/windows_msvc.md), run the following commands from the repository root. The [Linux guide](../docs/build_instructions/linux.md) covers the other native toolchain.
@@ -384,7 +384,7 @@ After following the [Windows setup](../docs/build_instructions/windows_msvc.md),
 ```powershell
 cmake --preset msvc
 cmake --build --preset msvc-debug
-ctest --preset msvc-debug -R "script_|default_pipeline|luau_analyze" --output-on-failure
+ctest --preset msvc-debug -R "script_|forward_pipeline|luau_analyze" --output-on-failure
 ```
 
 ### Parallel execution is future work

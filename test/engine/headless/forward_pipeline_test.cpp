@@ -35,7 +35,7 @@ namespace {
 
     void Check(bool condition, const std::string &what) {
         if (!condition) {
-            std::cerr << "default_pipeline_test FAILED: " << what << std::endl;
+            std::cerr << "forward_pipeline_test FAILED: " << what << std::endl;
             g_failures++;
         }
     }
@@ -118,7 +118,7 @@ namespace {
         }
     }
 
-    constexpr const char *DEFAULT_PIPELINE_SUBPATH = "pipeline/default_pipeline.asset";
+    constexpr const char *FORWARD_PIPELINE_SUBPATH = "pipeline/forward_pipeline.asset";
 } // namespace
 
 int main() {
@@ -127,7 +127,7 @@ int main() {
         .resol_x = 640,
         .resol_y = 360,
         .headless = true,
-        .title = "Default Pipeline Test",
+        .title = "Forward Pipeline Test",
     };
     auto main_class = MainClass::GetInstance();
     main_class->Initialize(&options, SDL_INIT_VIDEO, SDL_LOG_PRIORITY_INFO);
@@ -137,24 +137,24 @@ int main() {
     auto *database = dynamic_cast<FileSystemDatabase *>(&main_class->GetSystem<AssetDatabase>());
     Check(database != nullptr, "the asset database is a file-system database");
 
-    const AssetPath pipeline_path{AssetPath::k_scheme_builtin, DEFAULT_PIPELINE_SUBPATH};
+    const AssetPath pipeline_path{AssetPath::k_scheme_builtin, FORWARD_PIPELINE_SUBPATH};
     Check(
         database->GetGUID(pipeline_path).has_value(),
-        "the builtin mount registered builtin://" + std::string{DEFAULT_PIPELINE_SUBPATH}
+        "the builtin mount registered builtin://" + std::string{FORWARD_PIPELINE_SUBPATH}
     );
 
     AssetRef pipeline_ref = database->GetNewAssetRef(pipeline_path);
     auto *pipeline_asset = pipeline_ref.as<ScriptAsset>();
-    Check(pipeline_asset != nullptr, "the default pipeline asset loads as a script asset");
+    Check(pipeline_asset != nullptr, "the forward pipeline asset loads as a script asset");
     Check(
-        pipeline_asset != nullptr && pipeline_asset->m_name == "default_pipeline",
-        "the default pipeline asset names its class"
+        pipeline_asset != nullptr && pipeline_asset->m_name == "forward_pipeline",
+        "the forward pipeline asset names its class"
     );
     std::string syntax_error;
     Check(
         pipeline_asset != nullptr
             && CompileScriptSource(pipeline_asset->GetSource(), pipeline_asset->m_name, syntax_error),
-        "the default pipeline script compiles"
+        "the forward pipeline script compiles"
     );
 
     const AttachmentUtils::ColorClearValue background{0.05f, 0.06f, 0.08f, 1.0f};
@@ -181,7 +181,7 @@ int main() {
 
     {
         main_class->SetPipelineBackgroundColor(background.r, background.g, background.b);
-        Check(main_class->InstallDefaultPipeline(), "the default pipeline installs through MainClass");
+        Check(main_class->InstallPipelineScript(pipeline_ref), "the forward pipeline installs through MainClass");
         RenderGraph *graph = main_class->GetRenderGraph();
         const auto previous_present = main_class->GetFinalColorAttachmentId();
         Check(!main_class->InstallPipelineScript(AssetRef{}), "invalid pipeline rejected");
@@ -189,9 +189,9 @@ int main() {
             graph == main_class->GetRenderGraph() && previous_present == main_class->GetFinalColorAttachmentId(),
             "failed replacement preserves the installed graph and presentation handle"
         );
-        Check(graph != nullptr, "the installed default graph is reachable");
+        Check(graph != nullptr, "the installed forward graph is reachable");
         if (graph != nullptr) {
-            CheckPassStructure(*graph, ExpectedPasses(), "installed default pipeline");
+            CheckPassStructure(*graph, ExpectedPasses(), "installed forward pipeline");
 
             for (int frame = 0; frame < 3; frame++) {
                 if (system->StartFrame() == std::numeric_limits<uint32_t>::max()) {
@@ -200,7 +200,7 @@ int main() {
                 system->GetFrameManager().BeginMainCommandBuffer();
                 graph->RecordAllPasses(system->GetFrameManager().GetMainEncoder());
                 auto *present = graph->GetInternalTextureResource(main_class->GetFinalColorAttachmentId());
-                Check(present != nullptr, "the default pipeline's present texture resolves");
+                Check(present != nullptr, "the forward pipeline's present texture resolves");
                 if (present == nullptr) {
                     break;
                 }
@@ -231,7 +231,7 @@ int main() {
             skip_error,
             no_compute
         );
-        Check(skip_graph != nullptr, "the default pipeline builds with the compute passes skipped: " + skip_error);
+        Check(skip_graph != nullptr, "the forward pipeline builds with the compute passes skipped: " + skip_error);
         if (skip_graph != nullptr) {
             const std::vector<std::string> expected_skipped{
                 "Virtual Source [buffer:1 ]",
@@ -255,7 +255,7 @@ int main() {
             overlay_error,
             with_overlay
         );
-        Check(overlay_graph != nullptr, "the default pipeline builds with a GUI overlay: " + overlay_error);
+        Check(overlay_graph != nullptr, "the forward pipeline builds with a GUI overlay: " + overlay_error);
         if (overlay_graph != nullptr) {
             auto expected_overlay = ExpectedPasses();
             expected_overlay.emplace_back("GUI Overlay pass [color_attachment ]");
@@ -264,9 +264,9 @@ int main() {
     }
 
     if (g_failures != 0) {
-        std::cerr << "default_pipeline_test: " << g_failures << " failure(s)" << std::endl;
+        std::cerr << "forward_pipeline_test: " << g_failures << " failure(s)" << std::endl;
         return 1;
     }
-    std::cout << "default_pipeline_test PASSED" << std::endl;
+    std::cout << "forward_pipeline_test PASSED" << std::endl;
     return 0;
 }
