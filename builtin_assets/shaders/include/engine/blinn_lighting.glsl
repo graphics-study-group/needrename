@@ -26,13 +26,9 @@ vec4 lightBlinn(vec3 frag_position, vec3 frag_normal, vec3 base_color, vec3 ambi
 
     // Process non-casting lights
     for (int i = 0; i < scene.noncasting_light_count; ++i) {
-        // Get normalized incident vector pointing from the light source
-        vec3 incident_vs = vec3(0.0);
-        if (scene.noncasting_lights.light_source[i].w == 0.0) // 0: directional light
-            incident_vs = normalize(mat3(camera.cameras[pc.camera_id].view) * scene.noncasting_lights.light_source[i].xyz);
-        else if (scene.noncasting_lights.light_source[i].w != 0.0) // 1: point light
-            incident_vs = normalize((camera.cameras[pc.camera_id].view * vec4(frag_position - scene.noncasting_lights.light_source[i].xyz, 1.0)).xyz);
-
+        vec3 worldL, light_color;
+        if (!sampleAdditionalLight(i, frag_position, geometric_normal, worldL, light_color)) continue;
+        vec3 incident_vs = -mat3(camera.cameras[pc.camera_id].view) * worldL;
         // Calculate diffuse coefficient
         float diffuse_coef = max(0.0, dot(-incident_vs, normal_vs));
 
@@ -49,7 +45,7 @@ vec4 lightBlinn(vec3 frag_position, vec3 frag_normal, vec3 base_color, vec3 ambi
         }
 
         // Calculate light color
-        vec3 light_color = scene.noncasting_lights.light_color[i].rgb;
+
         vec3 light = diffuse_coef * base_color * light_color + (specular_coef * specular.rgb) * base_color * light_color;
         totalLight += light;
     }

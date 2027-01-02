@@ -7,6 +7,7 @@
 
 #include <glm.hpp>
 #include <memory>
+#include <span>
 
 namespace vk {
     class DescriptorSet;
@@ -88,7 +89,7 @@ namespace Engine {
             }
 
             /**
-             * @brief Maximal non-casting lights available to the shader.
+             * @brief Maximum additional lights, including shadowed points.
              *
              * Affects uniform buffer size.
              *
@@ -96,12 +97,33 @@ namespace Engine {
              * be modified accordingly if this constant is changed.
              */
             static constexpr uint32_t MAX_NON_SHADOW_CASTING_LIGHTS = 16;
+            static constexpr uint32_t MAX_POINT_SHADOW_LIGHTS = 4;
+            static constexpr uint32_t POINT_SHADOW_FACES = 6;
+            static constexpr uint32_t POINT_SHADOW_SIZE = 512;
+            static constexpr uint32_t POINT_SHADOW_BORDER = 2;
+            static constexpr uint32_t POINT_LAYERS = MAX_POINT_SHADOW_LIGHTS * POINT_SHADOW_FACES;
+            /// A point stores a position. A directional stores its incident direction.
+            struct AdditionalLight {
+                glm::vec3 source{}, intensity{};
+                float range{10};
+                bool point{}, request_shadow{};
+            };
+            void SetAdditionalLights(std::span<const AdditionalLight>) noexcept;
+            std::span<const AdditionalLight> GetAdditionalLights() const noexcept;
+            /// Range, inverse squared range, near plane and one-based shadow slot (zero when unassigned).
+            glm::vec4 GetPointParams(uint32_t index) const noexcept;
+            uint32_t GetPointShadowCount() const noexcept;
+            glm::mat4 GetPointVP(uint32_t layer) const noexcept;
 
+        private:
+            void PackAdditionalLights() noexcept;
+
+        public:
             /**
              * @brief Initial reservation of model matrices stored in the scene buffer.
              *
              * This determines the size of the model matrix storage buffer at
-             * set 0 binding 2 when the manager is created. It is an initial
+             * set 0 binding 3 when the manager is created. It is an initial
              * reservation rather than a cap: the buffer grows in place on
              * demand through `EnsureModelMatricesCapacity`, and should be large
              * enough that the early frames do not reallocate repeatedly.
@@ -193,8 +215,8 @@ namespace Engine {
              */
             glm::mat4 GetLightCascadeMatrix(uint32_t index, uint32_t cascade) const noexcept;
 
-            /// @todo unimplemented
-            void SetLightPoint(uint32_t index, glm::vec3 direction, glm::vec3 intensity, float radius) noexcept;
+            /// @brief Request shadows at an additional light index.
+            void SetLightPoint(uint32_t index, glm::vec3 position, glm::vec3 intensity, float radius) noexcept;
 
             /// @todo unimplemented
             void SetLightCone(
@@ -230,6 +252,9 @@ namespace Engine {
              *         import it.
              */
             RenderTargetTexture &GetShadowMapTexture(uint32_t index) noexcept;
+
+            /// @brief Borrow the six depth layers per point shadow slot.
+            RenderTargetTexture &GetPointShadowMapTexture() noexcept;
 
             /**
              * @brief Set a shadow-casting light to be bound to a light component.
@@ -316,7 +341,9 @@ namespace Engine {
              * @brief Get the descriptor set pointing to the resources
              * of the current frame-in-flight.
              */
-            Rhi::DescriptorSetHandle GetLightDescriptorSet(uint32_t frame_in_flight) const noexcept;
+            Rhi::DescriptorSetHandle GetLightDescriptorSet(
+                uint32_t frame_in_flight, uint32_t shadow_mask = 1
+            ) const noexcept;
 
             /**
              * @brief Say whether the frame is recording a pass that writes a shadow map.

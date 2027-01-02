@@ -7,7 +7,6 @@
 #include <memory>
 #include <random>
 #include <unordered_map>
-#include <unordered_set>
 
 namespace Engine {
     class SystemManager;
@@ -47,6 +46,26 @@ namespace Engine {
 
         /** @brief Get the active camera, or nullptr if absent. */
         std::shared_ptr<Camera> GetActiveCamera() const noexcept;
+
+        enum class LightAdmission {
+            Unavailable,
+            Admitted,
+            Invalid,
+            Overflow
+        };
+        struct LightState {
+            LightAdmission admission{};
+            float range{};
+            bool clamped{};
+            bool demoted{};
+            bool projection_failed{};
+            bool shadow_overflow{};
+            int index{-1};
+            int shadow_slot{-1};
+        };
+
+        /** @brief Return the last frame's assignment for a scene-qualified light. */
+        LightState GetLightState(ComponentHandle handle) const noexcept;
 
         /**
          * @brief Find the main scene shadow caster.
@@ -116,8 +135,7 @@ namespace Engine {
          */
         void UpdateLightData(RenderSystemState::SceneDataManager &scene_data_manager);
 
-        /** @brief Lights with an active shadow-caster conflict warning. */
-        std::unordered_set<uint32_t> m_demoted_shadow_lights{};
+        std::unordered_map<uint64_t, LightState> m_light_states{};
     };
 } // namespace Engine
 #endif // FRAMEWORK_WORLD_WORLDSYSTEM_INCLUDED

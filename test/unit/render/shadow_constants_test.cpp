@@ -100,6 +100,10 @@ int main() {
     CheckDefineEquals(scene_header, "MAX_SHADOW_CASCADES", SceneDataManager::MAX_SHADOW_CASCADES);
     CheckDefineEquals(scene_header, "MAX_NON_SHADOW_CASTING_LIGHTS", SceneDataManager::MAX_NON_SHADOW_CASTING_LIGHTS);
 
+    CheckDefineEquals(scene_header, "MAX_POINT_SHADOW_LIGHTS", SceneDataManager::MAX_POINT_SHADOW_LIGHTS);
+    CheckDefineEquals(scene_header, "POINT_SHADOW_FACES", SceneDataManager::POINT_SHADOW_FACES);
+    CheckDefineEquals(scene_header, "POINT_SHADOW_SIZE", SceneDataManager::POINT_SHADOW_SIZE);
+    CheckDefineEquals(scene_header, "POINT_SHADOW_BORDER", SceneDataManager::POINT_SHADOW_BORDER);
     // The shadow sampling turns texel counts into world and uv offsets with this one.
     CheckFloatDefineEquals(shadow_header, "SHADOWMAP_SIZE", static_cast<float>(SceneDataManager::SHADOWMAP_SIZE));
 

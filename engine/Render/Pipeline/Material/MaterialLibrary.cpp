@@ -239,7 +239,9 @@ namespace Engine {
         // The pipeline is not found -> try create from asset
         auto asset_itr = pimpl->pipeline_asset_table.find(tag);
         if (asset_itr == pimpl->pipeline_asset_table.end()) {
-            SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Cannot find pipeline tagged %s", tag.c_str());
+            // Existing custom libraries opt in to point depth draws with a separate vertex contract.
+            if (tag != "PointShadowmap")
+                SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Cannot find pipeline tagged %s", tag.c_str());
             return nullptr;
         }
 

@@ -63,12 +63,9 @@ vec4 lightPbr(vec3 frag_position, vec3 frag_normal, vec3 shadingNormal, vec3 alb
     vec3 directLighting = vec3(0);
     for(int i = 0; i < scene.noncasting_light_count; ++i)
     {
-        vec3 Li = vec3(0.0f);
-        if (scene.noncasting_lights.light_source[i].w == 0.0) // 0: directional light
-            Li = normalize(mat3(camera.cameras[pc.camera_id].view) * -scene.noncasting_lights.light_source[i].xyz);
-        else if (scene.noncasting_lights.light_source[i].w != 0.0) // 1: point light
-            Li = normalize((camera.cameras[pc.camera_id].view * vec4(scene.noncasting_lights.light_source[i].xyz - frag_position, 0.0)).xyz);
-        vec3 Lradiance = scene.noncasting_lights.light_color[i].rgb;
+        vec3 worldL, Lradiance;
+        if (!sampleAdditionalLight(i, frag_position, geometric_normal, worldL, Lradiance)) continue;
+        vec3 Li = mat3(camera.cameras[pc.camera_id].view) * worldL;
         vec3 Lh = normalize(Li + Lo);
 
         float cosLi = max(0.0, dot(N, Li));

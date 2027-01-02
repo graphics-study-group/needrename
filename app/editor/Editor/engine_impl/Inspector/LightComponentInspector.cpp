@@ -48,50 +48,59 @@ namespace Editor {
             ImGui::ColorEdit3("Color", &light.m_color[0]);
             ImGui::DragFloat("Intensity", &light.m_intensity, 0.05f, 0.0f, 1000.0f);
 
-            // Each light's flag is its own: the editor never clears another light's
-            // Cast Shadow, so an ambiguous scene stays visible instead of being
-            // repaired behind the user's back. The role only exists for directional
-            // lights, so the checkbox is not offered for the other types.
-            if (light.m_type == Engine::LightType::Directional) {
-                bool cast_shadow = light.m_cast_shadow;
-                if (ImGui::Checkbox("Cast Shadow", &cast_shadow)) {
-                    light.m_cast_shadow = cast_shadow;
+            if (light.m_type != Engine::LightType::Spot) ImGui::Checkbox("Cast Shadow", &light.m_cast_shadow);
+            if (light.m_type == Engine::LightType::Point) {
+                ImGui::DragFloat("Range", &light.m_range, 0.05f, 0.01f, 10000.0f);
+                const auto state =
+                    Engine::MainClass::GetInstance()->GetSystem<Engine::WorldSystem>().GetLightState(light.GetHandle());
+                using Admission = Engine::WorldSystem::LightAdmission;
+                if (state.clamped) ImGui::TextColored(WARNING_COLOR, "Effective range %.2f", state.range);
+                if (state.admission == Admission::Invalid)
+                    ImGui::TextColored(WARNING_COLOR, "Invalid position or range");
+                else if (state.admission == Admission::Overflow)
+                    ImGui::TextColored(WARNING_COLOR, "Additional light limit reached");
+                else if (!light.m_cast_shadow) ImGui::TextDisabled("Point shadows disabled");
+                else if (state.shadow_overflow)
+                    ImGui::TextColored(WARNING_COLOR, "Point shadow limit reached. Direct lighting only.");
+                else if (state.projection_failed) ImGui::TextColored(WARNING_COLOR, "Invalid shadow projection");
+                else if (state.shadow_slot >= 0)
+                    ImGui::TextColored(HOLDER_LABEL_COLOR, "Point shadow slot %d", state.shadow_slot);
+                else ImGui::TextDisabled("Waiting for scene update");
+            } else if (light.m_type == Engine::LightType::Spot) {
+                ImGui::TextDisabled("Spot lights are unsupported.");
+            } else {
+                Engine::LightComponent *holder = FindShadowHolder();
+                const bool is_holder = holder == &light;
+                if (is_holder) {
+                    ImGui::TextColored(HOLDER_LABEL_COLOR, "This light is the scene's directional shadow caster.");
+                } else if (holder != nullptr && light.m_cast_shadow) {
+                    // The one-line warning for a flagged light that loses the role.
+                    ImGui::TextColored(
+                        WARNING_COLOR,
+                        "Cast Shadow has no effect here: \"%s\" holds the shadow-caster role (it was created earlier).",
+                        LightName(*holder)
+                    );
+                } else if (holder != nullptr) {
+                    ImGui::TextColored(NOTICE_COLOR, "Directional shadows are cast by \"%s\".", LightName(*holder));
+                } else {
+                    ImGui::TextColored(INACTIVE_NOTICE_COLOR, "No directional light in this scene casts shadows.");
                 }
-            } else {
-                ImGui::TextDisabled("Only directional lights cast shadows.");
-            }
 
-            Engine::LightComponent *holder = FindShadowHolder();
-            const bool is_holder = holder == &light;
-            if (is_holder) {
-                ImGui::TextColored(HOLDER_LABEL_COLOR, "This light is the scene's shadow-casting light.");
-            } else if (holder != nullptr && light.m_cast_shadow) {
-                // The one-line warning for a flagged light that loses the role.
-                ImGui::TextColored(
-                    WARNING_COLOR,
-                    "Cast Shadow has no effect here: \"%s\" holds the shadow-caster role (it was created earlier).",
-                    LightName(*holder)
-                );
-            } else if (holder != nullptr) {
-                ImGui::TextColored(NOTICE_COLOR, "Shadows are cast by \"%s\".", LightName(*holder));
-            } else {
-                ImGui::TextColored(INACTIVE_NOTICE_COLOR, "No directional light in this scene casts shadows.");
+                // Shadow settings are editable on the holder only. A non-holder keeps
+                // its values, which apply again when the role comes back.
+                ImGui::BeginDisabled(!is_holder);
+                ImGui::DragFloat("Shadow distance", &light.m_shadow_distance, 0.5f, 0.001f, 10000.0f);
+                int cascade_count = static_cast<int>(light.m_cascade_count);
+                if (ImGui::SliderInt(
+                        "Cascade count",
+                        &cascade_count,
+                        1,
+                        static_cast<int>(Engine::RenderSystemState::SceneDataManager::MAX_SHADOW_CASCADES)
+                    )) {
+                    light.m_cascade_count = static_cast<uint32_t>(cascade_count);
+                }
+                ImGui::EndDisabled();
             }
-
-            // Shadow settings are editable on the holder only. A non-holder keeps
-            // its values, which apply again when the role comes back.
-            ImGui::BeginDisabled(!is_holder);
-            ImGui::DragFloat("Shadow distance", &light.m_shadow_distance, 0.5f, 0.001f, 10000.0f);
-            int cascade_count = static_cast<int>(light.m_cascade_count);
-            if (ImGui::SliderInt(
-                    "Cascade count",
-                    &cascade_count,
-                    1,
-                    static_cast<int>(Engine::RenderSystemState::SceneDataManager::MAX_SHADOW_CASCADES)
-                )) {
-                light.m_cascade_count = static_cast<uint32_t>(cascade_count);
-            }
-            ImGui::EndDisabled();
 
             ImGui::TreePop();
         }

@@ -47,6 +47,7 @@ declare extern type RenderGraphBuilder with
     function ImportShadowCascade(self, slot: number): number
     -- Returns all reserved shadow cascade handles.
     function AddShadowCascadePasses(self, add_passes: boolean?, add_draws: boolean?): { number }
+    function AddSceneShadowPasses(self, add_passes: boolean?, add_draws: boolean?): { number }
     function AddPass(self, spec: RenderPassSpec)
     -- Select the texture to present.
     function Build(self, present: number)

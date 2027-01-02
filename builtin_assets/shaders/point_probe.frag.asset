@@ -1,0 +1,20 @@
+{
+    "%main_data": {
+        "%type": "Engine::ShaderAsset",
+        "Asset::m_guid": "9a0c571c-4aab-4df9-bb0f-a54eaaef060d",
+        "ShaderAsset::m_name": "point_probe.frag",
+        "ShaderAsset::m_entry_point": "main",
+        "ShaderAsset::shaderType": "Fragment",
+        "ShaderAsset::storeType": "GLSL",
+        "glsl_extra_data_id": 0,
+        "binary_extra_data_id": 1
+    },
+    "%extra_data": [
+        {
+            "%extension": ".glsl"
+        },
+        {
+            "%extension": ".spv"
+        }
+    ]
+}

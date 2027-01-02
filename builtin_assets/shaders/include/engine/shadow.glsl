@@ -178,4 +178,42 @@ float calculateShadow(
     return shadow;
 }
 
-#endif // SHADOW_GLSL_INCLUDED
+float pointVisibility(vec4 params, vec3 position, vec3 normal, vec3 source) {
+    if (params.w == 0.0) return 1.0;
+    vec3 a = abs(position - source);
+    float m = max(a.x, max(a.y, a.z));
+    if (m <= params.z) return 1.0;
+    vec3 biased = position + normal * (2.0 * m / float(POINT_SHADOW_SIZE - 2 * POINT_SHADOW_BORDER));
+    vec3 delta = biased - source;
+    a = abs(delta);
+    int axis = a.x >= a.y && a.x >= a.z ? 0 : (a.y >= a.z ? 1 : 2);
+    int face = 2 * axis + (delta[axis] < 0.0 ? 1 : 0);
+    int layer = (int(params.w) - 1) * POINT_SHADOW_FACES + face;
+    vec4 clip = scene.point_vp[layer] * vec4(biased, 1.0);
+    if (clip.w <= 0.0 || clip.z <= 0.0 || clip.z >= clip.w) return 1.0;
+    vec4 transformUV = scene.point_uv_scale_bias;
+    vec2 uv = clip.xy / clip.w * transformUV.xy + transformUV.zw;
+    if (any(lessThan(uv, vec2(0))) || any(greaterThan(uv, vec2(1)))) return 1.0;
+    return texture(point_shadowmap, vec4(uv, float(layer), clip.z / clip.w));
+}
+
+bool sampleAdditionalLight(int i, vec3 P, vec3 geometricNormal, out vec3 L, out vec3 radiance) {
+    vec4 source = scene.noncasting_lights.light_source[i];
+    radiance = scene.noncasting_lights.light_color[i].rgb;
+    if (source.w == 0.0) {
+        if (dot(source.xyz, source.xyz) == 0.0) return false;
+        L = normalize(-source.xyz);
+        return true;
+    }
+    vec4 params = scene.point_params[i];
+    vec3 delta = source.xyz - P;
+    float d2 = dot(delta, delta);
+    if (d2 <= 1e-12 || d2 >= params.x * params.x) return false;
+    L = delta * inversesqrt(d2);
+    float q = d2 * params.y;
+    float w = max(0.0, 1.0 - q * q);
+    radiance *= w * w / max(d2, 0.01) * pointVisibility(params, P, geometricNormal, source.xyz);
+    return true;
+}
+
+#endif

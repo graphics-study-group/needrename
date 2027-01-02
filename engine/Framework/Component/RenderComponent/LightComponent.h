@@ -28,6 +28,8 @@ namespace Engine {
         REFL_SER_ENABLE float m_intensity{5.0f};
         REFL_SER_ENABLE LightType m_type{LightType::Directional};
         REFL_SER_ENABLE bool m_cast_shadow{true};
+        /// @brief Point light illumination and shadow radius in world units.
+        REFL_SER_ENABLE float m_range{10.0f};
         /// @brief Distance from the camera that this light's shadows reach, in world units.
         /// @details Clamped to a positive value when the cascades are fitted.
         REFL_SER_ENABLE float m_shadow_distance{100.0f};

@@ -8,6 +8,7 @@
 #include "Rhi/Resource/DescriptorArena.h"
 #include <Rhi/Buffer/IndexedBuffer.h>
 
+#include "Render/Shadow/PointShadowViews.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <cmath>
@@ -97,16 +98,24 @@ namespace Engine::RenderSystemState {
                 uint32_t non_shadow_casting_light_count;
                 ShadowCastingLightUniformBuffer shadow_casting;
                 NonShadowCastingLightUniformBuffer non_shadow_casting;
+                alignas(16) glm::vec4 point_params[MAX_NON_SHADOW_CASTING_LIGHTS]{};
+                alignas(16) glm::mat4 point_vp[POINT_LAYERS]{};
+                alignas(16) glm::vec4 point_uv_scale_bias{ShadowUvScaleBias()};
             };
 
             static_assert(
-                sizeof(LightUniformBuffer) == 864 && offsetof(LightUniformBuffer, shadow_casting) == 16
+                sizeof(LightUniformBuffer) == 2672 && offsetof(LightUniformBuffer, point_params) == 864
+                    && offsetof(LightUniformBuffer, point_vp) == 1120
+                    && offsetof(LightUniformBuffer, point_uv_scale_bias) == 2656
+                    && offsetof(LightUniformBuffer, shadow_casting) == 16
                     && offsetof(LightUniformBuffer, non_shadow_casting) == 352,
                 "LightUniformBuffer must match the std140 layout of PerSceneUniform"
             );
 
             // Light data
             LightUniformBuffer light_front_buffer{};
+            std::array<AdditionalLight, MAX_NON_SHADOW_CASTING_LIGHTS> additional{};
+            uint32_t point_count{};
             std::unique_ptr<Rhi::IndexedBuffer> light_back_buffer{};
             std::array<std::weak_ptr<void>, MAX_SHADOW_CASTING_LIGHTS + MAX_NON_SHADOW_CASTING_LIGHTS>
                 bound_light_components{};
@@ -119,9 +128,11 @@ namespace Engine::RenderSystemState {
             Rhi::DescriptorSetLayoutRef scene_descriptor_set_layout{};
             Rhi::PipelineLayoutHandle scene_common_pipeline_layout{};
             std::array<Rhi::DescriptorSetHandle, FrameManager::FRAMES_IN_FLIGHT> scene_descriptor_sets{};
-            /// The same set with the fallback light map in place of every shadow map, bound while
-            /// a shadow map is the pass's depth attachment.
-            std::array<Rhi::DescriptorSetHandle, FrameManager::FRAMES_IN_FLIGHT> scene_sets_without_shadow_maps{};
+            std::array<decltype(scene_descriptor_sets), 3> alternate_sets{};
+            std::unique_ptr<RenderTargetTexture> point_map, point_fallback;
+            auto &Sets(uint32_t mask) {
+                return mask == 3 ? scene_descriptor_sets : alternate_sets[mask];
+            }
             /// Whether the frame is recording a pass that writes a shadow map.
             bool shadow_pass_active{false};
 
@@ -187,6 +198,14 @@ namespace Engine::RenderSystemState {
                             .type = Rhi::DescriptorType::StorageBuffer,
                             .count = 1,
                             .storage_read_only = true
+                        },
+                        Rhi::DescriptorBinding{
+                            .binding = 4,
+                            .type = Rhi::DescriptorType::CombinedImageSampler,
+                            .count = 1,
+                            .immutable_sampler = immutable_samplers[0],
+                            .sample_type = Rhi::TextureSampleType::Depth,
+                            .view_dimension = Rhi::TextureViewDimension::D2Array
                         }
                     };
                 }
@@ -210,8 +229,9 @@ namespace Engine::RenderSystemState {
                 // already establishes.
 #if defined(ENGINE_RHI_BACKEND_VULKAN)
                 for (uint32_t i = 0; i < scene_descriptor_sets.size(); i++) {
-                    scene_descriptor_sets[i] =
-                        arena.AcquireRawSet(scene_descriptor_set_layout, std::format("Desc Set - Scene FIF {}", i));
+                    for (uint32_t mask = 0; mask < 4; ++mask)
+                        Sets(mask)[i] =
+                            arena.AcquireRawSet(scene_descriptor_set_layout, std::format("Desc Set - Scene FIF {}", i));
                 }
 #endif // ENGINE_RHI_BACKEND_VULKAN
                 // Allocate the back buffer for lights.
@@ -293,60 +313,81 @@ namespace Engine::RenderSystemState {
                     assert(shadow_maps[slot] && "Shadow map storage must exist for every budgeted slot.");
                 }
 
-                // Write out descriptors
-                std::vector<Rhi::WriteDescriptorSet> writes(scene_descriptor_sets.size());
-                for (uint32_t i = 0; i < scene_descriptor_sets.size(); i++) {
-                    writes[i].set = scene_descriptor_sets[i];
-                    writes[i].binding = 0;
-                    writes[i].type = Rhi::DescriptorType::UniformBuffer;
-                    writes[i].buffer = light_back_buffer->GetBuffer();
-                    writes[i].offset = light_back_buffer->GetSliceOffset(i);
-                    writes[i].range = light_back_buffer->GetSliceSize();
-                }
-#if defined(ENGINE_RHI_BACKEND_VULKAN)
-                device_context->UpdateDescriptorSets(writes);
-#else
-                // This backend creates the set with its contents, so both bindings are named here and
-                // the shadow array is filled per frame in UploadSceneData.
-                for (uint32_t i = 0; i < scene_descriptor_sets.size(); i++) {
-                    const Rhi::ResolvedBinding bindings[3] = {
-                        Rhi::ResolvedBinding{
-                            .binding = 0,
-                            .type = Rhi::DescriptorType::UniformBuffer,
-                            .buffer = light_back_buffer->GetBufferRef(),
-                            .offset = static_cast<size_t>(light_back_buffer->GetSliceOffset(i)),
-                            .range = static_cast<size_t>(light_back_buffer->GetSliceSize())
+                auto make_point_map = [&](uint32_t size, const char *name) {
+                    return RenderTargetTexture::CreateUnique(
+                        system.GetDeviceContext(),
+                        RenderTargetTexture::RenderTargetTextureDesc{
+                            .dimensions = 2,
+                            .width = size,
+                            .height = size,
+                            .depth = 1,
+                            .mipmap_levels = 1,
+                            .array_layers = POINT_LAYERS,
+                            .format = RenderTargetTexture::RTTFormat::D32SFLOAT,
+                            .multisample = 1,
+                            .is_cube_map = false
                         },
-                        Rhi::ResolvedBinding{
-                            .binding = 1,
-                            .type = Rhi::DescriptorType::CombinedImageSampler,
-                            .image_view = default_light_map->GetViewRef({})
-                        },
-                        Rhi::ResolvedBinding{
-                            .binding = 3,
-                            .type = Rhi::DescriptorType::StorageBuffer,
-                            .buffer = model_matrices_buffer->GetBufferRef(),
-                            .offset = 0,
-                            .range = static_cast<size_t>(model_matrices_buffer->GetSize())
-                        }
-                    };
-                    scene_descriptor_sets[i] = arena.Acquire(scene_descriptor_set_layout, 0, false, false, bindings);
-                }
-#endif
+                        Rhi::Texture::SamplerDesc{},
+                        name
+                    );
+                };
+                point_map = make_point_map(POINT_SHADOW_SIZE, "Point Shadow");
+                point_fallback = make_point_map(4, "Point Shadow Fallback");
+                system.GetFrameManager().GetSubmissionHelper().EnqueueTextureClear(*point_fallback, 1.0f);
+                for (uint32_t i = 0; i < scene_descriptor_sets.size(); ++i) RefreshSets(i);
+            }
 
-                // Write model matrices buffer descriptor (binding 3)
-                {
-                    std::vector<Rhi::WriteDescriptorSet> mm_writes(scene_descriptor_sets.size());
-                    for (uint32_t i = 0; i < scene_descriptor_sets.size(); i++) {
-                        mm_writes[i].set = scene_descriptor_sets[i];
-                        mm_writes[i].binding = 3;
-                        mm_writes[i].type = Rhi::DescriptorType::StorageBuffer;
-                        mm_writes[i].buffer = model_matrices_buffer->GetBuffer();
-                        mm_writes[i].offset = 0;
-                        mm_writes[i].range = model_matrices_buffer->GetSize();
-                    }
+            void RefreshSets(uint32_t frame) {
+                for (uint32_t mask = 0; mask < 4; ++mask) {
+                    auto &set = Sets(mask)[frame];
+                    auto &directional = (mask & 1) && light_front_buffer.shadow_casting_light_count
+                                            ? *shadow_maps[0]
+                                            : *default_light_map;
+                    auto &point = (mask & 2) && point_count ? *point_map : *point_fallback;
+                    const auto offset = static_cast<size_t>(light_back_buffer->GetSliceOffset(frame));
+                    const auto size = static_cast<size_t>(light_back_buffer->GetSliceSize());
+                    const auto model_size = static_cast<size_t>(model_matrices_buffer->GetSize());
 #if defined(ENGINE_RHI_BACKEND_VULKAN)
-                    device_context->UpdateDescriptorSets(mm_writes);
+                    std::vector<Rhi::WriteDescriptorSet> writes(4);
+                    for (auto &w : writes) w.set = set;
+                    writes[0].binding = 0;
+                    writes[0].type = Rhi::DescriptorType::UniformBuffer;
+                    writes[0].buffer = light_back_buffer->GetBuffer();
+                    writes[0].offset = offset;
+                    writes[0].range = size;
+                    writes[1].binding = 1;
+                    writes[1].type = Rhi::DescriptorType::CombinedImageSampler;
+                    writes[1].image_view = directional.GetImageView();
+                    writes[2].binding = 3;
+                    writes[2].type = Rhi::DescriptorType::StorageBuffer;
+                    writes[2].buffer = model_matrices_buffer->GetBuffer();
+                    writes[2].range = model_size;
+                    writes[3].binding = 4;
+                    writes[3].type = Rhi::DescriptorType::CombinedImageSampler;
+                    writes[3].image_view = point.GetImageView();
+                    device_context->UpdateDescriptorSets(writes);
+#else
+                    const Rhi::ResolvedBinding bindings[] = {
+                        {.binding = 0,
+                         .type = Rhi::DescriptorType::UniformBuffer,
+                         .buffer = light_back_buffer->GetBufferRef(),
+                         .offset = offset,
+                         .range = size},
+                        {.binding = 1,
+                         .type = Rhi::DescriptorType::CombinedImageSampler,
+                         .image_view = directional.GetViewRef({})},
+                        {.binding = 3,
+                         .type = Rhi::DescriptorType::StorageBuffer,
+                         .buffer = model_matrices_buffer->GetBufferRef(),
+                         .offset = 0,
+                         .range = model_size},
+                        {.binding = 4,
+                         .type = Rhi::DescriptorType::CombinedImageSampler,
+                         .image_view = point.GetViewRef({})}
+                    };
+                    set = device_context->GetDescriptorArena().Acquire(
+                        scene_descriptor_set_layout, 0, false, false, bindings
+                    );
 #endif
                 }
             }
@@ -454,8 +495,12 @@ namespace Engine::RenderSystemState {
         return pimpl->scene.light_front_buffer.shadow_casting.light_matrices[index * MAX_SHADOW_CASCADES + cascade];
     }
 
-    void SceneDataManager::SetLightPoint(uint32_t, glm::vec3, glm::vec3, float) noexcept {
-        assert(!"Unimplemented");
+    void SceneDataManager::SetLightPoint(
+        uint32_t index, glm::vec3 position, glm::vec3 intensity, float radius
+    ) noexcept {
+        if (index >= MAX_NON_SHADOW_CASTING_LIGHTS) return;
+        pimpl->scene.additional[index] = {position, intensity, radius, true, true};
+        PackAdditionalLights();
     }
 
     void SceneDataManager::SetLightCone(uint32_t, glm::vec3, glm::vec3, float, float) noexcept {
@@ -465,19 +510,17 @@ namespace Engine::RenderSystemState {
     void SceneDataManager::SetLightDirectionalNonShadowCasting(
         uint32_t index, glm::vec3 direction, glm::vec3 intensity
     ) noexcept {
-        assert(index < MAX_NON_SHADOW_CASTING_LIGHTS);
-        pimpl->scene.light_front_buffer.non_shadow_casting.light_source[index] =
-            glm::vec4(direction, 0.0f); // w = 0.0f for directional light
-        pimpl->scene.light_front_buffer.non_shadow_casting.light_color[index] = glm::vec4(intensity, 0.0f);
+        if (index >= MAX_NON_SHADOW_CASTING_LIGHTS) return;
+        pimpl->scene.additional[index] = {direction, intensity};
+        PackAdditionalLights();
     }
 
     void SceneDataManager::SetLightPointNonShadowCasting(
         uint32_t index, glm::vec3 position, glm::vec3 intensity
     ) noexcept {
-        assert(index < MAX_NON_SHADOW_CASTING_LIGHTS);
-        pimpl->scene.light_front_buffer.non_shadow_casting.light_source[index] =
-            glm::vec4(position, 1.0f); // w = 1.0f for point light
-        pimpl->scene.light_front_buffer.non_shadow_casting.light_color[index] = glm::vec4(intensity, 0.0f);
+        if (index >= MAX_NON_SHADOW_CASTING_LIGHTS) return;
+        pimpl->scene.additional[index] = {position, intensity, 10, true};
+        PackAdditionalLights();
     }
 
     RenderTargetTexture &SceneDataManager::GetShadowMapTexture(uint32_t index) noexcept {
@@ -525,7 +568,62 @@ namespace Engine::RenderSystemState {
     void SceneDataManager::SetLightCountNonShadowCasting(uint32_t count) noexcept {
         // Exactly the maximum is valid: the last light still has a slot.
         assert(count <= MAX_NON_SHADOW_CASTING_LIGHTS);
-        pimpl->scene.light_front_buffer.non_shadow_casting_light_count = count;
+        count = std::min(count, MAX_NON_SHADOW_CASTING_LIGHTS);
+        auto &data = pimpl->scene;
+        std::fill(data.additional.begin() + count, data.additional.end(), AdditionalLight{});
+        data.light_front_buffer.non_shadow_casting_light_count = count;
+        PackAdditionalLights();
+    }
+
+    void SceneDataManager::SetAdditionalLights(std::span<const AdditionalLight> lights) noexcept {
+        auto count = std::min<size_t>(lights.size(), MAX_NON_SHADOW_CASTING_LIGHTS);
+        std::copy_n(lights.begin(), count, pimpl->scene.additional.begin());
+        SetLightCountNonShadowCasting(static_cast<uint32_t>(count));
+    }
+
+    std::span<const SceneDataManager::AdditionalLight> SceneDataManager::GetAdditionalLights() const noexcept {
+        return {pimpl->scene.additional.data(), pimpl->scene.light_front_buffer.non_shadow_casting_light_count};
+    }
+
+    glm::vec4 SceneDataManager::GetPointParams(uint32_t i) const noexcept {
+        return i < MAX_NON_SHADOW_CASTING_LIGHTS ? pimpl->scene.light_front_buffer.point_params[i] : glm::vec4{};
+    }
+
+    uint32_t SceneDataManager::GetPointShadowCount() const noexcept {
+        return pimpl->scene.point_count;
+    }
+
+    glm::mat4 SceneDataManager::GetPointVP(uint32_t i) const noexcept {
+        return i < POINT_LAYERS ? pimpl->scene.light_front_buffer.point_vp[i] : glm::mat4{1};
+    }
+
+    void SceneDataManager::PackAdditionalLights() noexcept {
+        auto &data = pimpl->scene;
+        auto &ubo = data.light_front_buffer;
+        data.point_count = 0;
+        ubo.non_shadow_casting = {};
+        std::fill_n(ubo.point_params, MAX_NON_SHADOW_CASTING_LIGHTS, glm::vec4{});
+        for (uint32_t i = 0; i < ubo.non_shadow_casting_light_count; ++i) {
+            const auto &light = data.additional[i];
+            if (light.point) {
+                const auto p = light.source;
+                if (!(light.range > 0) || !std::isfinite(light.range) || !std::isfinite(p.x) || !std::isfinite(p.y)
+                    || !std::isfinite(p.z))
+                    continue;
+                float r = std::clamp(light.range, 0.01f, 10000.0f);
+                auto &params = ubo.point_params[i];
+                params = {r, 1.0f / (r * r), std::min(0.05f, 0.005f * r), 0};
+                if (light.request_shadow && data.point_count < MAX_POINT_SHADOW_LIGHTS) {
+                    auto views = BuildPointShadowViews(p, params.z, r);
+                    if (views) {
+                        std::copy(views->begin(), views->end(), ubo.point_vp + data.point_count * POINT_SHADOW_FACES);
+                        params.w = static_cast<float>(++data.point_count);
+                    }
+                }
+            }
+            ubo.non_shadow_casting.light_source[i] = glm::vec4(light.source, light.point ? 1.0f : 0.0f);
+            ubo.non_shadow_casting.light_color[i] = glm::vec4(light.intensity, 0);
+        }
     }
 
     void SceneDataManager::SetSkyboxMaterial(MaterialInstanceHandle material) noexcept {
@@ -545,96 +643,11 @@ namespace Engine::RenderSystemState {
         );
         pimpl->scene.light_back_buffer->FlushSlice(frame_in_flight);
 
-        // The shadow maps are an array binding, so each slot is one write. The
-        // manager owns every slot, so a used slot always has storage; the
-        // remaining slots keep sampling the fallback map and the shaders never
-        // read past the reported light count.
-        const auto shadow_casting_light_count = pimpl->scene.light_front_buffer.shadow_casting_light_count;
-        std::vector<Rhi::WriteDescriptorSet> writes;
-        writes.reserve(MAX_SHADOW_CASTING_LIGHTS + 1);
-        for (uint32_t i = 0; i < MAX_SHADOW_CASTING_LIGHTS; i++) {
-            Rhi::WriteDescriptorSet write{};
-            write.set = pimpl->scene.scene_descriptor_sets[frame_in_flight];
-            write.binding = 1;
-            write.array_element = i;
-            write.type = Rhi::DescriptorType::CombinedImageSampler;
-            write.image_view = i < shadow_casting_light_count ? pimpl->scene.shadow_maps[i]->GetImageView()
-                                                              : pimpl->scene.default_light_map->GetImageView();
-            writes.push_back(write);
-        }
+        pimpl->scene.RefreshSets(frame_in_flight);
+    }
 
-        // Update model matrices buffer descriptor (binding 2).
-        // Rewritten every frame so that the handle bound for the frame is the
-        // buffer's current storage, even after it grew in place.
-        {
-            const auto &current_buffer = *pimpl->scene.model_matrices_buffer;
-            Rhi::WriteDescriptorSet write{};
-            write.set = pimpl->scene.scene_descriptor_sets[frame_in_flight];
-            write.binding = 3;
-            write.type = Rhi::DescriptorType::StorageBuffer;
-            write.buffer = current_buffer.GetBuffer();
-            write.offset = 0;
-            write.range = current_buffer.GetSize();
-            writes.push_back(write);
-        }
-
-#if defined(ENGINE_RHI_BACKEND_VULKAN)
-        pimpl->device_context->UpdateDescriptorSets(writes);
-#else
-        // This backend has no set to write into: a bind group is created with its contents. All
-        // three bindings are named here because the one that changes still has to be part of the
-        // creation, and Acquire caches on the set of resources, so a frame where nothing changed
-        // reuses the group.
-        std::vector<Rhi::ResolvedBinding> bindings;
-        bindings.reserve(MAX_SHADOW_CASTING_LIGHTS + 2);
-        bindings.push_back(
-            Rhi::ResolvedBinding{
-                .binding = 0,
-                .type = Rhi::DescriptorType::UniformBuffer,
-                .buffer = pimpl->scene.light_back_buffer->GetBufferRef(),
-                .offset = static_cast<size_t>(pimpl->scene.light_back_buffer->GetSliceOffset(frame_in_flight)),
-                .range = static_cast<size_t>(pimpl->scene.light_back_buffer->GetSliceSize())
-            }
-        );
-        for (uint32_t i = 0; i < MAX_SHADOW_CASTING_LIGHTS; i++) {
-            bindings.push_back(
-                Rhi::ResolvedBinding{
-                    .binding = 1,
-                    .type = Rhi::DescriptorType::CombinedImageSampler,
-                    .image_view = i < shadow_casting_light_count ? pimpl->scene.shadow_maps[i]->GetViewRef({})
-                                                                 : pimpl->scene.default_light_map->GetViewRef({})
-                }
-            );
-        }
-        {
-            const auto &current_buffer = *pimpl->scene.model_matrices_buffer;
-            bindings.push_back(
-                Rhi::ResolvedBinding{
-                    .binding = 3,
-                    .type = Rhi::DescriptorType::StorageBuffer,
-                    .buffer = current_buffer.GetBufferRef(),
-                    .offset = 0,
-                    .range = static_cast<size_t>(current_buffer.GetSize())
-                }
-            );
-        }
-        pimpl->scene.scene_descriptor_sets[frame_in_flight] = pimpl->device_context->GetDescriptorArena().Acquire(
-            pimpl->scene.scene_descriptor_set_layout, 0, false, false, bindings
-        );
-
-        // The variant a shadow pass binds: the same set, with the fallback map where a shadow
-        // map would be. Those maps are the pass's attachments there, and a pass may not name one
-        // of its own attachments as a resource.
-        for (Rhi::ResolvedBinding &binding : bindings) {
-            if (binding.type == Rhi::DescriptorType::CombinedImageSampler) {
-                binding.image_view = pimpl->scene.default_light_map->GetViewRef({});
-            }
-        }
-        pimpl->scene.scene_sets_without_shadow_maps[frame_in_flight] =
-            pimpl->device_context->GetDescriptorArena().Acquire(
-                pimpl->scene.scene_descriptor_set_layout, 0, false, false, bindings
-            );
-#endif
+    RenderTargetTexture &SceneDataManager::GetPointShadowMapTexture() noexcept {
+        return *pimpl->scene.point_map;
     }
 
     void SceneDataManager::FetchLightData() noexcept {
@@ -682,14 +695,10 @@ namespace Engine::RenderSystemState {
         pimpl->scene.shadow_pass_active = active;
     }
 
-    Rhi::DescriptorSetHandle SceneDataManager::GetLightDescriptorSet(uint32_t frame_in_flight) const noexcept {
-#if !defined(ENGINE_RHI_BACKEND_VULKAN)
-        if (pimpl->scene.shadow_pass_active) {
-            return pimpl->scene.scene_sets_without_shadow_maps[frame_in_flight];
-        }
-#endif
-        assert(frame_in_flight < pimpl->scene.scene_descriptor_sets.size());
-        return pimpl->scene.scene_descriptor_sets[frame_in_flight];
+    Rhi::DescriptorSetHandle SceneDataManager::GetLightDescriptorSet(
+        uint32_t frame_in_flight, uint32_t shadow_mask
+    ) const noexcept {
+        return pimpl->scene.Sets(pimpl->scene.shadow_pass_active ? 0 : (shadow_mask & 3))[frame_in_flight];
     }
 
     Rhi::DescriptorSetLayoutHandle SceneDataManager::GetLightDescriptorSetLayout() const noexcept {

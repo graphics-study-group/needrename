@@ -32,7 +32,7 @@ function Pipeline:BuildGraph(rg: RenderGraphBuilder)
     local hdr = target("HDR Color", "R11G11B10UFloat")
     local final = target("Final Color", "R8G8B8A8UNorm")
     local matrices = rg:ImportModelMatrices()
-    local shadows = rg:AddShadowCascadePasses(shadow_passes, shadow_draws)
+    local shadows = rg:AddSceneShadowPasses(shadow_passes, shadow_draws)
     local background = self.background or { r = 0, g = 0, b = 0, a = 1 }
 
     rg:AddPass{

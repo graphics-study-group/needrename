@@ -1,5 +1,10 @@
 #include <Asset/AssetDatabase/AssetDatabase.h>
+#include <Framework/Component/RenderComponent/LightComponent.h>
+#include <Framework/Component/RenderComponent/StaticMeshComponent.h>
 #include <Framework/MainClass.h>
+#include <Framework/Object/GameObject.h>
+#include <Framework/World/Scene.h>
+#include <Framework/World/WorldSystem.h>
 #include <PhysicsApp.h>
 #include <string_view>
 #include <vector>
@@ -63,11 +68,28 @@ int main(int argc, char **argv) {
         );
         if (!host->InstallPipelineScript(script)) return 1;
     }
+    auto &scene = host->GetSystem<Engine::WorldSystem>().GetMainSceneRef();
+    auto &lamp = scene.CreateGameObject();
+    lamp.GetTransformRef().SetPosition({-2, 0, 4});
+    auto &point = scene.CreateComponent<Engine::LightComponent>(lamp);
+    point.m_type = Engine::LightType::Point;
+    point.m_intensity = 14;
     auto *selected = host->GetRenderGraph();
     app->CommitScene();
     Check(app->IsPaused(), "commit starts paused");
     Check(host->HasRenderGraph() && (!selected || selected == host->GetRenderGraph()), "host graph after commit");
 
+    bool offset_child = false;
+    for (auto &component : scene.GetComponents()) {
+        if (auto *mesh = dynamic_cast<Engine::StaticMeshComponent *>(component.get())) {
+            auto &pose = mesh->GetParentGameObject()->GetTransformRef();
+            if (pose.GetScale().x == 0.5f) {
+                pose.SetPosition({0.2f, 0, 0});
+                offset_child = true;
+            }
+        }
+    }
+    Check(offset_child, "offset the sphere mesh independently of its GPU parent");
     // GetRenderOutput while disabled throws.
     Check(ThrowsLogic([&] { (void)app->GetRenderOutput(); }), "GetRenderOutput while disabled throws");
 
@@ -95,6 +117,18 @@ int main(int argc, char **argv) {
     // Second frame advances frame_id monotonically.
     uint64_t first_id = out.frame_id;
     std::vector<uint8_t> initial(px, px + size_t(kWidth) * kHeight * 4u);
+    auto shadow_mask = [&](const std::vector<uint8_t> &shaded) {
+        point.m_cast_shadow = false;
+        app->RenderNextFrame();
+        const auto *lit = static_cast<const uint8_t *>(app->GetRenderOutput().pixels);
+        std::vector<size_t> mask;
+        for (size_t i = 0; i < shaded.size(); i += 4)
+            if (int(lit[i]) - int(shaded[i]) > 8 && int(lit[i + 1]) - int(shaded[i + 1]) > 8) mask.push_back(i / 4);
+        point.m_cast_shadow = true;
+        return mask;
+    };
+    auto before = shadow_mask(initial);
+    Check(!before.empty(), "offset sphere casts a point shadow on the floor");
     for (int i = 0; i < 10; ++i) app->Step();
     app->RenderNextFrame();
     RenderOutput out2 = app->GetRenderOutput();
@@ -110,6 +144,9 @@ int main(int argc, char **argv) {
         Check(bool(output), "save initial and moving frames");
     }
 
+    const auto *moving = static_cast<const uint8_t *>(out2.pixels);
+    auto after = shadow_mask(std::vector<uint8_t>(moving, moving + initial.size()));
+    Check(!after.empty() && before != after, "point shadow tracks GPU motion");
     // No window close -> never quit.
     Check(!app->ShouldQuit(), "ShouldQuit false in offscreen mode");
 

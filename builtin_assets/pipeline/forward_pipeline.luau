@@ -30,7 +30,7 @@ function Pipeline:BuildGraph(rg: RenderGraphBuilder)
 
     -- Reserve all cascade slots so lights can join the scene at runtime.
     local model_matrices = rg:ImportModelMatrices()
-    local shadow_maps = rg:AddShadowCascadePasses(shadow_passes, shadow_draws)
+    local shadow_maps = rg:AddSceneShadowPasses(shadow_passes, shadow_draws)
 
     local background = self.background or { r = 0.0, g = 0.0, b = 0.0, a = 1.0 }
 

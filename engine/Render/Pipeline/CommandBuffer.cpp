@@ -216,7 +216,7 @@ namespace Engine {
 
     void CommandBuffer::BindSceneResources(const RenderSystemState::SceneDataManager &sdm) {
         m_encoder->BindGraphicsDescriptorSet(
-            0, sdm.GetLightDescriptorSet(m_inflight_frame_index), sdm.GetCommonPipelineLayout()
+            0, sdm.GetLightDescriptorSet(m_inflight_frame_index, m_shadow_mask), sdm.GetCommonPipelineLayout()
         );
     }
 

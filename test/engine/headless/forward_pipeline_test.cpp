@@ -94,7 +94,8 @@ namespace {
         static const std::vector<std::string> expected{
             "Virtual Source [buffer:1 ]",
             "Shadowmap Pass 0 [depth_attachment buffer:1 ]",
-            "Main Lit pass [color_attachment depth_attachment shader_sampled buffer:1 ]",
+            "Point Shadow [depth_attachment buffer:1 ]",
+            "Main Lit pass [color_attachment depth_attachment shader_sampled shader_sampled buffer:1 ]",
             "Bloom FX pass [shader_sampled shader_write ]",
         };
         return expected;
@@ -236,7 +237,8 @@ int main() {
             const std::vector<std::string> expected_skipped{
                 "Virtual Source [buffer:1 ]",
                 "Shadowmap Pass 0 [depth_attachment buffer:1 ]",
-                "Main Lit pass [color_attachment depth_attachment shader_sampled buffer:1 ]",
+                "Point Shadow [depth_attachment buffer:1 ]",
+                "Main Lit pass [color_attachment depth_attachment shader_sampled shader_sampled buffer:1 ]",
             };
             CheckPassStructure(*skip_graph, expected_skipped, "compute passes skipped");
         }

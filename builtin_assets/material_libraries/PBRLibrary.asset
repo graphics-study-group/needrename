@@ -9,6 +9,11 @@
                 "MaterialTemplateReference::expected_mesh_type": 0,
                 "MaterialTemplateReference::material_template": "6d638ef9-7a23-cbed-e123-6a31ecaf2acf"
             },
+            "PointShadowmap": {
+                "%type": "Engine::MaterialLibraryAsset::MaterialTemplateReference",
+                "MaterialTemplateReference::expected_mesh_type": 0,
+                "MaterialTemplateReference::material_template": "0a31c596-a3b9-db54-881f-a9550a82311c"
+            },
             "Shadowmap": {
                 "%type": "Engine::MaterialLibraryAsset::MaterialTemplateReference",
                 "MaterialTemplateReference::expected_mesh_type": 0,

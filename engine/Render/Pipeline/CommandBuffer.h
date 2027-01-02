@@ -224,6 +224,14 @@ namespace Engine {
 
         // ── Scene / Camera / Material binding ────────────────────────────
 
+        /// Sampled scene shadow families. Bit 0 selects directional cascades and bit 1 selects point faces.
+        void SetShadowMask(uint32_t mask) noexcept {
+            m_shadow_mask = mask;
+        }
+        uint32_t GetShadowMask() const noexcept {
+            return m_shadow_mask;
+        }
+
         /**
          * @brief Bind descriptor set 0 (per-scene data) to the graphics pipeline.
          *
@@ -384,6 +392,7 @@ namespace Engine {
         /// recording. Two encoders over one command buffer would disagree about the
         /// state each of them tracks.
         Rhi::CommandEncoder *m_encoder{nullptr};
+        uint32_t m_shadow_mask{1};
         uint32_t m_inflight_frame_index; ///< Current frame-in-flight index for per-frame descriptor set selection.
         std::optional<std::pair<Rhi::PipelineHandle, Rhi::PipelineLayoutHandle>>
             m_bound_material_pipeline{}; ///< Cached bound material pipeline + layout to skip redundant binds.

@@ -90,7 +90,7 @@ namespace Editor {
         // budgeted slot is imported into the graph, so lights can come and go at
         // runtime without this graph being rebuilt. Shared with the default graph
         // builder so both applications stay in step.
-        const std::vector<RGTextureHandle> shadow_ids = AddShadowCascadePasses(rgb, m_system, mm_handle);
+        const std::vector<RGTextureHandle> shadow_ids = AddSceneShadowPasses(rgb, m_system, mm_handle);
 
         auto &system = m_system;
         auto world_system = &MainClass::GetInstance()->GetSystem<WorldSystem>();
@@ -123,6 +123,7 @@ namespace Editor {
                      AttachmentUtils::DepthClearValue{1.0f, 0U}}
                 )
                 .SetPassFunction([&system, scene_widget](CommandBuffer &cb, const RenderGraph &) {
+                    cb.SetShadowMask(3);
                     const Rhi::Extent2D extent{
                         static_cast<uint32_t>(scene_widget->m_viewport_size.x),
                         static_cast<uint32_t>(scene_widget->m_viewport_size.y)
@@ -200,6 +201,7 @@ namespace Editor {
                      AttachmentUtils::DepthClearValue{1.0f, 0U}}
                 )
                 .SetPassFunction([&system, game_widget, world_system](CommandBuffer &cb, const RenderGraph &) {
+                    cb.SetShadowMask(3);
                     const Rhi::Extent2D extent{
                         static_cast<uint32_t>(game_widget->m_viewport_size.x),
                         static_cast<uint32_t>(game_widget->m_viewport_size.y)

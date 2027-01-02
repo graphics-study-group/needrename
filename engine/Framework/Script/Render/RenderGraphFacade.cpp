@@ -95,6 +95,8 @@ namespace Engine {
             bool model_matrices_imported{false};
             std::vector<RGTextureHandle> shadow_handles{};
             bool shadows_imported{false};
+            bool shadows_scheduled{};
+            std::vector<RGTextureHandle> produced_shadows;
             std::string error{};
 
             /** @brief Connect the graph builder to the world, renderer and script VM. */
@@ -406,6 +408,7 @@ namespace Engine {
         }
 
         /** @brief Add the renderer's shadow passes to the graph. */
+        template <bool Points>
         int AddShadowPasses(ScriptCallContext *L) {
             auto *state = GetFacade(L);
             if (state == nullptr) {
@@ -413,9 +416,28 @@ namespace Engine {
             }
             const bool add_passes = L->IsBoolean(2) ? L->Boolean(2) != 0 : true;
             const bool add_draws = L->IsBoolean(3) ? L->Boolean(3) != 0 : true;
-            const std::vector<RGTextureHandle> handles =
-                AddShadowCascadePasses(state->builder, state->system, state->model_matrices, add_passes, add_draws);
-
+            if (state->shadows_scheduled) L->Fail("Shadow producers already scheduled in this graph");
+            if (Points && !state->model_matrices_imported)
+                L->Fail("ImportModelMatrices must precede AddSceneShadowPasses");
+            std::vector<RGTextureHandle> handles;
+            if (add_passes) {
+                handles = AddSceneShadowPasses(
+                    state->builder, state->system, state->model_matrices, true, add_draws, state->shadow_handles, Points
+                );
+                state->shadows_scheduled = true;
+                state->produced_shadows = handles;
+                state->shadow_handles.assign(
+                    handles.begin(), handles.begin() + SceneDataManager::MAX_SHADOW_CASTING_LIGHTS
+                );
+                state->shadows_imported = true;
+            } else if (!Points) {
+                if (!state->shadows_imported) {
+                    state->shadow_handles =
+                        AddShadowCascadePasses(state->builder, state->system, state->model_matrices, false, false);
+                    state->shadows_imported = true;
+                }
+                handles = state->shadow_handles;
+            }
             L->CreateTable(static_cast<int>(handles.size()), 0);
             for (size_t i = 0; i < handles.size(); i++) {
                 L->PushNumber(static_cast<double>(static_cast<int32_t>(handles[i])));
@@ -563,12 +585,24 @@ namespace Engine {
                 auto runtime = std::make_shared<PassRuntime>();
                 runtime->name = name;
                 runtime->declaration = pass_builder.Get();
+                uint32_t shadow_mask = 0;
+                for (size_t i = 0; i < state->produced_shadows.size(); ++i) {
+                    const auto &images = runtime->declaration.image_access;
+                    auto it = images.find(state->produced_shadows[i]);
+                    if (it != images.end()
+                        && Rhi::MemoryAccessTypeImage{it->second}.Test(
+                            Rhi::MemoryAccessTypeImageBits::ShaderSampledRead
+                        ))
+                        shadow_mask |= i < SceneDataManager::MAX_SHADOW_CASTING_LIGHTS ? 1u : 2u;
+                }
                 runtime->graphics_scope = FieldBool(L, spec, "render_pass", false)
                                           && runtime->declaration.affinity == RenderGraphPassAffinity::Graphics;
                 const auto lifetime = state->vm_lifetime;
 
                 pass_builder.SetPassFunction(
-                    [vm, world, execute, system, gui, runtime, lifetime](CommandBuffer &cb, const RenderGraph &rg) {
+                    [vm, world, execute, system, gui, runtime, lifetime, shadow_mask](
+                        CommandBuffer &cb, const RenderGraph &rg
+                    ) {
                         if (lifetime.expired() || runtime->disabled) {
                             return;
                         }
@@ -584,7 +618,10 @@ namespace Engine {
                         RecordContext context{std::make_shared<int>(0), runtime.get(), world, &cb, &rg, system, gui};
                         PushCommandTable(vm, &context);
 
+                        auto old_mask = cb.GetShadowMask();
+                        cb.SetShadowMask(shadow_mask);
                         const int status = vm->ProtectedCall(1, 0, base + 1);
+                        cb.SetShadowMask(old_mask);
                         if (status != 0) {
                             const char *message = vm->String(-1);
                             SDL_LogError(
@@ -846,7 +883,7 @@ namespace Engine {
             auto frame = system.GetFrameManager().GetFrameInFlight();
             encoder.BindGraphicsPipeline(tpl.GetPipeline(), pipeline_layout, tpl.GetDepthStencilState());
             encoder.BindGraphicsDescriptorSet(
-                0, system.GetSceneDataManager().GetLightDescriptorSet(frame), pipeline_layout
+                0, system.GetSceneDataManager().GetLightDescriptorSet(frame, cmd.GetShadowMask()), pipeline_layout
             );
             encoder.BindGraphicsDescriptorSet(1, system.GetCameraManager().GetDescriptorSet(frame), pipeline_layout);
             if (tpl.HasMaterialData()) {
@@ -966,7 +1003,8 @@ namespace Engine {
             add("CreateBuffer", CreateBuffer);
             add("ImportModelMatrices", ImportModelMatrices);
             add("ImportShadowCascade", ImportShadowCascade);
-            add("AddShadowCascadePasses", AddShadowPasses);
+            add("AddShadowCascadePasses", AddShadowPasses<false>);
+            add("AddSceneShadowPasses", AddShadowPasses<true>);
             add("AddPass", AddPass);
             add("Build", BuildGraph);
         }

@@ -16,12 +16,13 @@ namespace Engine {
     using RenderSystemState::RendererManager;
     using RenderSystemState::SceneDataManager;
 
-    std::vector<RGTextureHandle> AddShadowCascadePasses(
+    static std::vector<RGTextureHandle> ScheduleCascades(
         RenderGraphBuilder &builder,
         RenderSystem &system,
         RGBufferHandle model_matrices,
         bool add_passes,
-        bool add_draws
+        bool add_draws,
+        std::vector<RGTextureHandle> shadow_ids
     ) {
         auto &scene_data = system.GetSceneDataManager();
 
@@ -29,9 +30,11 @@ namespace Engine {
         // replaced, so the graph imports every budgeted slot unconditionally. That
         // is what lets a light appear or disappear later without the graph being
         // rebuilt: the slots do not depend on the scene at all.
-        std::vector<RGTextureHandle> shadow_ids;
+
         shadow_ids.reserve(SceneDataManager::MAX_SHADOW_CASTING_LIGHTS);
-        for (uint32_t slot = 0; slot < SceneDataManager::MAX_SHADOW_CASTING_LIGHTS; slot++) {
+        for (uint32_t slot = static_cast<uint32_t>(shadow_ids.size());
+             slot < SceneDataManager::MAX_SHADOW_CASTING_LIGHTS;
+             slot++) {
             shadow_ids.push_back(builder.ImportExternalResource(scene_data.GetShadowMapTexture(slot)));
         }
 
@@ -143,5 +146,66 @@ namespace Engine {
         }
 
         return shadow_ids;
+    }
+
+    std::vector<RGTextureHandle> AddShadowCascadePasses(
+        RenderGraphBuilder &builder, RenderSystem &system, RGBufferHandle matrices, bool passes, bool draws
+    ) {
+        return ScheduleCascades(builder, system, matrices, passes, draws, {});
+    }
+
+    std::vector<RGTextureHandle> AddSceneShadowPasses(
+        RenderGraphBuilder &builder,
+        RenderSystem &system,
+        RGBufferHandle matrices,
+        bool passes,
+        bool draws,
+        std::vector<RGTextureHandle> imports,
+        bool points
+    ) {
+        if (!passes) return {};
+        auto ids = ScheduleCascades(builder, system, matrices, true, draws, std::move(imports));
+        if (!points) return ids;
+        auto id = builder.ImportExternalResource(system.GetSceneDataManager().GetPointShadowMapTexture());
+        ids.push_back(id);
+        auto pass = RenderGraphPassBuilder{system}.SetName("Point Shadow");
+        pass.UseBuffer(matrices, Rhi::MemoryAccessTypeBuffer(Rhi::MemoryAccessTypeBufferBits::ShaderRandomRead));
+        pass.SetDepthStencilAttachment(
+            {id,
+             {},
+             AttachmentUtils::LoadOperation::Clear,
+             AttachmentUtils::StoreOperation::Store,
+             AttachmentUtils::DepthClearValue{1.0f, 0U}}
+        );
+        pass.SetPassFunction([&system, id, draws](CommandBuffer &cb, const RenderGraph &rg) {
+            const auto &data = system.GetSceneDataManager();
+            const auto count = data.GetPointShadowCount();
+            if (!count) return;
+            SceneDataManager::ShadowPassScope scope{data};
+            auto *target = rg.GetInternalTextureResource(id);
+            constexpr Rhi::Extent2D extent{SceneDataManager::POINT_SHADOW_SIZE, SceneDataManager::POINT_SHADOW_SIZE};
+            RendererList casters;
+            if (draws)
+                casters = system.GetRendererManager().FilterAndSortRenderers(
+                    RendererManager::FilterCriteria{RendererManager::FilterCriteria::BinaryCriterion::Yes}
+                );
+            constexpr auto base = SceneDataManager::MAX_SHADOW_CASTING_LIGHTS * SceneDataManager::MAX_SHADOW_CASCADES;
+            for (uint32_t layer = 0; layer < count * SceneDataManager::POINT_SHADOW_FACES; ++layer) {
+                cb.BeginRendering(
+                    {nullptr},
+                    {target,
+                     Rhi::TextureSubresourceRange{layer, 1, 0, 1},
+                     AttachmentUtils::LoadOperation::Clear,
+                     AttachmentUtils::StoreOperation::Store,
+                     AttachmentUtils::DepthClearValue{1.0f, 0U}},
+                    extent,
+                    "Point Shadow"
+                );
+                if (draws) cb.DrawRenderers("PointShadowmap", casters, static_cast<int32_t>(base + layer), extent);
+                cb.EndRendering();
+            }
+        });
+        builder.AddPass(pass.Get());
+        return ids;
     }
 } // namespace Engine

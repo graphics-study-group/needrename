@@ -5,6 +5,11 @@
 #define MAX_SHADOW_CASCADES 4
 #define MAX_NON_SHADOW_CASTING_LIGHTS 16
 
+#define MAX_POINT_SHADOW_LIGHTS 4
+#define POINT_SHADOW_FACES 6
+#define POINT_SHADOW_SIZE 512
+#define POINT_SHADOW_BORDER 2
+
 struct LightAttributeStruct {
     vec4 light_source[MAX_SHADOW_CASTING_LIGHTS];
     vec4 light_color[MAX_SHADOW_CASTING_LIGHTS];
@@ -45,6 +50,9 @@ layout(std140, set = 0, binding = 0) uniform PerSceneUniform {
     uint noncasting_light_count;
     LightAttributeStruct casting_lights;
     NonCastingLightAttributeStruct noncasting_lights;
+    vec4 point_params[MAX_NON_SHADOW_CASTING_LIGHTS];
+    mat4 point_vp[MAX_POINT_SHADOW_LIGHTS * POINT_SHADOW_FACES];
+    vec4 point_uv_scale_bias;
 } scene;
 // One shadow map per casting light, each an array of cascades. A single binding rather than
 // an array of them: a backend whose shader language has no combined image sampler cannot
@@ -53,5 +61,6 @@ layout(std140, set = 0, binding = 0) uniform PerSceneUniform {
 // Binding 1 is the texture and binding 2 is its sampler: a runtime that splits the pair
 // declares them as two bindings, and the split slot is the one after the texture.
 layout(set = 0, binding = 1) uniform sampler2DArrayShadow light_shadowmaps;
+layout(set = 0, binding = 4) uniform sampler2DArrayShadow point_shadowmap;
 
 #endif

@@ -101,6 +101,13 @@ namespace Editor {
                     go.m_name = "New GameObject";
                 }
                 if (ImGui::BeginMenu("Create Light")) {
+                    if (ImGui::MenuItem("Add Point Light")) {
+                        auto &go = scene.CreateGameObject();
+                        go.m_name = "Point Light";
+                        auto &light = go.AddComponent<Engine::LightComponent>();
+                        light.m_type = Engine::LightType::Point;
+                        light.m_cast_shadow = false;
+                    }
                     // Two presets that make the shadow-caster role explicit: the
                     // sun asks for the scene's single role (the inspector warns if
                     // another sun already holds it), the fill light only lights the

@@ -41,6 +41,15 @@ namespace Engine {
         bool add_passes = true,
         bool add_draws = true
     );
+    FRAMEWORK_API std::vector<RGTextureHandle> AddSceneShadowPasses(
+        RenderGraphBuilder &builder,
+        RenderSystem &system,
+        RGBufferHandle matrices,
+        bool passes = true,
+        bool draws = true,
+        std::vector<RGTextureHandle> imports = {},
+        bool points = true
+    );
 } // namespace Engine
 
 #endif // FRAMEWORK_TOOLS_SHADOWCASCADERESOURCES_INCLUDED
